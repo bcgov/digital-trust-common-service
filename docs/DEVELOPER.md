@@ -52,7 +52,8 @@ cp .env.example .env
 ```
 
 No edits are needed for either workflow: the values that differ between them
-(`DB_HOST`, `NODE_EXTRA_CA_CERTS`) are set inline in `docker-compose.yml`.
+(`DB_HOST`, `SMTP_HOST`, `NODE_EXTRA_CA_CERTS`) are set inline in
+`docker-compose.yml`.
 
 **Key environment variables:**
 
@@ -79,14 +80,17 @@ DB_SSL=false                       # Enable SSL connection
 CONNECTOR_ENCRYPTION_KEYS_PATH='./config/encryption-keys.json'  # Path to encryption keys
 ```
 
-For local invitation testing, set `MAIL_DRIVER=log` and `NODE_ENV=development`
-in `.env`. The email worker logs the tenant name and public sign-in link,
-without logging the recipient or sending mail. Use this only with a development
-queue: log mode acknowledges pending email jobs. Leave `MAIL_DRIVER` blank to
-keep email jobs queued.
+The example `.env` defaults to `MAIL_DRIVER=log` and `NODE_ENV=development`.
+The email worker logs the tenant name and public sign-in link, without logging
+the recipient or sending mail. Use this only with a development queue: log mode
+acknowledges pending email jobs. Set `MAIL_DRIVER` blank to keep email jobs
+queued. This is a local example default, not a production default; log mode is
+rejected outside development.
 
 For real delivery, set `MAIL_DRIVER=smtp`, `SMTP_HOST`, and `SMTP_FROM` (a
-sender authorized by the relay). `SMTP_PORT` defaults to `587` and the transport
+sender authorized by the relay). For a Compose-run API also set
+`SMTP_COMPOSE_HOST` to the relay hostname, or remove it to use `SMTP_HOST`.
+`SMTP_PORT` defaults to `587` when unset in the application, and the transport
 requires STARTTLS by default. For implicit TLS, set `SMTP_SECURE=true` and the
 relay's implicit TLS port (typically `465`). Set both `SMTP_USER` and
 `SMTP_PASSWORD` if the relay requires authentication. For Helm, set the plain
@@ -120,45 +124,54 @@ invitations. Invite one test mailbox that you control, confirm receipt, and
 check that the link opens sign-in. Enabling SMTP can also send existing pending
 invitations from that queue.
 
-**Local SMTP with Mailpit**
+#### Local SMTP with Mailpit
 
-Mailpit captures email without forwarding it. Generate a local certificate
-before starting the optional `mail` profile:
+Mailpit captures email without forwarding it and starts with the default Compose
+stack. To start only the local mail and certificate services:
 
 ```bash
-mkdir -p .mailpit
-openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 365 \
-  -subj '/CN=mailpit' -addext 'subjectAltName=DNS:mailpit,DNS:localhost' \
-  -keyout .mailpit/mailpit.key -out caddy/mailpit.crt
-docker compose --profile mail up -d mailpit
+docker compose up -d mailpit caddy-ca
+docker compose wait caddy-ca
 ```
 
-Set these values in `.env` for a Compose-run app. Leave `SMTP_USER` and
-`SMTP_PASSWORD` blank:
+`mailpit-certs` automatically generates a certificate for `mailpit` and
+`localhost`. Its private key stays in the `mailpit-tls` volume, mounted only
+by the certificate helper and Mailpit. The helper reuses a valid certificate
+and renews it during startup when it expires within a day. `caddy-ca` combines
+the public Mailpit certificate with Caddy's root CA for the containerized API;
+no manual OpenSSL command or private-key export is needed.
+
+The example `.env` already supplies the Mailpit settings (`SMTP_HOST=localhost`
+for a host-run API and `SMTP_COMPOSE_HOST=mailpit` for Compose,
+`SMTP_PORT=1025`, `SMTP_SECURE=false`, and `SMTP_FROM=sender@example.test`).
+Leave `SMTP_USER` and `SMTP_PASSWORD` blank. To capture invitations, change
+only the driver:
 
 ```env
 MAIL_DRIVER=smtp
-SMTP_HOST=mailpit
-SMTP_PORT=1025
-SMTP_SECURE=false
-SMTP_FROM=sender@example.test
 ```
 
-Run `docker compose up -d --force-recreate caddy-ca` to republish the local
-trust bundle, then `docker compose --profile mail up -d --force-recreate app`
-so Node picks it up. For a host-run app, use `SMTP_HOST=localhost` instead. Once
-you have [exported Caddy's root certificate](#export-and-trust-the-caddy-local-ca), combine the public
-certificates and set the bundle before starting Node:
+After changing the mail settings, run
+`docker compose up -d --no-deps --force-recreate app` so the API reads them.
+For an existing stack using the previous manual certificate setup, first run
+the mail and certificate commands above to publish the new trust bundle.
+For a host-run app, export the public trust bundle before starting Node:
 
 ```bash
-cat caddy/root.crt caddy/mailpit.crt > .mailpit/ca-bundle.crt
+mkdir -p .mailpit
+docker compose cp caddy-ca:/out/root.crt .mailpit/ca-bundle.crt
 export NODE_EXTRA_CA_CERTS="$PWD/.mailpit/ca-bundle.crt"
 ```
+
+Repeat the bundle export and restart the API after certificate renewal or
+volume recreation. If Mailpit's certificate has renewed, recreate Mailpit and
+the API so both processes load the updated certificates.
 
 Invite a test address, then inspect the captured invitation at
 <http://127.0.0.1:8025>. Both published Mailpit ports are loopback-only, and
 SMTP requires STARTTLS with certificate verification enabled. Leave
-`MAIL_DRIVER` blank when not testing delivery.
+`MAIL_DRIVER=log` when not testing delivery, or set it blank to keep jobs
+queued: starting Mailpit does not automatically enable email sending.
 
 ### 3. Encryption Keys Configuration
 
@@ -243,16 +256,16 @@ only the infrastructure:
 
 ```bash
 # infra only — API and UI run on the host (default workflow)
-docker compose up -d db caddy keycloak
+docker compose up -d db caddy keycloak mailpit
 
 # or everything containerized, including the app on :3000 and the UI on :5173
 docker compose --profile ui up
 ```
 
-The containerized API is handed Caddy's root certificate automatically — the
-`caddy-ca` service copies it onto a dedicated volume once Caddy has generated
-it — so it needs no certificate export. The export below is for host-mode Node
-and for your browser.
+The containerized API is handed the public trust bundle automatically —
+`caddy-ca` combines Caddy's root CA and Mailpit's certificate on a dedicated
+volume — so it needs no certificate export. The export below is for host-mode
+Node and for your browser.
 
 #### Export and trust the Caddy local CA
 
@@ -319,8 +332,9 @@ export NODE_EXTRA_CA_CERTS="$PWD/caddy/root.crt"
 
 This allows the host-run app to call `https://keycloak.localhost` successfully
 during upstream federation flows. The containerized `app` needs none of this:
-the `caddy-ca` service publishes Caddy's root certificate on its own volume and
-compose points `NODE_EXTRA_CA_CERTS` at it.
+the `caddy-ca` service publishes the public trust bundle on its own volume and
+compose points `NODE_EXTRA_CA_CERTS` at it. For host-run SMTP testing, use the
+combined bundle described in [Local SMTP with Mailpit](#local-smtp-with-mailpit).
 
 #### Configure Keycloak Endpoint
 
@@ -388,7 +402,7 @@ docker compose --profile ui up ui
 
 Both publish port `5173`, so Caddy reaches the dev server at
 `host.docker.internal:5173` in either case. Once the dev stack
-(`docker compose up -d db caddy keycloak`) and a dev server are
+(`docker compose up -d db caddy keycloak mailpit`) and a dev server are
 running, open
 `https://app.localhost` — HMR works through the proxy, and `/api`, `/oidc` and
 `/health` hit the API without any CORS or cross-site cookie concerns.
@@ -561,6 +575,7 @@ docker compose up
 
 This will:
 - Start PostgreSQL, Keycloak (with the realm imported) and Caddy
+- Start Mailpit with automatically generated SMTP certificates
 - Run database migrations, then the development seed
 - Start the application server on http://localhost:3000, fronted by Caddy at
   https://app.localhost
@@ -641,7 +656,7 @@ turn up in a cluster, having already watched it work locally is what separates
 Start the development dependencies and observability stack:
 
 ```bash
-docker compose --profile obs up -d db keycloak caddy lgtm
+docker compose --profile obs up -d db keycloak caddy mailpit lgtm
 ```
 
 When running the API on the host, export and trust the Caddy certificate, then

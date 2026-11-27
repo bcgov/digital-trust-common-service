@@ -24,6 +24,8 @@ services:
     environment:
       # Container-mode values; .env stays correct for the host workflow.
       DB_HOST: db
+      # Preserve SMTP_HOST for existing environments without the Compose override.
+      SMTP_HOST: ${SMTP_COMPOSE_HOST:-${SMTP_HOST:-}}
       LOG_LEVEL: ${LOG_LEVEL:-info}
       # Compose is local development only, so default to readable output even
       # for a .env predating LOG_PRETTY. Set LOG_PRETTY=false to see the JSON
@@ -257,31 +259,52 @@ services:
       - caddy_data:/data
       - caddy_config:/config
 
-  # Publishes Caddy's root certificate on its own volume, so containers that
-  # need to trust it never mount caddy_data — which holds the CA private key
-  # beside it. Waits for Caddy to generate the CA, then exits.
+  # Private SMTP key material stays in mailpit-tls. Only the public certificate
+  # is copied to the shared trust-bundle volume.
+  mailpit-certs:
+    image: alpine/openssl:3.5.5
+    entrypoint: /bin/sh
+    command:
+      - -ec
+      - |
+        umask 077
+        if [ ! -s /tls/mailpit.key ] || [ ! -s /tls/mailpit.crt ] ||
+           ! openssl x509 -checkend 86400 -noout -in /tls/mailpit.crt; then
+          openssl req -x509 -newkey rsa:2048 -sha256 -nodes -days 365 \
+            -subj '/CN=mailpit' \
+            -addext 'subjectAltName=DNS:mailpit,DNS:localhost' \
+            -addext 'basicConstraints=critical,CA:FALSE' \
+            -addext 'extendedKeyUsage=serverAuth' \
+            -keyout /tls/mailpit.key -out /tls/mailpit.crt
+        fi
+        cp /tls/mailpit.crt /out/mailpit.crt
+        chmod 644 /out/mailpit.crt
+    volumes:
+      - mailpit-tls:/tls
+      - caddy-ca:/out
+
+  # Publishes Caddy's CA and Mailpit's public certificate, never their private
+  # keys. Waits for Caddy to generate its CA, then exits.
   caddy-ca:
     image: alpine:3
     command:
       - sh
-      - -c
+      - -ec
       - |
         src=/caddy-data/caddy/pki/authorities/local/root.crt
         until [ -f "$$src" ]; do sleep 1; done
-        cp "$$src" /out/root.crt
-        if [ -f /local-certs/mailpit.crt ]; then
-          cat /local-certs/mailpit.crt >> /out/root.crt
-        fi
+        cat "$$src" /out/mailpit.crt > /out/root.crt
     volumes:
       - caddy_data:/caddy-data:ro
       - caddy-ca:/out
-      - ./caddy:/local-certs:ro
     depends_on:
-      - caddy
+      caddy:
+        condition: service_started
+      mailpit-certs:
+        condition: service_completed_successfully
 
   mailpit:
     image: axllent/mailpit:v1.27.8
-    profiles: ['mail']
     ports:
       - '127.0.0.1:1025:1025'
       - '127.0.0.1:8025:8025'
@@ -290,18 +313,10 @@ services:
       MP_SMTP_TLS_KEY: /tls/mailpit.key
       MP_SMTP_REQUIRE_STARTTLS: 'true'
     volumes:
-      - type: bind
-        source: ./caddy/mailpit.crt
-        target: /tls/mailpit.crt
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ./.mailpit/mailpit.key
-        target: /tls/mailpit.key
-        read_only: true
-        bind:
-          create_host_path: false
+      - mailpit-tls:/tls:ro
+    depends_on:
+      mailpit-certs:
+        condition: service_completed_successfully
 
   # Local observability backend: Grafana, Loki, Tempo, Mimir, Pyroscope and an
   # OTel Collector in a single container — the same backends the deployed
@@ -339,3 +354,4 @@ volumes:
   caddy_data:
   caddy_config:
   caddy-ca:
+  mailpit-tls:

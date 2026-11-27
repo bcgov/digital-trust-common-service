@@ -63,6 +63,48 @@ jobs:
             --resolve app.localhost:443:127.0.0.1 \
             https://app.localhost/health/live
 
+      - name: Check Mailpit delivery and TLS
+        run: |
+          docker compose exec -T mailpit /mailpit readyz
+          docker compose exec -T app node --input-type=module <<'NODE'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          import nodemailer from 'nodemailer';
+
+          const bundle = readFileSync(process.env.NODE_EXTRA_CA_CERTS, 'utf8');
+          assert(!bundle.includes('PRIVATE KEY'));
+          assert.equal(process.env.MAIL_DRIVER, 'log');
+          assert.equal(process.env.SMTP_HOST, 'mailpit');
+          assert.equal(process.env.SMTP_PORT, '1025');
+          assert.equal(process.env.SMTP_SECURE, 'false');
+          assert.equal(process.env.SMTP_FROM, 'sender@example.test');
+          const message = {
+            from: process.env.SMTP_FROM,
+            to: 'recipient@example.test',
+            subject: `compose-smoke-${crypto.randomUUID()}`,
+            text: 'Mailpit STARTTLS smoke test',
+          };
+          const smtp = {
+            host: process.env.SMTP_HOST,
+            port: Number(process.env.SMTP_PORT),
+            secure: false,
+            connectionTimeout: 5000,
+          };
+          await assert.rejects(
+            nodemailer.createTransport({ ...smtp, ignoreTLS: true }).sendMail(message),
+            (error) => error.responseCode === 530,
+          );
+          await nodemailer.createTransport({
+            ...smtp,
+            requireTLS: true,
+            tls: { rejectUnauthorized: true },
+          }).sendMail(message);
+          const response = await fetch('http://mailpit:8025/api/v1/messages');
+          assert.equal(response.status, 200);
+          const inbox = await response.json();
+          assert(inbox.messages.some((item) => item.Subject === message.subject));
+          NODE
+
       # The one service nothing else gates, so the only one that fails quietly.
       - name: Check the seed succeeded
         shell: bash
