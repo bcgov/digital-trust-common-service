@@ -431,6 +431,7 @@
   "overview": {
     "activeConnections": "Active connections",
     "comingSoon": "Coming soon.",
+    "copyTenantId": "Copier l'identifiant du tenant",
     "definitions": "Credential definitions",
     "details": "Details",
     "issueCredential": "Issue credential",
@@ -440,6 +441,9 @@
     "notForRole": "Not available for your role.",
     "quickActions": "Quick actions",
     "recentOperations": "Recent operations",
+    "tenantId": "Identifiant du tenant",
+    "tenantIdCopied": "Identifiant du tenant copié.",
+    "tenantIdCopyFailed": "Impossible de copier l'identifiant du tenant. Sélectionnez-le et copiez-le manuellement.",
     "verifyPresentation": "Verify presentation"
   },
   "tenants": {

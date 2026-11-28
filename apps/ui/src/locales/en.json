@@ -177,6 +177,7 @@
   "overview": {
     "activeConnections": "Active connections",
     "comingSoon": "Coming soon.",
+    "copyTenantId": "Copy tenant ID",
     "definitions": "Credential definitions",
     "details": "Details",
     "issueCredential": "Issue credential",
@@ -186,6 +187,9 @@
     "notForRole": "Not available for your role.",
     "quickActions": "Quick actions",
     "recentOperations": "Recent operations",
+    "tenantId": "Tenant ID",
+    "tenantIdCopied": "Tenant ID copied.",
+    "tenantIdCopyFailed": "Could not copy the tenant ID. Select it and copy it manually.",
     "verifyPresentation": "Verify presentation"
   },
   "tenants": {

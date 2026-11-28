@@ -188,6 +188,9 @@ deliberately outside the guard — the redirect arrives before a session
 exists) → the deep link the user was interrupted on, or `/` otherwise, which
 sends platform admins and users with several memberships to `/tenants` and
 everyone else into their tenant.
+The tenant overview's Details panel displays the active tenant ID and provides
+a button to copy it; if clipboard access is unavailable, the ID can be selected
+and copied manually.
 Access tokens last 5 minutes; refresh is driven by the API client's 401
 single-flight handler rather than a background timer.
 
