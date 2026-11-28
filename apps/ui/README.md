@@ -188,6 +188,7 @@ deliberately outside the guard — the redirect arrives before a session
 exists) → the deep link the user was interrupted on, or `/` otherwise, which
 sends platform admins and users with several memberships to `/tenants` and
 everyone else into their tenant.
+Platform admins can return to the tenant list using the first sidebar link.
 The tenant overview's Details panel displays the active tenant ID and provides
 a button to copy it; if clipboard access is unavailable, the ID can be selected
 and copied manually.
@@ -259,7 +260,8 @@ Conventions worth knowing:
 - A new endpoint needs a handler in `src/mocks/handlers.ts`: the suite
   errors on an unhandled request, and mock mode has nothing else to serve.
 - Privileged UI (tabs, quick actions, admin pages) is gated on the access
-  token's `scope` claim through `lib/auth/scopes.ts`, never on role names; the
+  token's `scope` claim through `lib/auth/scopes.ts`. Platform-admin-only tenant
+  actions and sidebar navigation instead check the `platform-admin` role. The
   API stays authoritative, so pages still handle a 403 (a token lags a role
   change by one refresh).
 - BCDS overlays and fields are react-aria: `onPress` / `isDisabled`, and a

@@ -1,5 +1,6 @@
 import type { ParseKeys } from 'i18next';
 import {
+  Building2,
   Certificate,
   FileStack,
   KeyRound,
@@ -29,6 +30,7 @@ import { TenantSwitcher } from '@/components/tenant/tenant-switcher';
 import { useAuth } from '@/lib/auth/context';
 import {
   hasScope,
+  isPlatformAdmin,
   TENANT_ADMIN_SCOPE,
   USERS_MANAGE_SCOPE,
 } from '@/lib/auth/scopes';
@@ -41,7 +43,16 @@ const NAV_ITEMS: {
   label: ParseKeys;
   icon: typeof LayoutDashboard;
   scope?: string;
+  platformAdminOnly?: boolean;
+  end?: boolean;
 }[] = [
+  {
+    to: '/tenants',
+    label: 'tenants.title',
+    icon: Building2,
+    platformAdminOnly: true,
+    end: true,
+  },
   { to: '/dashboard', label: 'nav.dashboard', icon: LayoutDashboard },
   {
     to: '/connectors',
@@ -99,7 +110,9 @@ export function AppShell() {
   const { user, logout } = useAuth();
   const { tenant } = useActiveTenant();
   const navigationItems = NAV_ITEMS.filter(
-    ({ scope }) => !scope || hasScope(user, scope),
+    ({ scope, platformAdminOnly }) =>
+      (!scope || hasScope(user, scope)) &&
+      (!platformAdminOnly || isPlatformAdmin(user)),
   );
   const layout = useShellLayout();
   const manageUsersPath =
@@ -167,10 +180,11 @@ export function AppShell() {
               aria-label={t('nav.primary')}
               className="flex flex-col gap-(--layout-margin-small)"
             >
-              {navigationItems.map(({ to, label, icon: Icon }) => (
+              {navigationItems.map(({ to, label, icon: Icon, end }) => (
                 <NavLink
                   key={to}
                   to={to}
+                  end={end}
                   className={({ isActive }) =>
                     cn(
                       'flex items-center gap-2.5 rounded-(--layout-border-radius-large) px-3 py-(--layout-padding-small) text-small-body text-black transition-colors',
