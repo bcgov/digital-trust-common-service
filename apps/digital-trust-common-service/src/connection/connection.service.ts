@@ -145,7 +145,7 @@ export class ConnectionService {
     assertTenantAccess(auth, tenantId);
 
     const connectorId =
-      dto.connectorId === 'default' ? undefined : dto.connectorId;
+      dto.connectorId === 'default' ? undefined : dto.connectorId?.toLowerCase();
     const { adapter, connector, context } = await this.adapterRegistry.resolve(
       tenantId,
       undefined,
