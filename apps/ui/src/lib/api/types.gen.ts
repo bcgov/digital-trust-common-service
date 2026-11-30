@@ -957,7 +957,7 @@ export interface paths {
             path: {
                 /** @description Tenant UUID */
                 tenantId: components["parameters"]["TenantId"];
-                /** @description The `id` (Operation UUID) returned by `POST /credentials/offer`. This is **not** the persisted Credential record UUID—that is used by `GET /credentials/{credentialId}` and `POST /credentials/{credentialId}/revoke`. */
+                /** @description The `id` (Operation UUID) returned by `POST /credentials/offer`. This is **not** the persisted Credential record UUID—that is used by `GET /credentials/{credentialId}` and `POST /credentials/revoke`. */
                 exchangeId: string;
             };
             cookie?: never;
@@ -994,21 +994,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/tenants/{tenantId}/credentials/{credentialId}/revoke": {
+    "/api/v1/tenants/{tenantId}/credentials/revoke": {
         parameters: {
             query?: never;
             header?: never;
             path: {
                 /** @description Tenant UUID */
                 tenantId: components["parameters"]["TenantId"];
-                credentialId: string;
             };
             cookie?: never;
         };
         get?: never;
         put?: never;
-        /** Revoke an issued credential */
-        post: operations["revokeCredential"];
+        /**
+         * Mark issued credentials for revocation
+         * @description Requires credentials:revoke. Processes each requested credential independently;
+         *     failure for one credential does not prevent attempts for the others.
+         *     Results appear in request order, with exactly one result per credential ID.
+         *     A missing credential and a credential belonging to another tenant are
+         *     indistinguishable item failures.
+         *
+         *     A pending result includes the ID of an individual `credential.revoke` operation.
+         *     Poll that operation using `GET /operations/{operationId}`. A completed operation
+         *     means the credential was marked for revocation; a failed operation means marking
+         *     failed, and its result contains the standard `{ code, message }` error. Marking a
+         *     credential does not mean its revocation has been published.
+         *
+         *     For this endpoint, idempotency keys are scoped to the tenant and retained for
+         *     24 hours. Repeating the same key with the same request body during that period
+         *     replays the original status and response body, including an original 202 response.
+         *     Reusing the key with a different body returns 409. Poll operation IDs to retrieve
+         *     current outcomes.
+         *
+         *     A response is 202 if any result is pending, and 200 if all results are final.
+         */
+        post: operations["revokeCredentials"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1053,29 +1073,6 @@ export interface paths {
         get: operations["getCredential"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/tenants/{tenantId}/credentials/revoke-batch": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description Tenant UUID */
-                tenantId: components["parameters"]["TenantId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Batch credential revocation
-         * @description Revoke multiple credentials in a single request. Max 500 items.
-         */
-        post: operations["revokeCredentialBatch"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1208,6 +1205,9 @@ export interface paths {
          * Get operation status and result
          * @description Poll an operation's current state and result using any authenticated token scoped
          *     to this tenant, including readonly users. No operations:read scope is required.
+         *     For `credential.revoke`, `state=completed` means the credential was marked for
+         *     revocation; it does not mean the revocation has been published. `state=failed`
+         *     means marking failed, and `result` contains the standard `{ code, message }` error.
          *     Sets viewed_at once on first retrieval of a completed/failed operation and
          *     recalculates expires_at using the tenant's TTL settings, without changing updated_at.
          *     Failed operations still return HTTP 200 with state=failed.
@@ -2425,6 +2425,43 @@ export interface components {
             metadata?: Record<string, never>;
             public?: boolean;
             protocol_hint?: components["schemas"]["ProtocolHint"];
+        };
+        RevokeCredentialsRequest: {
+            /**
+             * @description Distinct credential record UUIDs. Unknown IDs and IDs belonging to another
+             *     tenant are returned as indistinguishable per-item failures.
+             */
+            ids: string[];
+        };
+        RevokeCredentialsResponse: {
+            /** @description One result for each requested ID, in request order. */
+            results: components["schemas"]["RevokeCredentialResult"][];
+        };
+        /** @description Outcome of one request to mark a credential for revocation. */
+        RevokeCredentialResult: {
+            /** Format: uuid */
+            credential_id: string;
+            /** @constant */
+            status: "marked_for_revocation";
+        } | {
+            /** Format: uuid */
+            credential_id: string;
+            /** @constant */
+            status: "pending";
+            /**
+             * Format: uuid
+             * @description Tenant-scoped operation to poll for the final outcome.
+             */
+            operation_id: string;
+        } | {
+            /** Format: uuid */
+            credential_id: string;
+            /** @constant */
+            status: "failed";
+            error: {
+                code: string;
+                message: string;
+            };
         };
         /**
          * @description A published profile is required. Format and delivery protocol are inherited.
@@ -4731,7 +4768,7 @@ export interface operations {
             path: {
                 /** @description Tenant UUID */
                 tenantId: components["parameters"]["TenantId"];
-                /** @description The `id` (Operation UUID) returned by `POST /credentials/offer`. This is **not** the persisted Credential record UUID—that is used by `GET /credentials/{credentialId}` and `POST /credentials/{credentialId}/revoke`. */
+                /** @description The `id` (Operation UUID) returned by `POST /credentials/offer`. This is **not** the persisted Credential record UUID—that is used by `GET /credentials/{credentialId}` and `POST /credentials/revoke`. */
                 exchangeId: string;
             };
             cookie?: never;
@@ -4785,38 +4822,96 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
-    revokeCredential: {
+    revokeCredentials: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description UUIDv4 idempotency key to prevent duplicate creation */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
             path: {
                 /** @description Tenant UUID */
                 tenantId: components["parameters"]["TenantId"];
-                credentialId: string;
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "ids": [
+                 *         "11111111-1111-4111-8111-111111111111",
+                 *         "22222222-2222-4222-8222-222222222222",
+                 *         "33333333-3333-4333-8333-333333333333"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["RevokeCredentialsRequest"];
+            };
+        };
         responses: {
-            /** @description Revocation completed synchronously */
+            /** @description All credential results are final; individual results may have failed */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Operation"];
+                    "application/json": components["schemas"]["RevokeCredentialsResponse"];
                 };
             };
-            /** @description Revocation in progress (async ledger write) */
+            /** @description At least one credential is pending marking for revocation */
             202: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Operation"];
+                    /**
+                     * @example {
+                     *       "results": [
+                     *         {
+                     *           "credential_id": "11111111-1111-4111-8111-111111111111",
+                     *           "status": "marked_for_revocation"
+                     *         },
+                     *         {
+                     *           "credential_id": "22222222-2222-4222-8222-222222222222",
+                     *           "status": "failed",
+                     *           "error": {
+                     *             "code": "CREDENTIAL_NOT_FOUND",
+                     *             "message": "Credential not found"
+                     *           }
+                     *         },
+                     *         {
+                     *           "credential_id": "33333333-3333-4333-8333-333333333333",
+                     *           "status": "pending",
+                     *           "operation_id": "44444444-4444-4444-8444-444444444444"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RevokeCredentialsResponse"];
                 };
             };
-            404: components["responses"]["NotFound"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description The Idempotency-Key was already used with a different request body */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "IDEMPOTENCY_KEY_REUSED",
+                     *         "message": "Idempotency-Key was already used with a different request body",
+                     *         "request_id": "req-uuid"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     listCredentials: {
@@ -4876,39 +4971,6 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
-        };
-    };
-    revokeCredentialBatch: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description UUIDv4 idempotency key to prevent duplicate creation */
-                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
-            };
-            path: {
-                /** @description Tenant UUID */
-                tenantId: components["parameters"]["TenantId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    /** @description Credential IDs to revoke */
-                    ids: string[];
-                };
-            };
-        };
-        responses: {
-            /** @description Batch revocation accepted for processing */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Operation"];
-                };
-            };
         };
     };
     requestPresentation: {
