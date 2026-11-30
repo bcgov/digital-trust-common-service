@@ -1749,12 +1749,25 @@ Protocol-specific registration or exchange details stay in `result`; operation
 reads do not reconstruct steps from stage strings or live exchange rows.
 
 The delivery connection is a tenant-owned local UUID, not Traction's ID. New
-connections pin the connector used to create them. Before offering, the service
+connections pin the connector used to create them.
+`POST /api/v1/tenants/{tenantId}/connections` accepts an optional `connector_id`:
+a tenant-owned active connector UUID selects that connector; omitting it or
+using `"default"` selects the tenant's configured default, falling back to the
+sole active connector when no default is configured. Before offering, the service
 verifies the completed handshake in the definition's connector wallet and
 resolves its external connection ID. An unbound legacy row is adopted only by
 exact invitation correlation in that explicitly selected wallet; ambiguous,
 missing, cross-wallet, or abandoned connections cannot issue. The original
 top-level `format`, `attributes`, and `connection_id` fields are rejected.
+
+An explicit connector UUID that is missing, belongs to another tenant, or is
+inactive returns HTTP 400 with `CONNECTOR_SELECTION_INVALID`. These cases share
+the same message and never fall back to another connector. A broken configured
+default, missing adapter, or credential-decryption failure remains a server error.
+
+`GET /api/v1/tenants/{tenantId}/connections` also accepts an optional
+`connector_id` UUID query parameter. It can be combined with state, protocol,
+and cursor pagination; keep the same filters when requesting the next page.
 
 An incomplete handshake or unavailable/inconsistent connection binding returns
 HTTP 409. Legacy invitation discovery sends `invitation_msg_id` to Traction's
@@ -1908,7 +1921,8 @@ resolver has no way to supply.
 | Condition | Error | `code` |
 | --- | --- | --- |
 | No adapter registered for the connector type | `ConnectorUnavailableError` | `CONNECTOR_UNAVAILABLE` |
-| Connector missing, inactive, or owned by another tenant | `ConnectorUnavailableError` | `CONNECTOR_UNAVAILABLE` |
+| Caller-supplied `connector_id` (connection creation) missing, inactive, or owned by another tenant | `ConnectorSelectionInvalidError` | `CONNECTOR_SELECTION_INVALID` (HTTP 400) |
+| Stored or configured default connector missing, inactive, or owned by another tenant | `ConnectorUnavailableError` | `CONNECTOR_UNAVAILABLE` |
 | No active connector, or an ambiguous fallback | `ConnectorUnavailableError` | `CONNECTOR_UNAVAILABLE` |
 | Requested format not in `supportedFormats` | `FormatNotSupportedError` | `FORMAT_NOT_SUPPORTED` |
 | Override requested but not permitted | `ForbiddenException` | HTTP 403 |

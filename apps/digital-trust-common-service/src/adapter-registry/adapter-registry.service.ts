@@ -2,6 +2,7 @@ import {
   AgentAdapter,
   ConnectorContext,
   ConnectorSelectionAmbiguousError,
+  ConnectorSelectionInvalidError,
   ConnectorUnavailableError,
   CredentialFormat,
   FormatNotSupportedError,
@@ -143,6 +144,7 @@ export class AdapterRegistry {
       tenantId,
       options.connectorId,
       options.connectorType,
+      options.callerSelectedConnector === true,
     );
     const connectorType = toPortConnectorType(connector.connectorType);
 
@@ -225,6 +227,7 @@ export class AdapterRegistry {
     tenantId: string,
     connectorId?: string,
     connectorType?: PortConnectorType,
+    callerSelected = false,
   ): Promise<Connector> {
     const explicitId =
       connectorId ?? (await this.readDefaultConnector(tenantId));
@@ -241,6 +244,16 @@ export class AdapterRegistry {
     const connector = (
       await this.connectorCredentialService.findByTenant(tenantId)
     ).find((candidate) => candidate.id === explicitId);
+
+    // One generic error for missing, inactive, and cross-tenant selections so
+    // the response never confirms another tenant's connector exists.
+    if (
+      callerSelected &&
+      connectorId !== undefined &&
+      (!connector || !connector.active)
+    ) {
+      throw new ConnectorSelectionInvalidError();
+    }
 
     if (!connector) {
       throw new ConnectorUnavailableError(

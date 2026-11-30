@@ -1,6 +1,9 @@
 import { AuthenticationRequiredException } from '@app/auth';
 import { RequestContextService } from '@app/common/context/request-context.service';
-import { ConnectorSelectionAmbiguousError } from '@app/credential-ports';
+import {
+  ConnectorSelectionAmbiguousError,
+  ConnectorSelectionInvalidError,
+} from '@app/credential-ports';
 import {
   ArgumentsHost,
   Catch,
@@ -117,6 +120,9 @@ function buildNormalizedErrorBody(
   let error: ErrorBody;
 
   switch (true) {
+    case exception instanceof ConnectorSelectionInvalidError:
+      error = { code: exception.code, message: exception.message };
+      break;
     case exception instanceof ConnectorSelectionAmbiguousError:
       error = buildConnectorSelectionErrorBody(exception);
       break;
@@ -168,9 +174,11 @@ export class GlobalExceptionFilter implements ExceptionFilter {
     const status =
       exception instanceof ConnectorSelectionAmbiguousError
         ? HttpStatus.CONFLICT
-        : exception instanceof HttpException
-          ? exception.getStatus()
-          : HttpStatus.INTERNAL_SERVER_ERROR;
+        : exception instanceof ConnectorSelectionInvalidError
+          ? HttpStatus.BAD_REQUEST
+          : exception instanceof HttpException
+            ? exception.getStatus()
+            : HttpStatus.INTERNAL_SERVER_ERROR;
 
     if (exception instanceof AuthenticationRequiredException) {
       response.setHeader(
