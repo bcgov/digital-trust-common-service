@@ -17,6 +17,7 @@ export const OPERATION_TYPE = {
   CREDENTIAL_REJECT: 'credential.reject',
   CREDENTIAL_REVOKE: 'credential.revoke',
   CREDENTIAL_REVOKE_BATCH: 'credential.revoke-batch',
+  CREDENTIAL_REVOCATION_PUBLISH: 'credential.revocation-publish',
   PRESENTATION_REQUEST: 'presentation.request',
   CONNECTION_CREATE: 'connection.create',
 } as const;
