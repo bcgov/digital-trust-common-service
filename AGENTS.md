@@ -19,6 +19,10 @@ The rules that must never be broken:
   templates in the same change.
 - **Done means green.** `npm run lint:ci`, `npm run build`, and `npm test` must all pass, with specs
   added for new behaviour. Never use `--no-verify`.
+- **No tracker references in repository content.** No issue numbers, issue names, or work-item codes
+  (`#1234`, `AU-04`, `CT-05.6`) in code comments, docs, tests, fixtures, config, or user-facing
+  text. They belong only in the PR description and commit footer. Follow the `code-review` skill
+  (`.github/skills/code-review/SKILL.md`) when writing or reviewing changes.
 - **Prefer small, targeted changes.** Change only what the task requires; no opportunistic
   refactors, reformatting, or new abstractions. If a rewrite is genuinely unavoidable, explain why
   first and keep it in its own commit.
