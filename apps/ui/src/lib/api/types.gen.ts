@@ -2469,11 +2469,12 @@ export interface components {
              */
             ids: string[];
             /**
-             * @description Publish the revocation immediately after marking. When false, credentials
-             *     are only marked and published later via the publish-revocations endpoint.
-             * @default false
+             * @description Publish the revocation immediately after marking. Defaults to false, in which
+             *     case credentials are only marked and published later via the
+             *     publish-revocations endpoint. The default is described here rather than with
+             *     `default:` because the type generator would make the field required.
              */
-            publish: boolean;
+            publish?: boolean;
         };
         PublishRevocationsRequest: {
             /**
