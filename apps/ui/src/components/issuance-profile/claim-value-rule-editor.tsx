@@ -14,6 +14,46 @@ import {
   type ClaimValueType,
 } from './claim-value-rules';
 
+function BooleanValueSelect({
+  label,
+  showLabel,
+  value,
+  isDisabled,
+  className,
+  onChange,
+}: {
+  label: string;
+  showLabel?: boolean;
+  value: string;
+  isDisabled: boolean;
+  className?: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <Select
+      className={className}
+      aria-label={label}
+      label={showLabel ? label : undefined}
+      placeholder={t('common.select')}
+      selectedKey={value === 'true' || value === 'false' ? value : null}
+      items={(['true', 'false'] as const).map((option) => ({
+        id: option,
+        label: t(`issuanceProfiles.valueRules.booleanValues.${option}`),
+      }))}
+      isDisabled={isDisabled}
+      isInvalid={
+        !validateValueRule({ mode: 'const', values: [value] }, 'boolean').valid
+      }
+      errorMessage={t('issuanceProfiles.valueRules.booleanInvalid')}
+      onSelectionChange={(option) => {
+        if (option === 'true' || option === 'false') onChange(option);
+      }}
+    />
+  );
+}
+
 export function ClaimValueRuleEditor({
   name,
   type,
@@ -75,27 +115,38 @@ export function ClaimValueRuleEditor({
               { mode: 'const', values: [value] },
               type,
             );
+            const valueLabel = t('issuanceProfiles.valueRules.valueFor', {
+              name,
+              index: index + 1,
+            });
+            const updateValue = (next: string) =>
+              onChange({
+                ...rule,
+                values: rule.values.map((item, itemIndex) =>
+                  itemIndex === index ? next : item,
+                ),
+              });
             return (
               <div key={index} className="flex items-end gap-3">
-                <TextField
-                  className="min-w-0 flex-1"
-                  aria-label={t('issuanceProfiles.valueRules.valueFor', {
-                    name,
-                    index: index + 1,
-                  })}
-                  value={value}
-                  isDisabled={isDisabled}
-                  isInvalid={!valueValidation.valid}
-                  errorMessage={t('issuanceProfiles.valueRules.invalid')}
-                  onChange={(next) =>
-                    onChange({
-                      ...rule,
-                      values: rule.values.map((item, itemIndex) =>
-                        itemIndex === index ? next : item,
-                      ),
-                    })
-                  }
-                />
+                {type === 'boolean' ? (
+                  <BooleanValueSelect
+                    className="min-w-0 flex-1"
+                    label={valueLabel}
+                    value={value}
+                    isDisabled={isDisabled}
+                    onChange={updateValue}
+                  />
+                ) : (
+                  <TextField
+                    className="min-w-0 flex-1"
+                    aria-label={valueLabel}
+                    value={value}
+                    isDisabled={isDisabled}
+                    isInvalid={!valueValidation.valid}
+                    errorMessage={t('issuanceProfiles.valueRules.invalid')}
+                    onChange={updateValue}
+                  />
+                )}
                 {rule.mode === 'enum' && (
                   <Button
                     type="button"
@@ -126,7 +177,9 @@ export function ClaimValueRuleEditor({
               <Button
                 type="button"
                 variant="primary"
-                isDisabled={isDisabled}
+                isDisabled={
+                  isDisabled || (type === 'boolean' && rule.values.length >= 2)
+                }
                 onPress={() =>
                   onChange({ ...rule, values: [...rule.values, ''] })
                 }
@@ -136,21 +189,31 @@ export function ClaimValueRuleEditor({
               </Button>
             </div>
           )}
-          {rule.mode === 'enum' && rule.constValue !== undefined && (
-            <TextField
-              label={t('issuanceProfiles.valueRules.fixedValueFor', { name })}
-              value={rule.constValue}
-              isDisabled={isDisabled}
-              isInvalid={
-                !validateValueRule(
-                  { mode: 'const', values: [rule.constValue] },
-                  type,
-                ).valid
-              }
-              errorMessage={t('issuanceProfiles.valueRules.invalid')}
-              onChange={(constValue) => onChange({ ...rule, constValue })}
-            />
-          )}
+          {rule.mode === 'enum' &&
+            rule.constValue !== undefined &&
+            (type === 'boolean' ? (
+              <BooleanValueSelect
+                label={t('issuanceProfiles.valueRules.fixedValueFor', { name })}
+                showLabel
+                value={rule.constValue}
+                isDisabled={isDisabled}
+                onChange={(constValue) => onChange({ ...rule, constValue })}
+              />
+            ) : (
+              <TextField
+                label={t('issuanceProfiles.valueRules.fixedValueFor', { name })}
+                value={rule.constValue}
+                isDisabled={isDisabled}
+                isInvalid={
+                  !validateValueRule(
+                    { mode: 'const', values: [rule.constValue] },
+                    type,
+                  ).valid
+                }
+                errorMessage={t('issuanceProfiles.valueRules.invalid')}
+                onChange={(constValue) => onChange({ ...rule, constValue })}
+              />
+            ))}
           {validation &&
             !validation.valid &&
             validation.reason !== 'invalid' && (

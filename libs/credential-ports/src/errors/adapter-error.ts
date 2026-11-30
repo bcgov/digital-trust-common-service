@@ -66,6 +66,14 @@ export class ConnectorSelectionAmbiguousError extends AdapterError {
   }
 }
 
+export class ConnectorSelectionInvalidError extends AdapterError {
+  public readonly code = 'CONNECTOR_SELECTION_INVALID';
+
+  public constructor() {
+    super('connector_id must identify an active connector in this tenant');
+  }
+}
+
 // Error thrown when a credential format is not supported.
 export class FormatNotSupportedError extends AdapterError {
   // Stable machine-readable code.

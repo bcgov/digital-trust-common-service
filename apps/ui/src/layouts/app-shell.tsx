@@ -1,5 +1,6 @@
 import type { ParseKeys } from 'i18next';
 import {
+  Building2,
   Certificate,
   FileStack,
   KeyRound,
@@ -29,6 +30,7 @@ import { TenantSwitcher } from '@/components/tenant/tenant-switcher';
 import { useAuth } from '@/lib/auth/context';
 import {
   hasScope,
+  isPlatformAdmin,
   TENANT_ADMIN_SCOPE,
   USERS_MANAGE_SCOPE,
 } from '@/lib/auth/scopes';
@@ -41,7 +43,16 @@ const NAV_ITEMS: {
   label: ParseKeys;
   icon: typeof LayoutDashboard;
   scope?: string;
+  platformAdminOnly?: boolean;
+  end?: boolean;
 }[] = [
+  {
+    to: '/tenants',
+    label: 'tenants.title',
+    icon: Building2,
+    platformAdminOnly: true,
+    end: true,
+  },
   { to: '/dashboard', label: 'nav.dashboard', icon: LayoutDashboard },
   {
     to: '/connectors',
@@ -76,12 +87,13 @@ const NAV_ITEMS: {
  */
 export interface AppShellHandle {
   layout?: 'sidebar' | 'centered';
+  showSidebarForPlatformAdmin?: boolean;
 }
 
-function useShellLayout(): NonNullable<AppShellHandle['layout']> {
+function useShellLayout(): AppShellHandle {
   const matches = useMatches();
   const handle = matches.at(-1)?.handle as AppShellHandle | undefined;
-  return handle?.layout ?? 'sidebar';
+  return handle ?? {};
 }
 
 function initialsOf(name: string | undefined): string {
@@ -99,9 +111,14 @@ export function AppShell() {
   const { user, logout } = useAuth();
   const { tenant } = useActiveTenant();
   const navigationItems = NAV_ITEMS.filter(
-    ({ scope }) => !scope || hasScope(user, scope),
+    ({ scope, platformAdminOnly }) =>
+      (!scope || hasScope(user, scope)) &&
+      (!platformAdminOnly || isPlatformAdmin(user)),
   );
-  const layout = useShellLayout();
+  const shellHandle = useShellLayout();
+  const showSidebar =
+    shellHandle.layout !== 'centered' ||
+    (shellHandle.showSidebarForPlatformAdmin === true && isPlatformAdmin(user));
   const manageUsersPath =
     tenant?.id && hasScope(user, USERS_MANAGE_SCOPE)
       ? `/tenants/${tenant.id}/users`
@@ -155,7 +172,7 @@ export function AppShell() {
       </BcGovHeader>
 
       <div className="flex flex-1 overflow-hidden">
-        {layout === 'sidebar' && (
+        {showSidebar && (
           <aside className="flex w-75 shrink-0 flex-col gap-(--layout-margin-small) overflow-y-auto border-r border-(--surface-color-border-default) bg-sidebar p-3 text-sidebar-foreground">
             <div className="flex items-center gap-3 rounded-(--layout-border-radius-large) border border-(--surface-color-border-default) p-3">
               <BuildingIcon className="size-6 shrink-0" />
@@ -167,10 +184,11 @@ export function AppShell() {
               aria-label={t('nav.primary')}
               className="flex flex-col gap-(--layout-margin-small)"
             >
-              {navigationItems.map(({ to, label, icon: Icon }) => (
+              {navigationItems.map(({ to, label, icon: Icon, end }) => (
                 <NavLink
                   key={to}
                   to={to}
+                  end={end}
                   className={({ isActive }) =>
                     cn(
                       'flex items-center gap-2.5 rounded-(--layout-border-radius-large) px-3 py-(--layout-padding-small) text-small-body text-black transition-colors',

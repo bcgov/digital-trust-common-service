@@ -1,10 +1,12 @@
-import { InlineAlert } from '@bcgov/design-system-react-components';
+import { Button, InlineAlert } from '@bcgov/design-system-react-components';
 import type { ParseKeys } from 'i18next';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useParams } from 'react-router';
 
+import { CopyIcon } from '@/components/common/icons';
 import { Skeleton } from '@/components/common/skeleton';
+import { notify } from '@/components/common/sonner';
 import { TenantOnboardingChecklist } from '@/components/tenant/tenant-onboarding-checklist';
 import { ApiError } from '@/lib/api/errors';
 import type { Page } from '@/lib/api/pagination';
@@ -95,6 +97,7 @@ export function TenantOverviewPage() {
   const { tenantId } = useParams();
   const { user } = useAuth();
   const { data: tenant, isLoading, error } = useTenant(tenantId);
+  const currentTenantId = tenant?.id;
   const definitions = useCredentialDefinitions(tenantId);
   const connections = useConnections(tenantId, { state: 'active', limit: 100 });
   const quickActions = QUICK_ACTIONS.filter(
@@ -150,6 +153,40 @@ export function TenantOverviewPage() {
         <h2 className={H2}>{t('overview.details')}</h2>
         <div>
           <dl className="grid grid-cols-[auto_1fr] gap-x-(--layout-margin-large) gap-y-(--layout-margin-small) text-small-body text-black">
+            <dt className="text-(--typography-color-secondary)">
+              {t('overview.tenantId')}
+            </dt>
+            <dd className="col-span-2 flex min-w-0 items-center gap-(--layout-margin-xsmall) lg:col-span-1">
+              <span className="min-w-0 flex-1 select-all break-words font-mono">
+                {currentTenantId ?? '—'}
+              </span>
+              {currentTenantId && (
+                <span className="shrink-0" title={t('overview.copyTenantId')}>
+                  <Button
+                    variant="tertiary"
+                    size="small"
+                    isIconButton
+                    aria-label={t('overview.copyTenantId')}
+                    onPress={() => {
+                      if (!navigator.clipboard) {
+                        notify.danger(t('overview.tenantIdCopyFailed'));
+                        return;
+                      }
+                      void navigator.clipboard
+                        .writeText(currentTenantId)
+                        .then(() =>
+                          notify.success(t('overview.tenantIdCopied')),
+                        )
+                        .catch(() =>
+                          notify.danger(t('overview.tenantIdCopyFailed')),
+                        );
+                    }}
+                  >
+                    <CopyIcon className="size-4" />
+                  </Button>
+                </span>
+              )}
+            </dd>
             <dt className="text-(--typography-color-secondary)">
               {t('tenants.fields.slug')}
             </dt>

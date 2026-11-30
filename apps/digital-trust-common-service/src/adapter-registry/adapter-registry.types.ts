@@ -28,6 +28,15 @@ export interface ResolveOptions {
   readonly connectorId?: string;
 
   /**
+   * Set when `connectorId` came directly from the API caller. A missing,
+   * inactive, or cross-tenant selection then throws
+   * `ConnectorSelectionInvalidError` (a client error) instead of
+   * `ConnectorUnavailableError`, which stays reserved for stored or
+   * configured connector ids that no longer resolve.
+   */
+  readonly callerSelectedConnector?: boolean;
+
+  /**
    * Narrows the tenant-default/sole-active-connector fallback (used when
    * `connectorId` is not supplied and the tenant has no `default_connector`
    * configured) to connectors of this type — e.g. a connection's own

@@ -83,11 +83,97 @@ describe('AppShell', () => {
       screen.queryByRole('link', { name: 'Credential configurations' }),
     ).not.toBeInTheDocument();
     expect(
+      screen.queryByRole('link', { name: 'Tenants' }),
+    ).not.toBeInTheDocument();
+    expect(
       screen.getByRole('link', { name: 'API integrations' }),
     ).toHaveAttribute('href', '/api-clients');
     expect(
       screen.getByRole('link', { name: 'Issuance profiles' }),
     ).toHaveAttribute('href', '/issuance-profiles');
+  });
+
+  it('shows Tenants first for a platform admin and opens the tenant list', async () => {
+    const user = userEvent.setup();
+    const client = createMockAuthClient();
+    await client.login();
+    const state = client.getState();
+    const promoted = {
+      ...state,
+      user: state.user && {
+        ...state.user,
+        roles: [...state.user.roles, 'platform-admin'],
+        scopes: [],
+      },
+    };
+    client.getState = () => promoted;
+    const { router } = renderWithAuth(
+      [
+        {
+          path: '/',
+          element: <AppShell />,
+          children: [
+            { path: 'tenants/:tenantId', element: <p>tenant dashboard</p> },
+            {
+              path: 'tenants',
+              handle: {
+                layout: 'centered',
+                showSidebarForPlatformAdmin: true,
+              },
+              element: <p>tenant list</p>,
+            },
+          ],
+        },
+      ],
+      {
+        client,
+        initialEntries: [`/tenants/${MOCK_AUTH_TENANTS[0].id}`],
+      },
+    );
+
+    const navigation = screen.getByRole('navigation', { name: 'Primary' });
+    const tenants = within(navigation).getByRole('link', { name: 'Tenants' });
+    expect(within(navigation).getAllByRole('link')[0]).toBe(tenants);
+    expect(tenants).toHaveAttribute('href', '/tenants');
+    expect(tenants).not.toHaveAttribute('aria-current');
+
+    await user.click(tenants);
+
+    expect(await screen.findByText('tenant list')).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/tenants');
+    expect(
+      screen.getByRole('navigation', { name: 'Primary' }),
+    ).toBeInTheDocument();
+    expect(tenants).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('keeps the tenant list centered without a sidebar for other users', async () => {
+    const client = createMockAuthClient();
+    await client.login();
+    renderWithAuth(
+      [
+        {
+          path: '/',
+          element: <AppShell />,
+          children: [
+            {
+              path: 'tenants',
+              handle: {
+                layout: 'centered',
+                showSidebarForPlatformAdmin: true,
+              },
+              element: <p>tenant list</p>,
+            },
+          ],
+        },
+      ],
+      { client, initialEntries: ['/tenants'] },
+    );
+
+    expect(await screen.findByText('tenant list')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('navigation', { name: 'Primary' }),
+    ).not.toBeInTheDocument();
   });
 
   it('hides Manage Users from users without the management scope', async () => {

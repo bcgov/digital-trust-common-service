@@ -58,7 +58,10 @@ export const routes: RouteObject[] = [
               },
               {
                 path: '/tenants',
-                handle: { layout: 'centered' } satisfies AppShellHandle,
+                handle: {
+                  layout: 'centered',
+                  showSidebarForPlatformAdmin: true,
+                } satisfies AppShellHandle,
                 lazy: lazyPage(
                   () => import('@/pages/tenants-page'),
                   'TenantsPage',

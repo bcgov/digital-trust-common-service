@@ -145,8 +145,9 @@ If publication fails, it can be retried without updating the draft again.
 After choosing a published, issuance-ready definition, select which claims are required;
 the others remain optional. Claims required by the definition cannot be made optional.
 For each claim, optionally enter allowed values or one specific value. These rules
-validate supplied values and do not fill them in. For AnonCreds, an omitted optional
-claim is sent as an empty string and must satisfy its value rule.
+validate supplied values and do not fill them in. For Boolean claims, select `true`
+or `false`. For AnonCreds, an omitted optional claim is sent as an empty string and
+must satisfy its value rule.
 Choose Save draft to publish later, or Create profile to create and publish
 immediately. If publication fails, the saved draft can be retried or published later.
 In the setup wizard, the embedded form only offers Create profile and proceeds
@@ -188,6 +189,10 @@ deliberately outside the guard — the redirect arrives before a session
 exists) → the deep link the user was interrupted on, or `/` otherwise, which
 sends platform admins and users with several memberships to `/tenants` and
 everyone else into their tenant.
+Platform admins can return to the tenant list using the first sidebar link.
+The tenant overview's Details panel displays the active tenant ID and provides
+a button to copy it; if clipboard access is unavailable, the ID can be selected
+and copied manually.
 Access tokens last 5 minutes; refresh is driven by the API client's 401
 single-flight handler rather than a background timer.
 
@@ -256,7 +261,8 @@ Conventions worth knowing:
 - A new endpoint needs a handler in `src/mocks/handlers.ts`: the suite
   errors on an unhandled request, and mock mode has nothing else to serve.
 - Privileged UI (tabs, quick actions, admin pages) is gated on the access
-  token's `scope` claim through `lib/auth/scopes.ts`, never on role names; the
+  token's `scope` claim through `lib/auth/scopes.ts`. Platform-admin-only tenant
+  actions and sidebar navigation instead check the `platform-admin` role. The
   API stays authoritative, so pages still handle a 403 (a token lags a role
   change by one refresh).
 - BCDS overlays and fields are react-aria: `onPress` / `isDisabled`, and a
