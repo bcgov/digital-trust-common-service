@@ -7,7 +7,7 @@ import type { PublishRevocationsFilter } from './credential-revocation-publish.p
 /**
  * I/O boundary for publishing revocation deltas. The contract is fixed here;
  * profile lookup, adapter publishing, and operation persistence arrive with
- * the publish logic (CT-05.6), driven by the pure helpers in
+ * the publish logic, driven by the pure helpers in
  * `credential-revocation-publish.pure.ts`.
  */
 @Injectable()
