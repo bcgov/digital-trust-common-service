@@ -87,12 +87,13 @@ const NAV_ITEMS: {
  */
 export interface AppShellHandle {
   layout?: 'sidebar' | 'centered';
+  showSidebarForPlatformAdmin?: boolean;
 }
 
-function useShellLayout(): NonNullable<AppShellHandle['layout']> {
+function useShellLayout(): AppShellHandle {
   const matches = useMatches();
   const handle = matches.at(-1)?.handle as AppShellHandle | undefined;
-  return handle?.layout ?? 'sidebar';
+  return handle ?? {};
 }
 
 function initialsOf(name: string | undefined): string {
@@ -114,7 +115,10 @@ export function AppShell() {
       (!scope || hasScope(user, scope)) &&
       (!platformAdminOnly || isPlatformAdmin(user)),
   );
-  const layout = useShellLayout();
+  const shellHandle = useShellLayout();
+  const showSidebar =
+    shellHandle.layout !== 'centered' ||
+    (shellHandle.showSidebarForPlatformAdmin === true && isPlatformAdmin(user));
   const manageUsersPath =
     tenant?.id && hasScope(user, USERS_MANAGE_SCOPE)
       ? `/tenants/${tenant.id}/users`
@@ -168,7 +172,7 @@ export function AppShell() {
       </BcGovHeader>
 
       <div className="flex flex-1 overflow-hidden">
-        {layout === 'sidebar' && (
+        {showSidebar && (
           <aside className="flex w-75 shrink-0 flex-col gap-(--layout-margin-small) overflow-y-auto border-r border-(--surface-color-border-default) bg-sidebar p-3 text-sidebar-foreground">
             <div className="flex items-center gap-3 rounded-(--layout-border-radius-large) border border-(--surface-color-border-default) p-3">
               <BuildingIcon className="size-6 shrink-0" />

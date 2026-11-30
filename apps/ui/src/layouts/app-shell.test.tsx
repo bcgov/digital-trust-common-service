@@ -116,7 +116,10 @@ describe('AppShell', () => {
             { path: 'tenants/:tenantId', element: <p>tenant dashboard</p> },
             {
               path: 'tenants',
-              handle: { layout: 'centered' },
+              handle: {
+                layout: 'centered',
+                showSidebarForPlatformAdmin: true,
+              },
               element: <p>tenant list</p>,
             },
           ],
@@ -138,6 +141,36 @@ describe('AppShell', () => {
 
     expect(await screen.findByText('tenant list')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/tenants');
+    expect(
+      screen.getByRole('navigation', { name: 'Primary' }),
+    ).toBeInTheDocument();
+    expect(tenants).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('keeps the tenant list centered without a sidebar for other users', async () => {
+    const client = createMockAuthClient();
+    await client.login();
+    renderWithAuth(
+      [
+        {
+          path: '/',
+          element: <AppShell />,
+          children: [
+            {
+              path: 'tenants',
+              handle: {
+                layout: 'centered',
+                showSidebarForPlatformAdmin: true,
+              },
+              element: <p>tenant list</p>,
+            },
+          ],
+        },
+      ],
+      { client, initialEntries: ['/tenants'] },
+    );
+
+    expect(await screen.findByText('tenant list')).toBeInTheDocument();
     expect(
       screen.queryByRole('navigation', { name: 'Primary' }),
     ).not.toBeInTheDocument();
