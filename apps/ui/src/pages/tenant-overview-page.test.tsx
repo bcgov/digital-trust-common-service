@@ -1,7 +1,10 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { notify } from '@/components/common/sonner';
+import { TenantSwitcher } from '@/components/tenant/tenant-switcher';
 import { API_BASE_PATH } from '@/lib/api/constants';
 import { createMockAuthClient } from '@/lib/auth/mock-auth';
 import type { AuthClient } from '@/lib/auth/types';
@@ -31,6 +34,10 @@ function renderOverview(client: AuthClient) {
 }
 
 describe('TenantOverviewPage', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('counts definitions from a bare array and connections from an envelope', async () => {
     renderOverview(await signedIn());
 
@@ -209,4 +216,95 @@ describe('TenantOverviewPage', () => {
 
     expect(await screen.findByText('acme-ministry')).toBeInTheDocument();
   });
+
+  it('displays and copies the tenant ID from the details', async () => {
+    const user = userEvent.setup();
+    const successToast = vi.spyOn(notify, 'success').mockReturnValue(0);
+    renderOverview(await signedIn());
+
+    const label = await screen.findByText('Tenant ID', { selector: 'dt' });
+    const copyButton = screen.getByRole('button', { name: 'Copy tenant ID' });
+    expect(label.nextElementSibling).toHaveTextContent(tenantId);
+    expect(label.nextElementSibling).toContainElement(copyButton);
+
+    await user.click(copyButton);
+
+    await expect(navigator.clipboard.readText()).resolves.toBe(tenantId);
+    await waitFor(() =>
+      expect(successToast).toHaveBeenCalledWith('Tenant ID copied.'),
+    );
+  });
+
+  it('updates the displayed and copied ID after switching tenants', async () => {
+    const agency = mockTenants[1];
+    if (!agency?.id) throw new Error('Expected the second mock tenant ID');
+    const user = userEvent.setup();
+    const client = await signedIn();
+    vi.spyOn(notify, 'success').mockReturnValue(0);
+    renderWithAuth(
+      [
+        {
+          path: '/tenants/:tenantId',
+          element: (
+            <>
+              <TenantSwitcher />
+              <TenantOverviewPage />
+            </>
+          ),
+        },
+      ],
+      { client, initialEntries: [`/tenants/${tenantId}`] },
+    );
+
+    expect(await screen.findByText(tenantId)).toBeVisible();
+    await user.click(
+      await screen.findByRole('button', { name: /acme ministry/i }),
+    );
+    await user.click(
+      await screen.findByRole('menuitem', { name: /example agency/i }),
+    );
+
+    expect(await screen.findByText(agency.id)).toBeVisible();
+    expect(screen.queryByText(tenantId)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Copy tenant ID' }));
+    await expect(navigator.clipboard.readText()).resolves.toBe(agency.id);
+  });
+
+  it.each(['unavailable', 'denied'] as const)(
+    'reports when clipboard access is %s',
+    async (failure) => {
+      const user = userEvent.setup();
+      const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      if (!clipboard) throw new Error('Expected the clipboard test stub');
+      const errorToast = vi.spyOn(notify, 'danger').mockReturnValue(0);
+      const successToast = vi.spyOn(notify, 'success').mockReturnValue(0);
+      if (failure === 'unavailable') {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: undefined,
+        });
+      } else {
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(
+          new Error('Clipboard access denied'),
+        );
+      }
+
+      try {
+        renderOverview(await signedIn());
+        await user.click(
+          await screen.findByRole('button', { name: 'Copy tenant ID' }),
+        );
+
+        await waitFor(() =>
+          expect(errorToast).toHaveBeenCalledWith(
+            'Could not copy the tenant ID. Select it and copy it manually.',
+          ),
+        );
+        expect(successToast).not.toHaveBeenCalled();
+        expect(screen.getByText(tenantId)).toBeVisible();
+      } finally {
+        Object.defineProperty(navigator, 'clipboard', clipboard);
+      }
+    },
+  );
 });
