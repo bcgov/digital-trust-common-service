@@ -405,7 +405,7 @@ indicates a missing `@Api*` decorator on a controller or DTO.
 POST /api/v1/tenants/:tenantId/credentials/offer      → Issue/offer a credential
 POST /api/v1/tenants/:tenantId/presentations/request   → Request a presentation/proof
 POST /api/v1/tenants/:tenantId/credentials/:id/accept  → Accept a credential offer (holder)
-POST /api/v1/tenants/:tenantId/credentials/:id/revoke  → Revoke an issued credential
+POST /api/v1/tenants/:tenantId/credentials/revoke      → Mark issued credentials for revocation
 POST /api/v1/tenants/:tenantId/connections             → Create connection invitation
 GET  /api/v1/tenants/:tenantId/connections             → List connections
 GET  /api/v1/tenants/:tenantId/operations/:id          → Poll operation status/result (AG-02)
