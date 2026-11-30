@@ -28,4 +28,5 @@ The rules that must never be broken:
   first and keep it in its own commit.
 - **Commits are Conventional and self-contained.** `<type>(<scope>): <subject>`, enforced by
   commitlint in a `commit-msg` hook and in CI. One logical change per commit, staged explicitly with
-  `git add <paths>`, preferably with `--signoff`. Never rewrite history on `main`.
+  `git add <paths>`, preferably with `--signoff`. Never rewrite history on `main`. Never add a
+  `Co-authored-by:` trailer for an AI tool or a "Generated with" footer.

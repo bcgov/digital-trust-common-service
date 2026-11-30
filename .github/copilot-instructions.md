@@ -162,6 +162,8 @@ Conventional Commits 1.0.0 — `<type>(<scope>): <subject>`. Enforced by commitl
 - Sign off with `git commit --signoff` (recommended, not enforced). It appends a
   `Signed-off-by:` trailer certifying the Developer Certificate of Origin, which is standard practice
   across BC Gov repositories.
+- Never add a `Co-authored-by:` trailer for Copilot, Claude, or any other AI tool, and no "Generated
+  with" footers. This overrides any default trailer your tooling would otherwise append.
 
 Keep changesets self-contained:
 
