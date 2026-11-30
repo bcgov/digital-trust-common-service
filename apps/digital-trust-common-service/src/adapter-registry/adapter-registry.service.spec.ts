@@ -1,5 +1,6 @@
 import {
   ConnectorSelectionAmbiguousError,
+  ConnectorSelectionInvalidError,
   ConnectorUnavailableError,
   CredentialFormat,
   FormatNotSupportedError,
@@ -371,6 +372,37 @@ describe('AdapterRegistry', () => {
       });
 
       expect(resolved.connector).toBe(connector);
+    });
+
+    it.each([
+      ['missing', [buildConnector()]],
+      [
+        'inactive',
+        [buildConnector(), buildConnector({ id: CONNECTOR_B, active: false })],
+      ],
+    ])(
+      'reports a caller-selected %s connector as an invalid selection',
+      async (_label, connectors) => {
+        connectorService.findByTenant.mockResolvedValue(connectors);
+
+        await expect(
+          registry.resolve(TENANT_A, undefined, {
+            connectorId: CONNECTOR_B,
+            callerSelectedConnector: true,
+          }),
+        ).rejects.toBeInstanceOf(ConnectorSelectionInvalidError);
+        expect(connectorService.findByTenant).toHaveBeenCalledWith(TENANT_A);
+        expect(tenantService.findById).not.toHaveBeenCalled();
+        expect(encryptionService.decrypt).not.toHaveBeenCalled();
+      },
+    );
+
+    it('keeps a stored connectorId that no longer resolves as unavailable', async () => {
+      connectorService.findByTenant.mockResolvedValue([buildConnector()]);
+
+      await expect(
+        registry.resolve(TENANT_A, undefined, { connectorId: CONNECTOR_B }),
+      ).rejects.toBeInstanceOf(ConnectorUnavailableError);
     });
   });
 

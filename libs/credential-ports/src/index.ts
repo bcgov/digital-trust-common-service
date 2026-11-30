@@ -35,6 +35,7 @@ export {
   AdapterError,
   BackendNotFoundError,
   ConnectorSelectionAmbiguousError,
+  ConnectorSelectionInvalidError,
   ConnectorUnavailableError,
   FormatNotSupportedError,
   FormatValidationError,

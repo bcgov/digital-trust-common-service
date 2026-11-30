@@ -4,6 +4,110 @@
  */
 
 export interface paths {
+    "/oidc/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Obtain an API client access token
+         * @description Authenticate with the API client ID and secret using HTTP Basic authentication. Copy the returned access token into the bearer authorization for API requests.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/x-www-form-urlencoded": {
+                        /**
+                         * @default client_credentials
+                         * @enum {string}
+                         */
+                        grant_type: "client_credentials";
+                        /** @description Space-separated scopes granted to the client. */
+                        scope?: string;
+                    };
+                };
+            };
+            responses: {
+                /** @description Access token issued. */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": {
+                            access_token?: string;
+                            token_type?: string;
+                            expires_in?: number;
+                            scope?: string;
+                        };
+                    };
+                };
+                /** @description Invalid token request or scope. */
+                400: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Invalid client credentials. */
+                401: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oidc/interaction/{uid}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Continue an OIDC interaction */
+        get: operations["OidcInteractionController_interaction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Handle the upstream OIDC callback */
+        get: operations["OidcInteractionController_callback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health/live": {
         parameters: {
             query?: never;
@@ -1025,6 +1129,10 @@ export interface paths {
          * @description Two modes based on request body:
          *     - **Create invitation** (no `invitation_url`): generates a new invitation URL.
          *     - **Accept invitation** (`invitation_url` provided): accepts an existing invitation from another party.
+         *
+         *     Set `connector_id` to a tenant-owned active connector UUID to select a specific
+         *     connector. Omit it or use `"default"` to select the tenant's configured default;
+         *     if none is configured, the tenant must have exactly one active connector.
          *
          *     Both modes return an Operation with `type: connection.create`. The `result` object
          *     indicates the mode: it contains `invitation_url` when creating, or `connection_id` + `state`
@@ -2418,6 +2526,13 @@ export interface components {
          */
         CreateConnectionRequest: {
             /**
+             * @description Tenant-owned active connector UUID. Omit or use "default" to select the
+             *     tenant default connector; if none is configured, the tenant must have
+             *     exactly one active connector.
+             * @example default
+             */
+            connector_id?: string | "default";
+            /**
              * Format: uri
              * @description URL of an existing invitation to accept. If provided, creates a connection by accepting this invitation rather than generating a new one.
              */
@@ -2961,6 +3076,71 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    OidcInteractionController_interaction: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                uid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirects to the upstream identity provider. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Continues the OIDC authorization flow. */
+            303: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Requested scopes exceed the user role. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    OidcInteractionController_callback: {
+        parameters: {
+            query?: {
+                error_description?: string;
+                error?: string;
+                nonce?: string;
+                state?: string;
+                code?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Redirects to the OIDC interaction. */
+            302: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Invalid or failed upstream callback. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     getLiveness: {
         parameters: {
             query?: never;
@@ -4780,6 +4960,8 @@ export interface operations {
                 limit?: components["parameters"]["Limit"];
                 state?: components["schemas"]["ConnectionState"];
                 protocol?: components["schemas"]["ConnectionProtocol"];
+                /** @description Filter connections by connector UUID */
+                connector_id?: string;
             };
             header?: never;
             path: {
@@ -4842,6 +5024,23 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["Operation"];
+                };
+            };
+            /** @description Invalid request or connector_id does not identify an active connector in this tenant */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "CONNECTOR_SELECTION_INVALID",
+                     *         "message": "connector_id must identify an active connector in this tenant"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Connector selection is ambiguous for the tenant */
