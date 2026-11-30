@@ -1020,10 +1020,11 @@ export interface paths {
          *     failed, and its result contains the standard `{ code, message }` error. Marking a
          *     credential does not mean its revocation has been published.
          *
-         *     For this endpoint, idempotency keys are scoped to the tenant. Repeating the same
-         *     key with the same request body replays the original status and response body,
-         *     including an original 202 response. Reusing the key with a different body returns
-         *     409. Poll operation IDs to retrieve current outcomes.
+         *     For this endpoint, idempotency keys are scoped to the tenant and retained for
+         *     24 hours. Repeating the same key with the same request body during that period
+         *     replays the original status and response body, including an original 202 response.
+         *     Reusing the key with a different body returns 409. Poll operation IDs to retrieve
+         *     current outcomes.
          *
          *     A response is 202 if any result is pending, and 200 if all results are final.
          */
