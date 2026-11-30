@@ -175,6 +175,13 @@ Keep changesets self-contained:
 
 ## Definition of done
 
+No issue numbers, issue names, or work-item codes (`#1234`, `AU-04`) in code comments, docs,
+tests, fixtures, or config. They are allowed only in the PR description and commit footer. The
+`code-review` skill (`.github/skills/code-review/SKILL.md`) is the full review checklist; apply it
+to your own diff before finishing.
+
+Then:
+
 1. `npm run lint:ci`, `npm run build`, and `npm test` all pass.
 2. Specs added or extended for the changed behaviour.
 3. Swagger decorators updated for any API surface change.
