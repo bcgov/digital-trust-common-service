@@ -109,6 +109,6 @@ describe('CredentialRevocationPublishController', () => {
     ).rejects.toBeInstanceOf(NotImplementedException);
   });
 
-  it.todo('returns 404 when the issuance profile is not found (CT-05.6)');
+  it.todo('returns 404 when the issuance profile is not found');
   it.todo('replays the original response for a repeated Idempotency-Key');
 });
