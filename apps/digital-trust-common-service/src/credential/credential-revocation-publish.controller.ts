@@ -64,7 +64,7 @@ export class CredentialRevocationPublishController {
 
   @Post('revocations/publish')
   @ApiParam({ name: 'tenantId', format: 'uuid' })
-  @ApiBody({ type: PublishRevocationsRequestDto })
+  @ApiBody({ type: PublishRevocationsRequestDto, required: false })
   @ApiOkResponse({
     description: 'Revocation publishing completed synchronously',
     type: OperationResponseDto,
