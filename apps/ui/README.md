@@ -145,8 +145,9 @@ If publication fails, it can be retried without updating the draft again.
 After choosing a published, issuance-ready definition, select which claims are required;
 the others remain optional. Claims required by the definition cannot be made optional.
 For each claim, optionally enter allowed values or one specific value. These rules
-validate supplied values and do not fill them in. For AnonCreds, an omitted optional
-claim is sent as an empty string and must satisfy its value rule.
+validate supplied values and do not fill them in. For Boolean claims, select `true`
+or `false`. For AnonCreds, an omitted optional claim is sent as an empty string and
+must satisfy its value rule.
 Choose Save draft to publish later, or Create profile to create and publish
 immediately. If publication fails, the saved draft can be retried or published later.
 In the setup wizard, the embedded form only offers Create profile and proceeds

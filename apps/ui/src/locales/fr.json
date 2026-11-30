@@ -62,6 +62,7 @@
       "add": "Ajouter une valeur",
       "remove": "Supprimer la valeur {{index}} pour {{name}}",
       "invalid": "Saisissez une valeur valide dans le format indiqué ci-dessus.",
+      "booleanInvalid": "Sélectionnez une valeur.",
       "fixClaims": "Revenez aux attributs pour corriger les règles de valeur avant d'enregistrer.",
       "empty": "Ajoutez au moins une valeur autorisée.",
       "duplicate": "Les valeurs autorisées doivent être uniques.",
@@ -71,11 +72,15 @@
         "enum": "Valeurs autorisées",
         "const": "Une seule valeur précise"
       },
+      "booleanValues": {
+        "true": "true",
+        "false": "false"
+      },
       "hints": {
         "string": "Saisissez du texte. Un champ vide représente une chaîne vide.",
         "integer": "Saisissez un nombre entier, par exemple 42.",
         "number": "Saisissez un nombre, par exemple 3.5, au format numérique JSON.",
-        "boolean": "Saisissez true ou false sans guillemets.",
+        "boolean": "Sélectionnez true ou false.",
         "object": "Saisissez un objet JSON.",
         "array": "Saisissez un tableau JSON.",
         "null": "Saisissez null sans guillemets.",

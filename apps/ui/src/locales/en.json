@@ -520,6 +520,7 @@
       "add": "Add value",
       "remove": "Remove value {{index}} for {{name}}",
       "invalid": "Enter a valid value in the format described above.",
+      "booleanInvalid": "Select a value.",
       "fixClaims": "Return to Claims to correct the value rules before saving.",
       "empty": "Add at least one allowed value.",
       "duplicate": "Allowed values must be unique.",
@@ -529,11 +530,15 @@
         "enum": "Allowed values",
         "const": "One specific value"
       },
+      "booleanValues": {
+        "true": "true",
+        "false": "false"
+      },
       "hints": {
         "string": "Enter text. A blank field represents an empty string.",
         "integer": "Enter a whole number, such as 42.",
         "number": "Enter a number, such as 3.5, using JSON number notation.",
-        "boolean": "Enter true or false without quotation marks.",
+        "boolean": "Select true or false.",
         "object": "Enter a JSON object.",
         "array": "Enter a JSON array.",
         "null": "Enter null without quotation marks.",

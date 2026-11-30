@@ -272,10 +272,16 @@ describe('IssuanceProfilesPage', () => {
       within(dialog).getByRole('button', { name: 'Remove value 2 for age' }),
     );
     await chooseValueRule(user, dialog, 'active', 'One specific value');
-    await user.type(
-      within(dialog).getByRole('textbox', { name: 'Value 1 for active' }),
-      'false',
-    );
+    expect(
+      within(dialog).getByRole('button', { name: 'Save draft' }),
+    ).toBeDisabled();
+    const firstValue = within(dialog).getByRole('button', {
+      name: /Value 1 for active/,
+    });
+    expect(within(dialog).getByText('Select a value.')).toBeVisible();
+    expect(firstValue).toHaveAccessibleDescription('Select a value.');
+    await user.click(firstValue);
+    await user.click(await screen.findByRole('option', { name: 'false' }));
     await chooseValueRule(user, dialog, 'data', 'One specific value');
     await user.click(
       within(dialog).getByRole('textbox', { name: 'Value 1 for data' }),
@@ -294,6 +300,91 @@ describe('IssuanceProfilesPage', () => {
               data: { const: { verified: true } },
             },
           },
+        }),
+      ),
+    );
+  });
+
+  it('only offers true and false as unique boolean allowed values', async () => {
+    const createRequest = vi.fn();
+    server.use(
+      http.get(`${API_BASE_PATH}/tenants/:id/credential-definitions`, () =>
+        HttpResponse.json([
+          {
+            ...mockCredentialDefinitions[0],
+            schema_definition: { properties: { active: { type: 'boolean' } } },
+          },
+        ]),
+      ),
+      http.post(
+        `${API_BASE_PATH}/tenants/:id/profiles/issuance`,
+        async ({ request }) => {
+          createRequest(await request.json());
+          return profileResponse({ ...profile, status: 'draft' }, 201);
+        },
+      ),
+    );
+    await renderPage();
+    const { user, dialog } = await fillProfile();
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: 'Next: Claims and value rules',
+      }),
+    );
+    await chooseValueRule(user, dialog, 'active', 'Allowed values');
+    expect(
+      within(dialog).queryByRole('textbox', { name: 'Value 1 for active' }),
+    ).not.toBeInTheDocument();
+    expect(
+      within(dialog).getByRole('button', { name: 'Save draft' }),
+    ).toBeDisabled();
+    await user.click(
+      within(dialog).getByRole('button', { name: /Value 1 for active/ }),
+    );
+    expect(
+      (await screen.findAllByRole('option')).map(
+        (option) => option.textContent,
+      ),
+    ).toEqual(['true', 'false']);
+    await user.click(screen.getByRole('option', { name: 'true' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Add value' }));
+    expect(
+      within(dialog).getByRole('button', { name: 'Add value' }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole('button', { name: 'Save draft' }),
+    ).toBeDisabled();
+    const secondValue = within(dialog).getByRole('button', {
+      name: /Value 2 for active/,
+    });
+    await user.click(secondValue);
+    await user.click(await screen.findByRole('option', { name: 'true' }));
+    expect(
+      within(dialog).getByText('Allowed values must be unique.'),
+    ).toBeVisible();
+    expect(
+      within(dialog).getByRole('button', { name: 'Save draft' }),
+    ).toBeDisabled();
+    await user.click(secondValue);
+    await user.click(await screen.findByRole('option', { name: 'false' }));
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Remove value 2 for active' }),
+    );
+    expect(
+      within(dialog).getByRole('button', { name: 'Add value' }),
+    ).toBeEnabled();
+    await user.click(within(dialog).getByRole('button', { name: 'Add value' }));
+    await user.click(
+      within(dialog).getByRole('button', { name: /Value 2 for active/ }),
+    );
+    await user.click(await screen.findByRole('option', { name: 'false' }));
+    await user.click(
+      within(dialog).getByRole('button', { name: 'Save draft' }),
+    );
+    await waitFor(() =>
+      expect(createRequest).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          claims: { properties: { active: { enum: [true, false] } } },
         }),
       ),
     );
@@ -854,6 +945,76 @@ describe('IssuanceProfilesPage', () => {
     expect(
       await screen.findByRole('heading', { name: 'Issuance profiles' }),
     ).toBeVisible();
+  });
+
+  it('edits combined boolean rules while retaining and validating their values', async () => {
+    const draft: IssuanceProfile = {
+      ...profile,
+      status: 'draft',
+      claims: {
+        properties: { active: { enum: [false], const: false } },
+      },
+    };
+    const patch = vi.fn();
+    server.use(
+      http.get(
+        `${API_BASE_PATH}/tenants/:id/credential-definitions/:definitionId`,
+        () =>
+          HttpResponse.json({
+            ...mockCredentialDefinitions[0],
+            schema_definition: { properties: { active: { type: 'boolean' } } },
+          }),
+      ),
+      http.get(`${API_BASE_PATH}/tenants/${tenantId}/profiles/issuance`, () =>
+        HttpResponse.json({ data: [draft] }),
+      ),
+      http.get(
+        `${API_BASE_PATH}/tenants/:id/profiles/issuance/:profileId`,
+        () => profileResponse(draft),
+      ),
+      http.patch(
+        `${API_BASE_PATH}/tenants/:id/profiles/issuance/:profileId`,
+        async ({ params, request }) => {
+          patch(params.id, params.profileId, await request.json());
+          return profileResponse(draft);
+        },
+      ),
+    );
+    const { user, form } = await openDraftEditor();
+    await user.click(
+      within(form).getByRole('button', {
+        name: 'Next: Claims and value rules',
+      }),
+    );
+    const allowed = within(form).getByRole('button', {
+      name: /Value 1 for active/,
+    });
+    const fixed = within(form).getByRole('button', {
+      name: /Specific value for active/,
+    });
+    expect(allowed).toHaveTextContent('false');
+    expect(fixed).toHaveTextContent('false');
+    await user.click(fixed);
+    await user.click(await screen.findByRole('option', { name: 'true' }));
+    expect(
+      within(form).getByText(
+        /specific value must be one of the allowed values/i,
+      ),
+    ).toBeVisible();
+    expect(
+      within(form).getByRole('button', { name: 'Update draft' }),
+    ).toBeDisabled();
+    await user.click(allowed);
+    await user.click(await screen.findByRole('option', { name: 'true' }));
+    await user.click(
+      within(form).getByRole('button', { name: 'Update draft' }),
+    );
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledExactlyOnceWith(tenantId, draft.id, {
+        claims: { properties: { active: { enum: [true], const: true } } },
+        delivery: { protocol: 'didcomm-v1' },
+      }),
+    );
   });
 
   it('keeps the fixed value when changing a combined rule to a specific value', async () => {
