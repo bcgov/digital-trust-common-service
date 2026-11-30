@@ -23,6 +23,7 @@ import {
 } from '@nestjs/common';
 import {
   ApiBody,
+  ApiBadRequestResponse,
   ApiConflictResponse,
   ApiForbiddenResponse,
   ApiOkResponse,
@@ -74,6 +75,10 @@ export class ConnectionController {
   @ApiConflictResponse({
     description:
       'Multiple active connectors are configured; set default_connector or select a connector explicitly',
+  })
+  @ApiBadRequestResponse({
+    description:
+      'Invalid request, or connector_id does not identify an active connector in this tenant (CONNECTOR_SELECTION_INVALID)',
   })
   @ApiBody({
     description:

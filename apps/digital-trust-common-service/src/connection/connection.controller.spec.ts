@@ -3,21 +3,38 @@ import type { Server } from 'node:http';
 import { JwtGuard, ScopeGuard, TenantGuard, type AuthContext } from '@app/auth';
 import { RequestContextService } from '@app/common/context/request-context.service';
 import {
+  CredentialFormat,
+  MockAdapter,
+  ConnectorType as PortConnectorType,
+} from '@app/credential-ports';
+import {
   CanActivate,
   ExecutionContext,
   INestApplication,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { APP_FILTER } from '@nestjs/core';
+import { EventEmitter2 } from '@nestjs/event-emitter';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 
+import { AdapterRegistry } from '../adapter-registry/adapter-registry.service';
 import { configureApp } from '../app.config';
+import { DomainAuditService } from '../audit-log/domain-audit.service';
+import { EncryptionService } from '../common/crypto/encryption.service';
+import { GlobalExceptionFilter } from '../common/filters/global-exception.filter';
+import { BusinessMetricsService } from '../common/telemetry/business-metrics.service';
+import { Connector } from '../connector/connector.entity';
+import { ConnectorService } from '../connector/connector.service';
+import { JobsService } from '../jobs/jobs.service';
 import { OperationResponseDto } from '../operation/dto/operation-response.dto';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
 import { Operation, OperationState } from '../operation/operation.entity';
+import { OperationService } from '../operation/operation.service';
 import { TenantTierRateLimitGuard } from '../rate-limit/tenant-tier-rate-limit.guard';
 import { TenantStatusGuard } from '../tenant/tenant-status.guard';
+import { TenantService } from '../tenant/tenant.service';
 
 import { ConnectionController } from './connection.controller';
 import {
@@ -26,6 +43,7 @@ import {
   ConnectionState,
   ConnectionProtocol,
 } from './connection.entity';
+import { ConnectionRepository } from './connection.repository';
 import { ConnectionService } from './connection.service';
 import { ConnectionResponseDto } from './dto/connection-response.dto';
 import { CreateConnectionDto } from './dto/create-connection.dto';
@@ -35,6 +53,214 @@ class AllowGuard implements CanActivate {
     return true;
   }
 }
+
+describe('Connection connector selection over HTTP', () => {
+  let app: INestApplication<Server>;
+  let registry: AdapterRegistry;
+  const tenantId = '123e4567-e89b-42d3-a456-426614174001';
+  const otherTenantId = '123e4567-e89b-42d3-a456-426614174002';
+  const activeId = '123e4567-e89b-42d3-a456-426614174003';
+  const inactiveId = '123e4567-e89b-42d3-a456-426614174004';
+  const foreignId = '123e4567-e89b-42d3-a456-426614174005';
+  const missingId = '123e4567-e89b-42d3-a456-426614174006';
+  const findByTenant = jest.fn();
+  const findTenant = jest.fn();
+  const decrypt = jest.fn();
+  const createConnection = jest.fn();
+  const createOperation = jest.fn();
+  const emitAudit = jest.fn();
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const active: Connector = {
+      id: activeId,
+      tenantId,
+      connectorType: ConnectorType.TRACTION,
+      endpointUrl: 'https://connector.example.test',
+      credentialsEncrypted: Buffer.from('unused'),
+      keyVersion: 1,
+      active: true,
+      agentLogIdHash: null,
+      tenant: undefined as any,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    const connectors = [
+      active,
+      { ...active, id: inactiveId, active: false },
+      { ...active, id: foreignId, tenantId: otherTenantId },
+    ];
+    findByTenant.mockImplementation((id: string) =>
+      Promise.resolve(
+        connectors.filter((connector) => connector.tenantId === id),
+      ),
+    );
+    findTenant.mockResolvedValue({
+      id: tenantId,
+      config: { default_connector: activeId },
+    });
+    decrypt.mockReturnValue({});
+
+    const module = await Test.createTestingModule({
+      controllers: [ConnectionController],
+      providers: [
+        ConnectionService,
+        AdapterRegistry,
+        RequestContextService,
+        { provide: APP_FILTER, useClass: GlobalExceptionFilter },
+        {
+          provide: ConfigService,
+          useValue: new ConfigService({
+            NODE_ENV: 'production',
+            CORS_ALLOWED_ORIGINS: 'https://example.test',
+          }),
+        },
+        { provide: ConnectorService, useValue: { findByTenant } },
+        { provide: TenantService, useValue: { findById: findTenant } },
+        { provide: EncryptionService, useValue: { decrypt } },
+        {
+          provide: BusinessMetricsService,
+          useValue: { recordAdapterCall: jest.fn() },
+        },
+        {
+          provide: ConnectionRepository,
+          useValue: { create: createConnection },
+        },
+        {
+          provide: OperationService,
+          useValue: { createOperation },
+        },
+        { provide: DomainAuditService, useValue: { emit: emitAudit } },
+        { provide: JobsService, useValue: {} },
+        { provide: EventEmitter2, useValue: {} },
+      ],
+    })
+      .overrideGuard(JwtGuard)
+      .useValue({
+        canActivate: (context: ExecutionContext): boolean => {
+          context.switchToHttp().getRequest<{ auth: AuthContext }>().auth = {
+            sub: 'user-1',
+            tokenType: 'user',
+            clientId: 'spa',
+            tenantId,
+            roles: [],
+            scope: 'connections:manage',
+            scopes: ['connections:manage'],
+            iss: 'https://example.test/oidc',
+            aud: 'https://example.test/api',
+            exp: 9_999_999_999,
+            iat: 1,
+          };
+          return true;
+        },
+      })
+      .overrideGuard(ScopeGuard)
+      .useClass(AllowGuard)
+      .overrideGuard(TenantGuard)
+      .useClass(AllowGuard)
+      .overrideGuard(TenantStatusGuard)
+      .useClass(AllowGuard)
+      .overrideGuard(TenantTierRateLimitGuard)
+      .useClass(AllowGuard)
+      .compile();
+
+    registry = module.get(AdapterRegistry);
+    registry.register(
+      new MockAdapter({
+        connectorType: PortConnectorType.Traction,
+        supportedFormats: [CredentialFormat.AnonCreds],
+      }),
+    );
+    app = module.createNestApplication();
+    configureApp(app);
+    await app.init();
+  });
+
+  afterEach(async () => {
+    expect(createConnection).not.toHaveBeenCalled();
+    expect(createOperation).not.toHaveBeenCalled();
+    expect(emitAudit).not.toHaveBeenCalled();
+    await app.close();
+  });
+
+  describe.each([undefined, 'https://example.test/invitation'])(
+    'with invitation_url %s',
+    (invitationUrl) => {
+      it.each([
+        ['missing', missingId],
+        ['foreign-tenant', foreignId],
+        ['inactive', inactiveId],
+      ])(
+        'rejects a %s connector without fallback or disclosure',
+        async (_label, connectorId) => {
+          const response = await request(app.getHttpServer())
+            .post(`/api/v1/tenants/${tenantId}/connections`)
+            .send({
+              protocol: ConnectionProtocol.DIDCOMM_V2,
+              connector_id: connectorId,
+              invitation_url: invitationUrl,
+            })
+            .expect(400);
+
+          expect(response.body).toEqual({
+            error: {
+              code: 'CONNECTOR_SELECTION_INVALID',
+              message:
+                'connector_id must identify an active connector in this tenant',
+              request_id: expect.any(String),
+            },
+          });
+          expect(findByTenant).toHaveBeenCalledTimes(1);
+          expect(findByTenant).toHaveBeenCalledWith(tenantId);
+          expect(findTenant).not.toHaveBeenCalled();
+          expect(decrypt).not.toHaveBeenCalled();
+        },
+      );
+    },
+  );
+
+  it.each([undefined, 'default'])(
+    'keeps a broken configured default as a server error for selector %s',
+    async (connectorId) => {
+      findTenant.mockResolvedValue({
+        id: tenantId,
+        config: { default_connector: inactiveId },
+      });
+
+      await request(app.getHttpServer())
+        .post(`/api/v1/tenants/${tenantId}/connections`)
+        .send({
+          protocol: ConnectionProtocol.DIDCOMM_V2,
+          connector_id: connectorId,
+        })
+        .expect(500);
+      expect(decrypt).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['unregistered adapter', 'credential decryption'])(
+    'keeps %s failures as server errors for a valid explicit connector',
+    async (failure) => {
+      if (failure === 'unregistered adapter') {
+        registry.reset();
+      } else {
+        decrypt.mockImplementation(() => {
+          throw new Error('Credential decryption failed');
+        });
+      }
+
+      const response = await request(app.getHttpServer())
+        .post(`/api/v1/tenants/${tenantId}/connections`)
+        .send({
+          protocol: ConnectionProtocol.DIDCOMM_V2,
+          connector_id: activeId,
+        })
+        .expect(500);
+
+      expect(response.body.error.code).toBe('INTERNAL_SERVER_ERROR');
+    },
+  );
+});
 
 describe('ConnectionController', () => {
   let controller: ConnectionController;

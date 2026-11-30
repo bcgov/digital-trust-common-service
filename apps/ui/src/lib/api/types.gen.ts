@@ -4857,6 +4857,23 @@ export interface operations {
                     "application/json": components["schemas"]["Operation"];
                 };
             };
+            /** @description Invalid request or connector_id does not identify an active connector in this tenant */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "CONNECTOR_SELECTION_INVALID",
+                     *         "message": "connector_id must identify an active connector in this tenant"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Connector selection is ambiguous for the tenant */
             409: {
                 headers: {

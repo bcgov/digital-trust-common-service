@@ -151,7 +151,7 @@ export class ConnectionService {
     const { adapter, connector, context } = await this.adapterRegistry.resolve(
       tenantId,
       undefined,
-      { connectorId },
+      { connectorId, callerSelectedConnector: true },
     );
 
     const created = await this.connectionRepository.create({

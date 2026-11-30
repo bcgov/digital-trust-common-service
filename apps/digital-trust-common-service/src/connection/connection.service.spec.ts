@@ -628,7 +628,7 @@ describe('ConnectionService', () => {
       expect(mockResolve).toHaveBeenCalledWith(
         mockConnection.tenantId,
         undefined,
-        { connectorId: undefined },
+        { connectorId: undefined, callerSelectedConnector: true },
       );
       expect(mockCreate).toHaveBeenCalledWith({
         tenantId: mockConnection.tenantId,
@@ -705,7 +705,7 @@ describe('ConnectionService', () => {
         expect(mockResolve).toHaveBeenCalledWith(
           mockConnection.tenantId,
           undefined,
-          { connectorId: undefined },
+          { connectorId: undefined, callerSelectedConnector: true },
         );
         expect(mockCreate).toHaveBeenCalledWith(
           expect.objectContaining({ connectorId: mockConnector.id }),
@@ -751,7 +751,7 @@ describe('ConnectionService', () => {
         expect(mockResolve).toHaveBeenCalledWith(
           mockConnection.tenantId,
           undefined,
-          { connectorId: selectedConnector.id },
+          { connectorId: selectedConnector.id, callerSelectedConnector: true },
         );
         expect(mockCreate).toHaveBeenCalledWith(
           expect.objectContaining({ connectorId: selectedConnector.id }),

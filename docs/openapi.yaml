@@ -1999,6 +1999,16 @@ paths:
                 result:
                   invitation_url: "https://..."
                   connection_id: "uuid"
+        "400":
+          description: Invalid request or connector_id does not identify an active connector in this tenant
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: CONNECTOR_SELECTION_INVALID
+                  message: connector_id must identify an active connector in this tenant
         "409":
           description: Connector selection is ambiguous for the tenant
           content:
