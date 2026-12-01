@@ -1047,7 +1047,7 @@ export interface paths {
         };
         /**
          * List issued credentials
-         * @description List credential records for the tenant. Useful for finding credentials to revoke or tracking issuance history.
+         * @description Requires credentials:offer or credentials:revoke. Lists credential records for the tenant, for revocation or issuance history.
          */
         get: operations["listCredentials"];
         put?: never;
@@ -1069,7 +1069,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** Get credential details */
+        /**
+         * Get credential details
+         * @description Requires credentials:offer or credentials:revoke.
+         */
         get: operations["getCredential"];
         put?: never;
         post?: never;
@@ -4946,6 +4949,9 @@ export interface operations {
                     };
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getCredential: {
@@ -4970,6 +4976,9 @@ export interface operations {
                     "application/json": components["schemas"]["Credential"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
         };
     };
