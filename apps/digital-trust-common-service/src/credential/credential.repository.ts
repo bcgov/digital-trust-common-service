@@ -2,7 +2,19 @@ import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Repository } from 'typeorm';
 
+import type { Cursor } from '../common/cursor-pagination';
+import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
+
 import { Credential, CredentialState } from './credential.entity';
+
+export interface CredentialPageOptions {
+  limit: number;
+  cursor?: Cursor;
+  state?: CredentialState;
+  issuanceProfileId?: string;
+  connectionId?: string;
+  format?: CredentialDefinitionFormat;
+}
 
 @Injectable()
 export class CredentialRepository {
@@ -30,6 +42,64 @@ export class CredentialRepository {
       where: { tenantId },
       order: { createdAt: 'DESC' },
     });
+  }
+
+  public async findPageForTenant(
+    tenantId: string,
+    options: CredentialPageOptions,
+  ): Promise<{
+    items: Credential[];
+    nextCursor: Cursor | null;
+    hasMore: boolean;
+  }> {
+    const query = this.repository
+      .createQueryBuilder('credential')
+      .where('credential.tenant_id = :tenantId', { tenantId })
+      .orderBy('credential.created_at', 'DESC')
+      .addOrderBy('credential.id', 'DESC');
+
+    if (options.state !== undefined) {
+      query.andWhere('credential.state = :state', { state: options.state });
+    }
+    if (options.issuanceProfileId !== undefined) {
+      query.andWhere('credential.issuance_profile_id = :issuanceProfileId', {
+        issuanceProfileId: options.issuanceProfileId,
+      });
+    }
+    if (options.connectionId !== undefined) {
+      query.andWhere('credential.connection_id = :connectionId', {
+        connectionId: options.connectionId,
+      });
+    }
+    if (options.format !== undefined) {
+      query.andWhere('credential.format = :format', { format: options.format });
+    }
+    if (options.cursor !== undefined) {
+      query.andWhere(
+        '(credential.created_at, credential.id) < (CAST(:cursorCreatedAt AS timestamptz), CAST(:cursorId AS uuid))',
+        {
+          cursorCreatedAt: options.cursor.createdAt,
+          cursorId: options.cursor.id,
+        },
+      );
+    }
+
+    const { entities: rows, raw } = await query
+      .take(options.limit + 1)
+      .addSelect(
+        `to_char(credential.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        'cursor_created_at',
+      )
+      .getRawAndEntities<{ cursor_created_at: string }>();
+    const hasMore = rows.length > options.limit;
+    const items = hasMore ? rows.slice(0, options.limit) : rows;
+    const last = items[items.length - 1];
+    const nextCursor =
+      hasMore && last
+        ? { createdAt: raw[items.length - 1].cursor_created_at, id: last.id }
+        : null;
+
+    return { items, nextCursor, hasMore };
   }
 
   public async findByExternalId(
