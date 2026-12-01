@@ -471,7 +471,7 @@ graph TD
 - **Public discovery**: verification profiles can be marked public for external verifier consumption
 - **Issuance delivery**: profiles declare explicit `delivery.protocol`; offers inherit it
 - **Claim overlays**: profiles add required claims or tighten allowed values
-  from the credential definition; see [profile creation](DEVELOPER.md#creating-an-issuance-profile)
+  from the credential definition; see [profile creation](development/credential-workflows.md#creating-an-issuance-profile)
 
 ### Multi-Protocol Delivery (DIDComm + OID4VCI/VP)
 
@@ -552,7 +552,7 @@ failed registrations continue from saved artifact progress, while backend wait
 states use bounded delayed checks; failures are terminal until the client
 repeats POST. Existing definitions migrate to `unverified`; profiles and
 issuance require a ready definition on its pinned connector. See
-[AnonCreds credential-definition registration](DEVELOPER.md#anoncreds-credential-definition-registration).
+[AnonCreds credential-definition registration](development/credential-workflows.md#anoncreds-credential-definition-registration).
 
 Local connection IDs resolve to external IDs only after verifying tenant, wallet,
 invitation correlation, and a completed DIDComm v1 handshake. New connections pin
@@ -1188,16 +1188,16 @@ graph TD
 - API clients get explicitly assigned scopes at registration time
 - Tenant isolation enforced separately — valid token + correct scope + wrong tenant = 403
   (`TenantGuard` claim-matches JWT `tenant_id` to route `:tenantId`; membership is
-  checked at token issuance — login and switch-tenant — see [DEVELOPER.md](./DEVELOPER.md#tenantguard-au-05))
+  checked at token issuance — login and switch-tenant — see the [authorization guide](development/authorization.md#tenantguard-au-05))
 - `platform-admin` role bypasses ScopeGuard and TenantGuard entirely (not a scope — checked by role)
 
 **Role → scope mappings (seed):**
 
-> **Live registry:** canonical scope names, levels, and migration notes are maintained in [DEVELOPER.md](./DEVELOPER.md#authorization-scope-catalog-au-04), and served at runtime by `GET /api/v1/scopes` and `GET /api/v1/roles` (AU-07 #40).
+> **Live registry:** canonical scope names, levels, and migration notes are maintained in the [authorization guide](development/authorization.md#authorization-scope-catalog-au-04), and served at runtime by `GET /api/v1/scopes` and `GET /api/v1/roles` (AU-07 #40).
 
 The table below is the platform default. A tenant may override the scopes of
 `admin`, `member`, and `readonly` via `PATCH /api/v1/tenants/{tenantId}/roles/{role}/scopes`
-— see [Role → scope overrides](./DEVELOPER.md#role--scope-overrides-au-07). Two
+— see [Role → scope overrides](development/authorization.md#role--scope-overrides-au-07). Two
 authorization invariants constrain that endpoint:
 
 - **`owner` is immutable.** It is the hierarchy root and the tenant's recovery
@@ -1273,7 +1273,7 @@ carries more than one value. Ordinary JWT validation tests audience *membership*
 both the API and a gateway audience would satisfy both validators and erase the separation between
 them.
 
-See [DEVELOPER.md](./DEVELOPER.md#jwt-audience-au-164) for configuration, and
+See the [authorization guide](development/authorization.md#jwt-audience-au-164) for configuration, and
 [tenant-log-access-contract.md](./tenant-log-access-contract.md#34-audience-separation) for the
 normative rules on the API vs gateway split — in particular that a log-gateway token must be
 rejected by `JwtGuard` and an API token must be rejected by the gateway.

@@ -27,9 +27,9 @@ The Digital Credential Common Service acts as a unified gateway for Digital Cred
 
 For prerequisites, environment setup, running the API and UI, migrations,
 testing, and the local observability stack, follow the
-[Developer Guide](docs/DEVELOPER.md). See its [Local Observability
-Stack](docs/DEVELOPER.md#local-observability-stack) section for the telemetry
-setup and Grafana walkthrough.
+[Developer Guide](docs/DEVELOPER.md). See the [Local Observability
+Stack](docs/development/observability.md) guide for the telemetry setup and
+Grafana walkthrough.
 
 ## Documentation
 
