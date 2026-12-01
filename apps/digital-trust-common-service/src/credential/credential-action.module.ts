@@ -18,7 +18,10 @@ import { CredentialActionController } from './credential-action.controller';
 import { CredentialActionService } from './credential-action.service';
 import { CredentialOfferController } from './credential-offer.controller';
 import { CredentialOfferService } from './credential-offer.service';
-import { CredentialReadController } from './credential-read.controller';
+import {
+  CredentialReadController,
+  CredentialReadScopeGuard,
+} from './credential-read.controller';
 import { CredentialReadService } from './credential-read.service';
 import { CredentialRevokeController } from './credential-revoke.controller';
 import { CredentialRevokeService } from './credential-revoke.service';
@@ -62,6 +65,7 @@ import { CredentialModule } from './credential.module';
     CredentialActionService,
     CredentialOfferService,
     CredentialReadService,
+    CredentialReadScopeGuard,
     CredentialRevokeService,
     CredentialExchangeService,
   ],

@@ -42,7 +42,7 @@ import {
 import { ListCredentialsQueryDto } from './dto/list-credentials-query.dto';
 
 @Injectable()
-class CredentialReadScopeGuard implements CanActivate {
+export class CredentialReadScopeGuard implements CanActivate {
   public constructor(private readonly scopes: ScopeAuthorizationService) {}
 
   public canActivate(context: ExecutionContext): boolean {

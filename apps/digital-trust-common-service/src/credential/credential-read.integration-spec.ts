@@ -6,6 +6,7 @@ import type { AuthContext } from '@app/auth';
 import { RequestContextService } from '@app/common/context/request-context.service';
 import { AppDataSource } from '@app/database/data-source';
 import { ExecutionContext, INestApplication } from '@nestjs/common';
+import { MODULE_METADATA } from '@nestjs/common/constants';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
@@ -16,7 +17,11 @@ import { TenantTierRateLimitGuard } from '../rate-limit/tenant-tier-rate-limit.g
 import { SEED_ENTITIES } from '../seed/seed.constants';
 import { TenantStatusGuard } from '../tenant/tenant-status.guard';
 
-import { CredentialReadController } from './credential-read.controller';
+import { CredentialActionModule } from './credential-action.module';
+import {
+  CredentialReadController,
+  CredentialReadScopeGuard,
+} from './credential-read.controller';
 import { CredentialReadService } from './credential-read.service';
 import { Credential } from './credential.entity';
 import { CredentialRepository } from './credential.repository';
@@ -124,6 +129,7 @@ describe('credential reads', () => {
         RequestContextService,
         ScopeAuthorizationService,
         CredentialReadService,
+        CredentialReadScopeGuard,
         {
           provide: CredentialRepository,
           useValue: new CredentialRepository(
@@ -261,6 +267,9 @@ describe('credential reads', () => {
   });
 
   it('enforces either scope, scope expansion, and tenant isolation', async () => {
+    expect(
+      Reflect.getMetadata(MODULE_METADATA.PROVIDERS, CredentialActionModule),
+    ).toContain(CredentialReadScopeGuard);
     for (const scopes of [
       ['credentials:offer'],
       ['credentials:revoke'],

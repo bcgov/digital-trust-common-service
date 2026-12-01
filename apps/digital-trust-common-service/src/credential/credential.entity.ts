@@ -27,6 +27,7 @@ export enum CredentialState {
 
 @Entity({ name: 'credential' })
 @Index('idx_credential_tenant_state', ['tenantId', 'state'])
+@Index('idx_credential_tenant_created_id', ['tenantId', 'createdAt', 'id'])
 @Index('idx_credential_issuance_profile_id', ['issuanceProfileId'])
 @Index('idx_credential_connection_id', ['connectionId'])
 @Index('idx_credential_connector_id', ['connectorId'])
