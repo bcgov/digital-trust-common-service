@@ -34,9 +34,10 @@ Start the backend and its local dependencies:
 docker compose up -d
 ```
 
-Compose starts PostgreSQL, Keycloak, Caddy and Mailpit, applies migrations,
-loads development seed data, and runs the API. The example environment uses
-`MAIL_DRIVER=log`; email is not sent unless you opt into SMTP.
+Compose starts PostgreSQL, Keycloak and Caddy, applies migrations, loads
+development seed data, and runs the API. The example environment uses
+`MAIL_DRIVER=log`; email is not sent unless you opt into
+[local SMTP with Mailpit](development/configuration.md#local-smtp-with-mailpit).
 
 Run the UI's Vite dev server in a second terminal:
 

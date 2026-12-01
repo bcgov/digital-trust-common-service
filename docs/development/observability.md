@@ -17,7 +17,7 @@ turn up in a cluster, having already watched it work locally is what separates
 Start the development dependencies and observability stack:
 
 ```bash
-docker compose --profile obs up -d db keycloak caddy mailpit lgtm
+docker compose --profile obs up -d db keycloak caddy lgtm
 ```
 
 When running the API on the host, export and trust the Caddy certificate, then

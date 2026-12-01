@@ -263,6 +263,7 @@ services:
   # is copied to the shared trust-bundle volume.
   mailpit-certs:
     image: alpine/openssl:3.5.5
+    profiles: ['mail']
     entrypoint: /bin/sh
     command:
       - -ec
@@ -283,8 +284,9 @@ services:
       - mailpit-tls:/tls
       - caddy-ca:/out
 
-  # Publishes Caddy's CA and Mailpit's public certificate, never their private
-  # keys. Waits for Caddy to generate its CA, then exits.
+  # Publishes Caddy's CA, plus Mailpit's public certificate when the mail
+  # profile has generated one, never their private keys. Waits for Caddy to
+  # generate its CA, then exits.
   caddy-ca:
     image: alpine:3
     command:
@@ -293,7 +295,10 @@ services:
       - |
         src=/caddy-data/caddy/pki/authorities/local/root.crt
         until [ -f "$$src" ]; do sleep 1; done
-        cat "$$src" /out/mailpit.crt > /out/root.crt
+        cp "$$src" /out/root.crt
+        if [ -f /out/mailpit.crt ]; then
+          cat /out/mailpit.crt >> /out/root.crt
+        fi
     volumes:
       - caddy_data:/caddy-data:ro
       - caddy-ca:/out
@@ -302,9 +307,11 @@ services:
         condition: service_started
       mailpit-certs:
         condition: service_completed_successfully
+        required: false
 
   mailpit:
     image: axllent/mailpit:v1.27.8
+    profiles: ['mail']
     ports:
       - '127.0.0.1:1025:1025'
       - '127.0.0.1:8025:8025'

@@ -34,8 +34,9 @@ actionlint, and yamllint at the versions CI uses.
 Compose keeps `app`, `migrate`, `seed`, `caddy` and `keycloak` unprofiled and reading `.env` —
 the API performs upstream OIDC discovery at startup, so it cannot run without Keycloak behind
 Caddy's HTTPS front door. The `test` profile provides the isolated `*-test` database services,
-and `ui` optionally runs the containerized Vite dev server; use `docker compose up -d` with the
-host UI, or add `--profile ui` for the containerized UI.
+`ui` optionally runs the containerized Vite dev server, and `mail` adds Mailpit for local SMTP
+testing; use `docker compose up -d` with the host UI, or add `--profile ui` for the containerized
+UI.
 
 ## Layout and imports
 

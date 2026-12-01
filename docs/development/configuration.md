@@ -94,20 +94,8 @@ invitations from that queue.
 
 ### Local SMTP with Mailpit
 
-Mailpit captures email without forwarding it and starts with the default Compose
-stack. To start only the local mail and certificate services:
-
-```bash
-docker compose up -d mailpit caddy-ca
-docker compose wait caddy-ca
-```
-
-`mailpit-certs` automatically generates a certificate for `mailpit` and
-`localhost`. Its private key stays in the `mailpit-tls` volume, mounted only
-by the certificate helper and Mailpit. The helper reuses a valid certificate
-and renews it during startup when it expires within a day. `caddy-ca` combines
-the public Mailpit certificate with Caddy's root CA for the containerized API;
-no manual OpenSSL command or private-key export is needed.
+Mailpit captures email without forwarding it. It is not part of the default
+Compose stack; enable it with the `mail` profile.
 
 The example `.env` already supplies the Mailpit settings (`SMTP_HOST=localhost`
 for a host-run API and `SMTP_COMPOSE_HOST=mailpit` for Compose,
@@ -119,11 +107,28 @@ only the driver:
 MAIL_DRIVER=smtp
 ```
 
-After changing the mail settings, run
-`docker compose up -d --no-deps --force-recreate app` so the API reads them.
-For an existing stack using the previous manual certificate setup, first run
-the mail and certificate commands above to publish the new trust bundle.
-For a host-run app, export the public trust bundle before starting Node:
+Then start the stack with the `mail` profile:
+
+```bash
+docker compose --profile mail up -d
+```
+
+`mailpit-certs` automatically generates a certificate for `mailpit` and
+`localhost`. Its private key stays in the `mailpit-tls` volume, mounted only
+by the certificate helper and Mailpit. The helper reuses a valid certificate
+and renews it during startup when it expires within a day. `caddy-ca` adds
+the public Mailpit certificate to Caddy's root CA for the containerized API;
+no manual OpenSSL command or private-key export is needed. If the API was
+already running, run `docker compose up -d --no-deps --force-recreate app` so
+it reads the new settings and trust bundle.
+
+For a host-run app, start only the local mail and certificate services, then
+export the public trust bundle before starting Node:
+
+```bash
+docker compose --profile mail up -d mailpit caddy-ca
+docker compose wait caddy-ca
+```
 
 ```bash
 mkdir -p .mailpit

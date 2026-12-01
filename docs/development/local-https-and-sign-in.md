@@ -24,15 +24,15 @@ only the infrastructure:
 
 ```bash
 # infra only — API and UI run on the host (default workflow)
-docker compose up -d db caddy keycloak mailpit
+docker compose up -d db caddy keycloak
 
 # or everything containerized, including the app on :3000 and the UI on :5173
 docker compose --profile ui up
 ```
 
 The containerized API is handed the public trust bundle automatically —
-`caddy-ca` combines Caddy's root CA and Mailpit's certificate on a dedicated
-volume — so it needs no certificate export. The export below is for host-mode
+`caddy-ca` publishes Caddy's root CA, plus Mailpit's certificate when the `mail`
+profile is enabled, on a dedicated volume — so it needs no certificate export. The export below is for host-mode
 Node and for your browser.
 
 ## Export and trust the Caddy local CA
@@ -170,7 +170,7 @@ docker compose --profile ui up ui
 
 Both publish port `5173`, so Caddy reaches the dev server at
 `host.docker.internal:5173` in either case. Once the dev stack
-(`docker compose up -d db caddy keycloak mailpit`) and a dev server are
+(`docker compose up -d db caddy keycloak`) and a dev server are
 running, open
 `https://app.localhost` — HMR works through the proxy, and `/api`, `/oidc` and
 `/health` hit the API without any CORS or cross-site cookie concerns.
