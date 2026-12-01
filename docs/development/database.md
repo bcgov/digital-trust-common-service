@@ -34,7 +34,7 @@ npm run build
 npm run migrate:down
 ```
 
-## Development Seed Data (IN-11)
+## Development Seed Data
 
 After migrations, load idempotent demo data for local UI/API development:
 

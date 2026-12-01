@@ -4,7 +4,7 @@ Scope catalog, role-to-scope overrides, tenant guards, tenant switching and JWT 
 
 Back to the [developer guide](../DEVELOPER.md).
 
-## Authorization scope catalog (AU-04)
+## Authorization scope catalog
 
 The canonical OAuth scope names live in `@app/auth` (`libs/auth/src/constants/scopes.constants.ts`) and are seeded into the `role_scope` table by migration `000013_create-role-scopes`.
 
@@ -53,7 +53,7 @@ continue to take scopes from `oauth_client.scopes` at registration.
 
 The server-wide allowlist is configured via `OIDC_SCOPES` (see `.env.example`). Every scope granted to an `oauth_client` must appear in that allowlist.
 
-## Role → scope overrides (AU-07)
+## Role → scope overrides
 
 The `role_scope` seed above is the platform default. A tenant can replace the
 scopes of a role for itself; overrides live in `tenant_role_scope`
@@ -82,8 +82,8 @@ scope.
 
 A caller may not grant a scope it does not itself hold. This is a no-op while
 the route requires `tenants:admin` — which expands to everything — but it is
-the invariant that keeps the endpoint safe if TM-02 ever delegates role
-management to a lesser principal.
+the invariant that keeps the endpoint safe if role management is ever
+delegated to a lesser principal.
 
 Two things about how it is applied:
 
@@ -179,7 +179,7 @@ one, it needs explicit invalidation (`LISTEN`/`NOTIFY`), not a bare TTL.
 The controller carries `@SkipAutoAudit()` and the service writes its own entry
 inside the write transaction. This is not an opt-out:
 `AuditAutoInterceptor.resolveResourceId` reads `params.id` only, so it silently
-drops routes keyed on `:role` (#192). Writing directly also captures the
+drops routes keyed on `:role`. Writing directly also captures the
 revoked-session count, which the interceptor cannot see.
 
 Two details worth preserving:
@@ -200,10 +200,10 @@ the entry identifies the tenant and carries `role` in `metadata`.
 
 ### Client credentials are unaffected
 
-Machine tokens take their scopes from `oauth_client.scopes` at registration
-(AU-06 #39). Tenant role overrides do not touch them.
+Machine tokens take their scopes from `oauth_client.scopes` at registration.
+Tenant role overrides do not touch them.
 
-## TenantGuard (AU-05)
+## TenantGuard
 
 `TenantGuard` enforces tenant isolation after `JwtGuard` and `ScopeGuard`:
 
@@ -296,14 +296,14 @@ are covered by `assertTenantAccess` today; nesting under
 
 Do **not** treat every `:id` as a tenant id — most are resource primary keys.
 
-## JWT audience (AU-164)
+## JWT audience
 
 App-issued access tokens carry a stable API `aud`, not the OIDC issuer URL:
 
 - Default `JWT_AUDIENCE` / RFC 8707 default resource: `https://digital-trust-common-service`
 - `JwtGuard` accepts **only** that audience
 - Clients omit `resource` at `/oidc/token` for API tokens
-- Downstream gateways (OB-07 Loki) request `resource=<absolute URI>` and must be listed in `JWT_ADDITIONAL_AUDIENCES` (e.g. `https://loki-gateway`). Those JWTs are rejected by `JwtGuard` by design.
+- Downstream gateways (such as the Loki gateway) request `resource=<absolute URI>` and must be listed in `JWT_ADDITIONAL_AUDIENCES` (e.g. `https://loki-gateway`). Those JWTs are rejected by `JwtGuard` by design.
 - A token carries exactly one audience. `JwtGuard` rejects a token whose `aud` holds more than one value, so a token cannot be made to satisfy both this API and a downstream gateway.
 - `LOG_GATEWAY_AUDIENCE` names the audience the internal log-access endpoint accepts. It must also appear in `JWT_ADDITIONAL_AUDIENCES`; when unset or not listed, every request is denied. `LOG_ACCESS_INTERNAL_PORT`, `LOG_ACCESS_INTERNAL_TLS_CERT_PATH` and `LOG_ACCESS_INTERNAL_TLS_KEY_PATH` enable the separate TLS listener for that endpoint (off when the port is unset). Helm: `logAccess.*`, with certificate rotation requiring a pod restart.
 

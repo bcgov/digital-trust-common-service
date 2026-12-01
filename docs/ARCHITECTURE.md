@@ -1188,16 +1188,16 @@ graph TD
 - API clients get explicitly assigned scopes at registration time
 - Tenant isolation enforced separately — valid token + correct scope + wrong tenant = 403
   (`TenantGuard` claim-matches JWT `tenant_id` to route `:tenantId`; membership is
-  checked at token issuance — login and switch-tenant — see the [authorization guide](development/authorization.md#tenantguard-au-05))
+  checked at token issuance — login and switch-tenant — see the [authorization guide](development/authorization.md#tenantguard))
 - `platform-admin` role bypasses ScopeGuard and TenantGuard entirely (not a scope — checked by role)
 
 **Role → scope mappings (seed):**
 
-> **Live registry:** canonical scope names, levels, and migration notes are maintained in the [authorization guide](development/authorization.md#authorization-scope-catalog-au-04), and served at runtime by `GET /api/v1/scopes` and `GET /api/v1/roles` (AU-07 #40).
+> **Live registry:** canonical scope names, levels, and migration notes are maintained in the [authorization guide](development/authorization.md#authorization-scope-catalog), and served at runtime by `GET /api/v1/scopes` and `GET /api/v1/roles` (AU-07 #40).
 
 The table below is the platform default. A tenant may override the scopes of
 `admin`, `member`, and `readonly` via `PATCH /api/v1/tenants/{tenantId}/roles/{role}/scopes`
-— see [Role → scope overrides](development/authorization.md#role--scope-overrides-au-07). Two
+— see [Role → scope overrides](development/authorization.md#role--scope-overrides). Two
 authorization invariants constrain that endpoint:
 
 - **`owner` is immutable.** It is the hierarchy root and the tenant's recovery
@@ -1273,7 +1273,7 @@ carries more than one value. Ordinary JWT validation tests audience *membership*
 both the API and a gateway audience would satisfy both validators and erase the separation between
 them.
 
-See the [authorization guide](development/authorization.md#jwt-audience-au-164) for configuration, and
+See the [authorization guide](development/authorization.md#jwt-audience) for configuration, and
 [tenant-log-access-contract.md](./tenant-log-access-contract.md#34-audience-separation) for the
 normative rules on the API vs gateway split — in particular that a log-gateway token must be
 rejected by `JwtGuard` and an API token must be rejected by the gateway.

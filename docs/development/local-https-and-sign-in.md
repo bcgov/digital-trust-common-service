@@ -151,8 +151,8 @@ This URL is used by Keycloak clients to discover the OIDC provider configuration
 ## Serving the UI through Caddy
 
 `https://app.localhost` serves the SPA and the API on one HTTPS origin — the
-local twin of the production Caddy config (#160) and a prerequisite for the
-interactive PKCE flow (#83), which needs the SPA, `/oidc` and cookies on the
+local twin of the production Caddy config and a prerequisite for the
+interactive PKCE flow, which needs the SPA, `/oidc` and cookies on the
 same origin.
 
 Caddy proxies non-API paths to a Vite dev server on port `5173`. Run it either

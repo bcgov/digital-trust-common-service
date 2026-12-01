@@ -500,7 +500,7 @@ retaining the latest-action FK/index and the durable marker. Rolling it back
 after multiple attempts for an exchange fails the old uniqueness constraint
 rather than deleting operation history; plan a forward fix instead.
 
-## Adapter registry (CA-02)
+## Adapter registry
 
 `AdapterRegistry` (`apps/digital-trust-common-service/src/adapter-registry/`) maps a connector type
 to the adapter that implements the credential ports, and resolves which adapter serves a given
@@ -583,8 +583,8 @@ hold; either failing raises `ForbiddenException` rather than silently ignoring t
 privilege failure is never hidden from the caller. The override still requires the tenant to have an
 active connector of the overridden type — it selects an adapter, it does not conjure credentials.
 
-CA-02 ships the service-level parameter only. The `?adapter=` query-param plumbing arrives with the
-credential controllers (CA-03 / CA-04).
+The override is a service-level parameter only; no credential controller accepts an `?adapter=`
+query parameter yet.
 
 > **Note:** `ConnectorType` currently exists twice — `@app/credential-ports` (the port-layer enum)
 > and `connection/connection.entity.ts` (the entity enum). The string values are identical;
