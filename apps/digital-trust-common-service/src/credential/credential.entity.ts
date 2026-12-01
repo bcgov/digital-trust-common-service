@@ -150,7 +150,7 @@ export class Credential {
 
   @ApiProperty({
     description:
-      'Adapter-specific metadata (legacy mode may store credential_definition_id here)',
+      'Adapter-specific metadata and durable workflow markers, such as revocation_request',
     example: {},
   })
   @Column({ type: 'jsonb', default: () => "'{}'" })
