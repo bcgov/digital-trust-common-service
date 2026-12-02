@@ -271,6 +271,33 @@ of deleting data or fabricating references; resolve those records before rollbac
 
 The Traction issuer uses issue-credential v2 with the native `anoncreds` filter,
 automatic issuance after holder requests, and retained exchange records.
+When a credential transitions to issued, the same database transaction enqueues
+`credential.issuance`. Its format-specific handler currently supports issuer-side
+AnonCreds exchanges on Traction. It reads
+`GET /issue-credential-2.0/records/{cred_ex_id}` and saves the AnonCreds detail
+record's `rev_reg_id` and `cred_rev_id` under credential metadata `_issuance`.
+That namespace is internal and omitted from credential list/detail responses;
+other metadata, including revocation-request markers, remains visible.
+
+Remote calls run outside database transactions. The identifiers must commit
+before the handler deletes the remote exchange using
+`DELETE /issue-credential-2.0/records/{cred_ex_id}`. Cleanup waits for remote
+state `done` so the issuer can process the holder's acknowledgement. Local
+credential and exchange records remain; the local exchange is advanced to `done`
+before deletion, and reconciling a completed local exchange no longer requires
+the remote record. Explicitly non-revocable credentials store null identifiers.
+Missing or inconsistent identifiers retain the exchange and fail the job rather
+than guessing a revocation ID from a credential signature.
+
+The worker retries retrieval, persistence, and cleanup failures with backoff,
+then sends exhausted jobs to `credential.issuance.dlq` for investigation/replay.
+Observing a later transition of the local exchange to `done` enqueues another
+cleanup attempt for an already-issued credential, without repeating issuance.
+Retries preserve existing metadata and saved identifiers; a remote 404 is only
+accepted after issuance metadata has been saved. Successful cleanup is marked
+internally so duplicate jobs do not repeat connector calls. Credo issuance
+handling is not implemented and never deletes remote records.
+
 State updates normally arrive through a reachable, authenticated Traction webhook.
 For local development without an inbound webhook, use the explicit offer
 reconciliation read below. OID4VCI and VC proof/envelope configuration remain

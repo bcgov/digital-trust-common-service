@@ -1,4 +1,5 @@
 import { CredentialExchangeState } from '@app/credential-ports';
+import { JOB_QUEUES } from '@app/pg-boss';
 import { Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test, TestingModule } from '@nestjs/testing';
@@ -295,6 +296,11 @@ describe('ProtocolStateChangeService', () => {
       },
       mockManager,
     );
+    expect(jobsService.sendInTransaction).toHaveBeenCalledWith(
+      mockManager,
+      JOB_QUEUES.CREDENTIAL_ISSUANCE,
+      { tenantId: TENANT_ID, credentialId: cred.id },
+    );
     expect(eventEmitter.emit).toHaveBeenCalledWith('credential.issued', {
       tenantId: TENANT_ID,
       externalId: 'ext-1',
@@ -392,6 +398,31 @@ describe('ProtocolStateChangeService', () => {
     expect(domainAudit.emit).not.toHaveBeenCalled();
     expect(eventEmitter.emit).not.toHaveBeenCalled();
     expect(jobsService.sendInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('restarts pending cleanup when a later acknowledgement completes an already-issued exchange', async () => {
+    const cred = credential({
+      connectorId: 'connector-1',
+      state: CredentialState.ISSUED,
+    });
+    credentialRepository.findByExternalId.mockResolvedValue(cred);
+    credentialRepository.updateStateIfForward.mockResolvedValue(false);
+    exchangeRepository.observe.mockResolvedValue({
+      exchangeId: 'local-exchange',
+      from: CredentialExchangeState.CredentialIssued,
+      to: CredentialExchangeState.Done,
+    });
+
+    await service.process(baseData({ protocolState: 'done' }));
+
+    expect(jobsService.sendInTransaction).toHaveBeenCalledTimes(1);
+    expect(jobsService.sendInTransaction).toHaveBeenCalledWith(
+      mockManager,
+      JOB_QUEUES.CREDENTIAL_ISSUANCE,
+      { tenantId: TENANT_ID, credentialId: cred.id },
+    );
+    expect(eventEmitter.emit).not.toHaveBeenCalled();
+    expect(domainAudit.emit).not.toHaveBeenCalled();
   });
 
   it('is a best-effort no-op for the operation when none is linked, but still updates the credential', async () => {

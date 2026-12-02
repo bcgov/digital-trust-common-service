@@ -1076,6 +1076,11 @@ describe('CredentialOfferService', () => {
         tenantId,
         externalId,
       });
+      expect(mockSendInTransaction).toHaveBeenCalledWith(
+        mockManager,
+        JOB_QUEUES.CREDENTIAL_ISSUANCE,
+        { tenantId, credentialId },
+      );
       expect(result).toBe(completedOperation);
     });
 

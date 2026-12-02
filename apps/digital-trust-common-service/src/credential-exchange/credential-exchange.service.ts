@@ -159,6 +159,7 @@ export class CredentialExchangeService {
     id: string,
   ): Promise<CredentialExchange> {
     const exchange = await this.get(tenantId, id);
+    if (exchange.state === CredentialExchangeState.Done) return exchange;
     const resolved = await this.resolve(exchange);
     const remote = await this.readRemote(exchange, resolved);
     await this.assertCorrelation(exchange, remote);

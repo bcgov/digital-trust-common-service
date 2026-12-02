@@ -313,4 +313,44 @@ describe('credential reads', () => {
     }
     await request(app.getHttpServer()).get(`${base}/bad`).expect(400);
   });
+
+  it('filters internal issuance metadata from both detail and list responses', async () => {
+    const metadata = {
+      retained: true,
+      _issuance: { rev_reg_id: 'registry', cred_rev_id: '12' },
+    };
+    await runner.manager.update(
+      Credential,
+      { tenantId: tenantA, id: matchingIds[0] },
+      { metadata },
+    );
+    try {
+      const detail = await request(app.getHttpServer())
+        .get(`${base}/${matchingIds[0]}`)
+        .expect(200);
+      expect((detail.body as { metadata: unknown }).metadata).toEqual({
+        retained: true,
+      });
+      const list = await request(app.getHttpServer()).get(base).expect(200);
+      const items = (
+        list.body as {
+          data: { id: string; metadata: unknown }[];
+        }
+      ).data;
+      expect(
+        items.find((item) => item.id === matchingIds[0])?.metadata,
+      ).toEqual({ retained: true });
+      const stored = await runner.manager.findOneByOrFail(Credential, {
+        tenantId: tenantA,
+        id: matchingIds[0],
+      });
+      expect(stored.metadata).toEqual(metadata);
+    } finally {
+      await runner.manager.update(
+        Credential,
+        { tenantId: tenantA, id: matchingIds[0] },
+        { metadata: {} },
+      );
+    }
+  });
 });

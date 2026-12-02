@@ -1,15 +1,26 @@
-import { PgBossService } from '@app/pg-boss';
+import {
+  CredentialExchangeState,
+  CredentialFormat,
+} from '@app/credential-ports';
+import { JOB_QUEUES, PgBossService } from '@app/pg-boss';
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { getRepositoryToken } from '@nestjs/typeorm';
+import { AxiosHeaders } from 'axios';
 import type { Job } from 'pg-boss';
 import { Repository } from 'typeorm';
 
+import { AdapterRegistry } from '../adapter-registry/adapter-registry.service';
+import { TractionAdapter } from '../adapter-registry/adapters/traction.adapter';
 import { AppModule } from '../app.module';
 import { ConnectorType } from '../connection/connection.entity';
 import { Connector } from '../connector/connector.entity';
+import { TractionHttpClient } from '../connector/connectors/traction/traction-http-client.service';
+import { TractionTokenManager } from '../connector/connectors/traction/traction-token-manager.service';
 import { Credential, CredentialState } from '../credential/credential.entity';
+import { CredentialIssuanceWorker } from '../credential/issuance-handler/credential-issuance.worker';
 import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
+import { CredentialExchange } from '../credential-exchange/credential-exchange.entity';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
 import { Operation, OperationState } from '../operation/operation.entity';
 import { OperationRepository } from '../operation/operation.repository';
@@ -126,6 +137,11 @@ describe('ProtocolStateChange worker (integration)', () => {
   async function cleanupTenant(tenantId: string): Promise<void> {
     await credentialRepo.delete({ tenantId });
     await operationRepo.delete({ tenantId });
+    await app
+      .get<Repository<CredentialExchange>>(
+        getRepositoryToken(CredentialExchange),
+      )
+      .delete({ tenantId });
     await connectorCredentialRepo.delete({ tenantId });
     await tenantRepo.delete({ id: tenantId });
   }
@@ -174,7 +190,133 @@ describe('ProtocolStateChange worker (integration)', () => {
       });
       expect(updatedCredential?.state).toBe(CredentialState.ISSUED);
       expect(updatedCredential?.issuedAt).toBeTruthy();
+      expect(mockBoss.send).toHaveBeenCalledWith(
+        JOB_QUEUES.CREDENTIAL_ISSUANCE,
+        expect.objectContaining({
+          tenantId: tenant.id,
+          credentialId: credential.id,
+        }),
+        expect.anything(),
+      );
     } finally {
+      await cleanupTenant(tenant.id);
+    }
+  });
+
+  it('persists revocation IDs before deleting only the remote exchange', async () => {
+    const tenant = await seedTenant('issuance-handler');
+    const connector = await seedConnector(tenant.id);
+    const externalId = `ext-${Math.random().toString(36).slice(2)}`;
+    const { credential } = await seedOfferOperationAndCredential(
+      tenant.id,
+      connector.id,
+      externalId,
+    );
+    const exchanges = app.get<Repository<CredentialExchange>>(
+      getRepositoryToken(CredentialExchange),
+    );
+    const exchange = await exchanges.save(
+      exchanges.create({
+        tenantId: tenant.id,
+        connectorId: connector.id,
+        externalId,
+        role: 'issuer',
+        protocol: 'didcomm-v1',
+        format: CredentialDefinitionFormat.ANONCREDS,
+        state: CredentialExchangeState.CredentialIssued,
+      }),
+    );
+    await credentialRepo.update(
+      { id: credential.id, tenantId: tenant.id },
+      {
+        state: CredentialState.ISSUED,
+        exchangeId: exchange.id,
+        metadata: { retained: true },
+      },
+    );
+    const resolved = jest
+      .spyOn(app.get(AdapterRegistry), 'resolve')
+      .mockResolvedValue({
+        adapter: app.get(TractionAdapter),
+        connector,
+        format: CredentialFormat.AnonCreds,
+        context: {
+          tenantId: tenant.id,
+          connectorId: connector.id,
+          endpointUrl: connector.endpointUrl,
+          credentials: {},
+        },
+      });
+    const token = jest
+      .spyOn(app.get(TractionTokenManager), 'getToken')
+      .mockResolvedValue('ephemeral-test-value');
+    const request = jest
+      .spyOn(app.get(TractionHttpClient), 'request')
+      .mockImplementation(async (config) => {
+        if (config.method === 'DELETE') {
+          const stored = await credentialRepo.findOneByOrFail({
+            id: credential.id,
+            tenantId: tenant.id,
+          });
+          expect(stored.metadata).toEqual({
+            retained: true,
+            _issuance: {
+              connector_id: connector.id,
+              external_id: externalId,
+              rev_reg_id: 'registry',
+              cred_rev_id: '12',
+            },
+          });
+        }
+        return {
+          data: {
+            cred_ex_record: {
+              cred_ex_id: externalId,
+              role: 'issuer',
+              state: 'done',
+            },
+            anoncreds: {
+              cred_ex_id: externalId,
+              rev_reg_id: 'registry',
+              cred_rev_id: '12',
+            },
+          },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: { headers: new AxiosHeaders() },
+        };
+      });
+    try {
+      await app.get(CredentialIssuanceWorker).process({
+        tenantId: tenant.id,
+        credentialId: credential.id,
+      });
+      const retained = await credentialRepo.findOneByOrFail({
+        tenantId: tenant.id,
+        id: credential.id,
+      });
+      expect(retained.metadata._issuance).toEqual(
+        expect.objectContaining({ exchange_deleted: true }),
+      );
+      expect(
+        await exchanges.findOneByOrFail({
+          tenantId: tenant.id,
+          id: exchange.id,
+        }),
+      ).toMatchObject({ state: CredentialExchangeState.Done });
+      expect(request).toHaveBeenCalledTimes(2);
+      await expect(
+        app.get(CredentialIssuanceWorker).process({
+          tenantId: '00000000-0000-4000-8000-000000000001',
+          credentialId: credential.id,
+        }),
+      ).rejects.toThrow('not found for tenant');
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+      request.mockRestore();
+      token.mockRestore();
+      resolved.mockRestore();
       await cleanupTenant(tenant.id);
     }
   });

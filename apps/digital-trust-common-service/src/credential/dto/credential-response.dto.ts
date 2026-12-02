@@ -3,6 +3,7 @@ import { Expose } from 'class-transformer';
 
 import { CredentialDefinitionFormat } from '../../credential-definition/credential-definition.entity';
 import { Credential, CredentialState } from '../credential.entity';
+import { CREDENTIAL_ISSUANCE_METADATA_KEY } from '../issuance-handler/credential-issuance-handler';
 
 export class CredentialResponseDto {
   @ApiProperty({ format: 'uuid' })
@@ -42,7 +43,13 @@ export class CredentialResponseDto {
   @ApiProperty({ name: 'operation_id', format: 'uuid' })
   public operationId!: string;
 
-  @ApiProperty({ type: 'object', nullable: true, additionalProperties: true })
+  @ApiProperty({
+    type: 'object',
+    nullable: true,
+    additionalProperties: true,
+    description:
+      'Public credential metadata; internal issuance data is omitted',
+  })
   public metadata!: Record<string, unknown> | null;
 
   @Expose({ name: 'issued_at' })
@@ -73,7 +80,10 @@ export class CredentialResponseDto {
     dto.format = credential.format;
     dto.state = credential.state;
     dto.operationId = credential.operationId;
-    dto.metadata = credential.metadata ?? null;
+    dto.metadata = credential.metadata ? { ...credential.metadata } : null;
+    if (dto.metadata) {
+      delete dto.metadata[CREDENTIAL_ISSUANCE_METADATA_KEY];
+    }
     dto.issuedAt = credential.issuedAt ?? null;
     dto.revokedAt = credential.revokedAt ?? null;
     dto.createdAt = credential.createdAt;
