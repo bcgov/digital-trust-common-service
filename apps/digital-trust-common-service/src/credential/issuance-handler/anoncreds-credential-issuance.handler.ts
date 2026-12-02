@@ -78,7 +78,11 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
       response = await this.call(resolved.context, path, 'GET');
     } catch (error) {
       if (error instanceof ExchangeNotFound && saved) {
-        await this.persist(credential, { ...saved, exchange_deleted: true });
+                await this.persist(
+                  credential,
+                  { ...saved, exchange_deleted: true },
+                  true,
+                );
         return;
       }
       throw error;
