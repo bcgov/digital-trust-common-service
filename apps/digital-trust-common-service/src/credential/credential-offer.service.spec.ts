@@ -1080,6 +1080,7 @@ describe('CredentialOfferService', () => {
         mockManager,
         JOB_QUEUES.CREDENTIAL_ISSUANCE,
         { tenantId, credentialId },
+        { singletonKey: credentialId },
       );
       expect(result).toBe(completedOperation);
     });

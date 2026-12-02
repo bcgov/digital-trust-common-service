@@ -49,6 +49,7 @@ export const QUEUE_DEFINITIONS: QueueDefinition[] = [
     retryLimit: 5,
     retryDelay: 30,
     retryBackoff: true,
+    policy: 'stately',
   },
   {
     name: JOB_QUEUES.DEFINITION_REGISTER,

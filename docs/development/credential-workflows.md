@@ -291,12 +291,25 @@ than guessing a revocation ID from a credential signature.
 
 The worker retries retrieval, persistence, and cleanup failures with backoff,
 then sends exhausted jobs to `credential.issuance.dlq` for investigation/replay.
+Both issuance producers use the credential ID as `singletonKey`. The queue's
+`stately` policy permits only one active job per credential, while allowing
+different credentials to run concurrently and coalescing duplicate enqueues
+in the `created` state. An enqueue returning null because a matching `created`
+job exists is expected.
 Observing a later transition of the local exchange to `done` enqueues another
 cleanup attempt for an already-issued credential, without repeating issuance.
 Retries preserve existing metadata and saved identifiers; a remote 404 is only
 accepted after issuance metadata has been saved. Successful cleanup is marked
 internally so duplicate jobs do not repeat connector calls. Credo issuance
 handling is not implemented and never deletes remote records.
+
+For an existing `credential.issuance` queue created with the `standard` policy,
+coordinate the rollout: pause issuance producers, drain outstanding issuance
+jobs, stop its workers, and recreate the empty queue with `stately` before
+resuming keyed producers and workers. Preserve any required job history first.
+pg-boss queue policies are immutable, and startup `createQueue` calls do not
+change an existing queue's policy. Do not mix old unkeyed producers with the new
+workers; no automatic deletion or recreation of existing queues is performed.
 
 State updates normally arrive through a reachable, authenticated Traction webhook.
 For local development without an inbound webhook, use the explicit offer

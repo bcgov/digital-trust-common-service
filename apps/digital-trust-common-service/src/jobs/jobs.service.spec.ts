@@ -159,6 +159,19 @@ describe('JobsService', () => {
     );
   });
 
+  it('creates the issuance queue with credential-scoped stately singletons and retries', async () => {
+    await service.ensureQueues();
+
+    expect(createQueue).toHaveBeenCalledWith(
+      'credential.issuance',
+      expect.objectContaining({
+        retryLimit: 5,
+        retryBackoff: true,
+        policy: 'stately',
+      }),
+    );
+  });
+
   it('should publish a job', async () => {
     const jobId = 'job-123';
     const payload = { foo: 'bar' };

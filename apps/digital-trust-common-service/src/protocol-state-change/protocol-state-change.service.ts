@@ -563,6 +563,7 @@ export class ProtocolStateChangeService {
         manager,
         JOB_QUEUES.CREDENTIAL_ISSUANCE,
         { tenantId: data.tenantId, credentialId: credential.id },
+        { singletonKey: credential.id },
       );
     }
 
