@@ -109,7 +109,8 @@ environment is brought up once, by hand, in this order:
 3. Deploy (dev: push to `main`). The hosted overlays enable the migration
    hook Job, so the empty database is migrated before the pods roll.
 4. Run the bootstrap CLI once from an API pod — see
-   [DEVELOPER.md](DEVELOPER.md#bootstrapping-a-hosted-environment). It creates
+   [Bootstrapping a hosted environment](development/hosted-environments.md#bootstrapping-a-hosted-environment).
+   It creates
    the operator tenant, the SPA's `dtsc-ui` client with that environment's
    redirect URIs, and a platform-admin client whose secret is printed once.
 5. Everything else — tenants, invitations, consumers' clients — goes through

@@ -25,91 +25,11 @@ The Digital Credential Common Service acts as a unified gateway for Digital Cred
 
 ## Quick Start
 
-### Prerequisites
-
-- Node.js v24 (pinned in `.mise.toml` — `mise install` gets you the right version)
-- Docker & Docker Compose (recommended)
-- PostgreSQL 18+ (or use Docker)
-
-### Installation & Setup
-
-1. **Clone the repository and install dependencies**
-   ```bash
-   npm install
-   ```
-
-2. **Configure environment**
-   ```bash
-   cp .env.example .env
-   ```
-
-3. **Generate a local OIDC signing key**
-   ```bash
-   # Docker-only workflow
-   docker compose run --build --rm --no-deps app node scripts/generate-oidc-keys.mjs oidc-keys.json
-   mv oidc-keys.json config/oidc-keys.json
-   ```
-
-   The generated key is gitignored and must not be committed. If Node 24 is
-   installed locally, you can instead run
-   `node scripts/generate-oidc-keys.mjs config/oidc-keys.json`.
-
-4. **Start the application**
-   ```bash
-   # With Docker Compose (recommended)
-   docker compose up
-
-   # Or locally with npm
-   npm run start:dev
-   ```
-
-   After the first Compose start, follow
-   [Export and trust the Caddy local CA](docs/DEVELOPER.md#export-and-trust-the-caddy-local-ca)
-   before opening `https://app.localhost` in a browser.
-
-The application will be available at `http://localhost:3000`
-
-### Database Migrations
-
-Migrations run automatically when starting with Docker Compose. For local development:
-
-```bash
-npm run build
-npm run migrate:up
-```
-
-See [DEVELOPER.md](docs/DEVELOPER.md#database-migrations) for detailed migration instructions.
-
-### Integration Test Database Profile
-
-Use Docker Compose's `test` profile for an isolated PostgreSQL-only integration
-test database on `localhost:5433`, then run integration tests against it:
-
-```bash
-docker compose --profile test up -d db-test migrate-test seed-test
-npm run test:integration
-docker compose --profile test down -v
-```
-
-See [DEVELOPER.md](docs/DEVELOPER.md#testing) for details on this and the
-other test tiers (unit/integration/e2e), plus `MockAdapter` and test data
-factory usage.
-
-### Local Observability Stack
-
-Grafana, Loki, Tempo, Mimir and an OpenTelemetry Collector run locally in a
-single container, mirroring the backends the deployed stack uses:
-
-```bash
-docker compose --profile obs up -d lgtm
-```
-
-Grafana is then at <http://localhost:3001> (or <https://grafana.localhost>
-through Caddy). Set `OTEL_ENABLED=true` in your `.env` to send it data.
-
-See [DEVELOPER.md](docs/DEVELOPER.md#local-observability-stack) for the full
-walkthrough, including what to look for in Grafana and how the local setup
-differs from OpenShift.
+For prerequisites, environment setup, running the API and UI, migrations,
+testing, and the local observability stack, follow the
+[Developer Guide](docs/DEVELOPER.md). See the [Local Observability
+Stack](docs/development/observability.md) guide for the telemetry setup and
+Grafana walkthrough.
 
 ## Documentation
 
