@@ -229,6 +229,17 @@ describe('CredentialExchangeService', () => {
     );
   });
 
+  it('returns a completed local exchange without requiring its deleted remote record', async () => {
+    const completed = local({ state: CredentialExchangeState.Done });
+    findForTenant.mockResolvedValue(completed);
+
+    await expect(service.reconcile(tenantId, exchangeId)).resolves.toBe(
+      completed,
+    );
+    expect(resolveAdapter).not.toHaveBeenCalled();
+    expect(getExchange).not.toHaveBeenCalled();
+  });
+
   it.each(['reconcile', 'issue'] as const)(
     'maps a missing backend record to a conflict during %s without claiming issuance',
     async (method) => {
