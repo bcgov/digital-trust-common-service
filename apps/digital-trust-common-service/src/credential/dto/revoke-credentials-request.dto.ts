@@ -23,7 +23,7 @@ export class RevokeCredentialsRequestDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(500)
-  @ArrayUnique()
+  @ArrayUnique((id: string) => id.toLowerCase())
   @IsUUID('4', { each: true })
   public ids!: string[];
 }
