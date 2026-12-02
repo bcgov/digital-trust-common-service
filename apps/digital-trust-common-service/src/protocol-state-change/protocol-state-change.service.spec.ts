@@ -300,6 +300,7 @@ describe('ProtocolStateChangeService', () => {
       mockManager,
       JOB_QUEUES.CREDENTIAL_ISSUANCE,
       { tenantId: TENANT_ID, credentialId: cred.id },
+      { singletonKey: cred.id },
     );
     expect(eventEmitter.emit).toHaveBeenCalledWith('credential.issued', {
       tenantId: TENANT_ID,
@@ -420,6 +421,7 @@ describe('ProtocolStateChangeService', () => {
       mockManager,
       JOB_QUEUES.CREDENTIAL_ISSUANCE,
       { tenantId: TENANT_ID, credentialId: cred.id },
+      { singletonKey: cred.id },
     );
     expect(eventEmitter.emit).not.toHaveBeenCalled();
     expect(domainAudit.emit).not.toHaveBeenCalled();

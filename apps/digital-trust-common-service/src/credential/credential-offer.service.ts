@@ -596,6 +596,7 @@ export class CredentialOfferService {
                 manager,
                 JOB_QUEUES.CREDENTIAL_ISSUANCE,
                 { tenantId, credentialId: credential.id },
+                { singletonKey: credential.id },
               );
             }
           } else {

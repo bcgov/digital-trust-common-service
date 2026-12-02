@@ -196,7 +196,7 @@ describe('ProtocolStateChange worker (integration)', () => {
           tenantId: tenant.id,
           credentialId: credential.id,
         }),
-        expect.anything(),
+        expect.objectContaining({ singletonKey: credential.id }),
       );
     } finally {
       await cleanupTenant(tenant.id);
