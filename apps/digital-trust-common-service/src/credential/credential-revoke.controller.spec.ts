@@ -1,10 +1,15 @@
-import { JwtGuard, ScopeGuard, TenantGuard } from '@app/auth';
-import { CanActivate, NotFoundException } from '@nestjs/common';
-import { Test, TestingModule } from '@nestjs/testing';
-import type { Response } from 'express';
+import type { Server } from 'node:http';
 
-import { OPERATION_TYPE } from '../operation/operation-type.constants';
-import { Operation, OperationState } from '../operation/operation.entity';
+import { JwtGuard, ScopeGuard, TenantGuard } from '@app/auth';
+import { RequestContextService } from '@app/common/context/request-context.service';
+import { CanActivate, HttpStatus, INestApplication } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Test, TestingModule } from '@nestjs/testing';
+import { instanceToPlain } from 'class-transformer';
+import type { Response } from 'express';
+import request from 'supertest';
+
+import { configureApp } from '../app.config';
 import { TenantTierRateLimitGuard } from '../rate-limit/tenant-tier-rate-limit.guard';
 import { TenantStatusGuard } from '../tenant/tenant-status.guard';
 
@@ -19,29 +24,12 @@ class AllowGuard implements CanActivate {
 
 describe('CredentialRevokeController', () => {
   let controller: CredentialRevokeController;
+  let app: INestApplication<Server>;
   let mockRevoke: jest.Mock;
   let res: jest.Mocked<Pick<Response, 'status'>>;
 
-  const tenantId = '123e4567-e89b-12d3-a456-426614174001';
-  const credentialId = '123e4567-e89b-12d3-a456-426614174000';
-  const createdAt = new Date('2024-01-01T00:00:00.000Z');
-
-  const buildOperation = (overrides: Partial<Operation> = {}): Operation =>
-    ({
-      id: 'revoke-op-1',
-      tenantId,
-      batchId: null,
-      type: OPERATION_TYPE.CREDENTIAL_REVOKE,
-      state: OperationState.COMPLETED,
-      request: { method: 'POST', path: '/revoke', body: {} },
-      result: null,
-      externalId: 'ext-1',
-      viewedAt: null,
-      expiresAt: new Date('2024-01-04T00:00:00.000Z'),
-      createdAt,
-      updatedAt: createdAt,
-      ...overrides,
-    }) as Operation;
+  const tenantId = '123e4567-e89b-42d3-a456-426614174001';
+  const credentialId = '123e4567-e89b-42d3-a456-426614174000';
 
   beforeEach(async () => {
     mockRevoke = jest.fn();
@@ -50,6 +38,8 @@ describe('CredentialRevokeController', () => {
     const module: TestingModule = await Test.createTestingModule({
       controllers: [CredentialRevokeController],
       providers: [
+        ConfigService,
+        RequestContextService,
         {
           provide: CredentialRevokeService,
           useValue: { revoke: mockRevoke },
@@ -69,60 +59,109 @@ describe('CredentialRevokeController', () => {
       .compile();
 
     controller = module.get(CredentialRevokeController);
+    app = module.createNestApplication();
+    configureApp(app);
+    await app.init();
   });
 
-  it('responds 200 when the revocation completed synchronously', async () => {
-    mockRevoke.mockResolvedValue(
-      buildOperation({ state: OperationState.COMPLETED }),
-    );
+  afterEach(async () => {
+    await app.close();
+  });
+
+  it('passes the batch and idempotency key to the service and responds 200', async () => {
+    mockRevoke.mockResolvedValue({
+      statusCode: HttpStatus.OK,
+      body: {
+        results: [
+          { credential_id: credentialId, status: 'marked_for_revocation' },
+        ],
+      },
+    });
 
     const result = await controller.revoke(
       tenantId,
-      credentialId,
+      { ids: [credentialId] },
+      '11111111-1111-4111-8111-111111111111',
       res as unknown as Response,
     );
 
-    expect(mockRevoke).toHaveBeenCalledWith(tenantId, credentialId);
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(result.state).toBe(OperationState.COMPLETED);
-  });
-
-  it('responds 202 when the revocation is still pending', async () => {
-    mockRevoke.mockResolvedValue(
-      buildOperation({ state: OperationState.PENDING }),
-    );
-
-    await controller.revoke(tenantId, credentialId, res as unknown as Response);
-
-    expect(res.status).toHaveBeenCalledWith(202);
-  });
-
-  it('responds 200 when the revocation failed synchronously', async () => {
-    mockRevoke.mockResolvedValue(
-      buildOperation({
-        state: OperationState.FAILED,
-        result: { code: 'CONNECTOR_UNAVAILABLE', message: 'down' },
-      }),
-    );
-
-    const result = await controller.revoke(
+    expect(mockRevoke).toHaveBeenCalledWith(
       tenantId,
-      credentialId,
-      res as unknown as Response,
+      [credentialId],
+      '11111111-1111-4111-8111-111111111111',
     );
-
-    expect(res.status).toHaveBeenCalledWith(200);
-    expect(result.result).toEqual({
-      code: 'CONNECTOR_UNAVAILABLE',
-      message: 'down',
+    expect(res.status).toHaveBeenCalledWith(HttpStatus.OK);
+    expect(result.results[0].status).toBe('marked_for_revocation');
+    expect(instanceToPlain(result)).toEqual({
+      results: [
+        {
+          credential_id: credentialId,
+          status: 'marked_for_revocation',
+        },
+      ],
     });
   });
 
-  it('propagates a 404 from the service', async () => {
-    mockRevoke.mockRejectedValue(new NotFoundException('not found'));
+  it('responds 202 when at least one mark is pending', async () => {
+    mockRevoke.mockResolvedValue({
+      statusCode: HttpStatus.ACCEPTED,
+      body: {
+        results: [
+          {
+            credential_id: credentialId,
+            status: 'pending',
+            operation_id: '22222222-2222-4222-8222-222222222222',
+          },
+        ],
+      },
+    });
 
-    await expect(
-      controller.revoke(tenantId, credentialId, res as unknown as Response),
-    ).rejects.toBeInstanceOf(NotFoundException);
+    await controller.revoke(
+      tenantId,
+      { ids: [credentialId] },
+      undefined,
+      res as unknown as Response,
+    );
+
+    expect(res.status).toHaveBeenCalledWith(HttpStatus.ACCEPTED);
   });
+
+  it.each([undefined, '11111111-1111-4111-8111-111111111111'])(
+    'accepts a request with idempotency key %s',
+    async (idempotencyKey) => {
+      const body = {
+        results: [
+          { credential_id: credentialId, status: 'marked_for_revocation' },
+        ],
+      };
+      mockRevoke.mockResolvedValue({ statusCode: HttpStatus.OK, body });
+      const submission = request(app.getHttpServer())
+        .post(`/api/v1/tenants/${tenantId}/credentials/revoke`)
+        .send({ ids: [credentialId] });
+      if (idempotencyKey !== undefined) {
+        submission.set('Idempotency-Key', idempotencyKey);
+      }
+
+      await submission.expect(HttpStatus.OK, body);
+
+      expect(mockRevoke).toHaveBeenCalledWith(
+        tenantId,
+        [credentialId],
+        idempotencyKey,
+      );
+    },
+  );
+
+  it.each(['invalid', '', '11111111-1111-5111-8111-111111111111'])(
+    'rejects invalid idempotency key %s before calling the service',
+    async (idempotencyKey) => {
+      await request(app.getHttpServer())
+        .post(`/api/v1/tenants/${tenantId}/credentials/revoke`)
+        .set('Idempotency-Key', idempotencyKey)
+        .send({ ids: [credentialId] })
+        .expect(HttpStatus.BAD_REQUEST);
+
+      expect(mockRevoke).not.toHaveBeenCalled();
+    },
+  );
 });

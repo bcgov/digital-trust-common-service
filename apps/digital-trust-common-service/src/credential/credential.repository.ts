@@ -112,16 +112,28 @@ export class CredentialRepository {
   }
 
   /**
-   * Tenant-scoped lookup backing the revoke endpoint. The tenant filter
-   * lives in the WHERE clause rather than a post-load comparison so another
-   * tenant's credential id is indistinguishable from a missing row, matching
-   * OperationRepository.findByIdForTenant.
+   * A transaction manager enables a pessimistic write lock for revocation.
    */
   public async findByIdForTenant(
     id: string,
     tenantId: string,
+    manager?: EntityManager,
   ): Promise<Credential | null> {
+    if (manager) {
+      return await manager.getRepository(Credential).findOne({
+        where: { id, tenantId },
+        lock: { mode: 'pessimistic_write' },
+      });
+    }
+
     return await this.repository.findOne({ where: { id, tenantId } });
+  }
+
+  public async save(
+    credential: Credential,
+    manager?: EntityManager,
+  ): Promise<Credential> {
+    return await (manager ?? this.repository.manager).save(credential);
   }
 
   public async findByProfile(
