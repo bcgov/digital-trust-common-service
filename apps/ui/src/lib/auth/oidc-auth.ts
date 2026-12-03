@@ -15,6 +15,7 @@ import type { AppConfig } from '@/lib/config';
 
 import { AUTH_CALLBACK_PATH, POST_LOGOUT_PATH } from './constants';
 import { AuthProviderError } from './errors';
+import { decodeJwtPayload } from './jwt';
 import type { AuthClient, AuthState, AuthUser } from './types';
 
 // Real login against the app's own OIDC provider (Authorization Code + PKCE,
@@ -39,19 +40,6 @@ function toRoles(profile: Record<string, unknown>): string[] {
   }
 
   return typeof profile.tenant_role === 'string' ? [profile.tenant_role] : [];
-}
-
-function decodeJwtPayload(token: string): Record<string, unknown> {
-  try {
-    const segment = token.split('.')[1];
-    if (!segment) return {};
-
-    const padded = segment.replace(/-/g, '+').replace(/_/g, '/');
-    const json = atob(padded.padEnd(Math.ceil(padded.length / 4) * 4, '='));
-    return JSON.parse(json) as Record<string, unknown>;
-  } catch {
-    return {};
-  }
 }
 
 function toScopes(payload: Record<string, unknown>): string[] {

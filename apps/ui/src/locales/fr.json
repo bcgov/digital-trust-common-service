@@ -452,7 +452,23 @@
     "tenantId": "Identifiant du tenant",
     "tenantIdCopied": "Identifiant du tenant copié.",
     "tenantIdCopyFailed": "Impossible de copier l'identifiant du tenant. Sélectionnez-le et copiez-le manuellement.",
-    "verifyPresentation": "Verify presentation"
+    "verifyPresentation": "Verify presentation",
+    "token": {
+      "get": "Obtenir le jeton d'authentification",
+      "title": "Jeton d'authentification",
+      "keepSecret": "Il s'agit du jeton de votre session actuelle. Gardez-le secret : il donne accès à l'API en votre nom.",
+      "otherTenant": "Ce jeton appartient à votre tenant actif ({{tenantId}}), et non à celui affiché sur cette page.",
+      "expiresAt": "Expire le {{date}}.",
+      "expired": "Ce jeton a expiré. Il ne peut pas être utilisé pour appeler l'API.",
+      "expiryUnknown": "L'heure d'expiration n'est pas disponible.",
+      "unavailable": "Le jeton de votre session n'est pas disponible. Reconnectez-vous et réessayez.",
+      "refresh": "Actualiser le jeton",
+      "refreshing": "Actualisation...",
+      "refreshFailed": "Impossible d'actualiser le jeton d'accès. Veuillez vous reconnecter.",
+      "copy": "Copier le jeton",
+      "copied": "Jeton copié.",
+      "copyFailed": "Impossible de copier le jeton. Sélectionnez-le et copiez-le manuellement."
+    }
   },
   "tenants": {
     "actionsFor": "Actions for {{name}}",

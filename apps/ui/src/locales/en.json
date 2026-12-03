@@ -193,7 +193,23 @@
     "tenantId": "Tenant ID",
     "tenantIdCopied": "Tenant ID copied.",
     "tenantIdCopyFailed": "Could not copy the tenant ID. Select it and copy it manually.",
-    "verifyPresentation": "Verify presentation"
+    "verifyPresentation": "Verify presentation",
+    "token": {
+      "get": "Get auth token",
+      "title": "Auth token",
+      "keepSecret": "This is your current session token. Keep it secret; it grants your access to the API.",
+      "otherTenant": "This token belongs to your active tenant ({{tenantId}}), not the tenant displayed on this page.",
+      "expiresAt": "Expires at {{date}}.",
+      "expired": "This token has expired. It cannot be used to call the API.",
+      "expiryUnknown": "The expiration time is unavailable.",
+      "unavailable": "Your session token is unavailable. Sign in again and try again.",
+      "refresh": "Refresh token",
+      "refreshing": "Refreshing...",
+      "refreshFailed": "Could not refresh the access token. Please sign in again.",
+      "copy": "Copy token",
+      "copied": "Token copied.",
+      "copyFailed": "Could not copy the token. Select it and copy it manually."
+    }
   },
   "tenants": {
     "actionsFor": "Actions for {{name}}",

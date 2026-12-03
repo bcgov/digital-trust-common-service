@@ -41,6 +41,8 @@ export function renderWithAuth(
         status: user ? 'authenticated' : 'unauthenticated',
         isAuthenticated: user !== null,
         isLoading: false,
+        getAccessToken: () => client.getAccessToken(),
+        refreshAccessToken: () => client.refresh(),
         login: (returnTo?: string) => client.login(returnTo),
         logout: () => client.logout(),
         completeLogin: () => client.completeLogin(),

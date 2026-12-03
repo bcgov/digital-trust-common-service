@@ -1,8 +1,10 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { AccessTokenButton } from '@/components/tenant/access-token-button';
 import { apiClient } from '@/lib/api/client';
 import { API_BASE_PATH } from '@/lib/api/constants';
 import { ApiError } from '@/lib/api/errors';
@@ -83,6 +85,21 @@ function renderShell() {
 describe('AuthProvider', () => {
   beforeEach(() => {
     client = createFakeAuthClient();
+  });
+
+  it('exposes session token refresh to the token dialog', async () => {
+    const user = userEvent.setup();
+    client.refresh.mockResolvedValue('fresh');
+    render(
+      <AuthProvider>
+        <AccessTokenButton tenantId="tenant-1" />
+      </AuthProvider>,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Get auth token' }));
+    await user.click(screen.getByRole('button', { name: 'Refresh token' }));
+    expect(await screen.findByText('fresh')).toBeVisible();
+    expect(client.refresh).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the shell mounted while a rejected token is refreshed', async () => {
