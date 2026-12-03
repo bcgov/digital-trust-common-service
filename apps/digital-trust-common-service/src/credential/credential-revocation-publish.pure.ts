@@ -30,7 +30,7 @@ export const buildPublishRevocationsOperationRequest = (
   filter: PublishRevocationsFilter,
 ): OperationRequest => ({
   method: 'POST',
-  path: `${API_BASE_PATH}/tenants/${tenantId}/credentials/revocations/publish`,
+  path: `${API_BASE_PATH}/tenants/${tenantId}/credentials/publish-revocations`,
   body:
     filter.issuanceProfileId === null
       ? {}

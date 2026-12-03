@@ -1020,7 +1020,7 @@ export interface paths {
          *     failed, and its result contains the standard `{ code, message }` error. Marking a
          *     credential does not mean its revocation has been published unless the request
          *     sets `publish: true`. Publish pending revocations separately with
-         *     `POST /credentials/revocations/publish`.
+         *     `POST /credentials/publish-revocations`.
          *
          *     For this endpoint, idempotency keys are scoped to the tenant and retained for
          *     24 hours. Repeating the same key with the same request body during that period
@@ -1037,7 +1037,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/tenants/{tenantId}/credentials/revocations/publish": {
+    "/api/v1/tenants/{tenantId}/credentials/publish-revocations": {
         parameters: {
             query?: never;
             header?: never;

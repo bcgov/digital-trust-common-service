@@ -50,7 +50,7 @@ describe('credential-revocation-publish pure core', () => {
         }),
       ).toEqual({
         method: 'POST',
-        path: `/api/v1/tenants/${tenantId}/credentials/revocations/publish`,
+        path: `/api/v1/tenants/${tenantId}/credentials/publish-revocations`,
         body: {},
       });
     });

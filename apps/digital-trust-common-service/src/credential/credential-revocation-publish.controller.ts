@@ -62,7 +62,7 @@ export class CredentialRevocationPublishController {
     private readonly revocationPublish: CredentialRevocationPublishService,
   ) {}
 
-  @Post('revocations/publish')
+  @Post('publish-revocations')
   @ApiParam({ name: 'tenantId', format: 'uuid' })
   @ApiBody({ type: PublishRevocationsRequestDto, required: false })
   @ApiOkResponse({
