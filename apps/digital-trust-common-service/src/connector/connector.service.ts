@@ -393,6 +393,7 @@ export class ConnectorService {
           id,
           (current) => {
             stale =
+              current.name !== snapshot.name ||
               current.endpointUrl !== snapshot.endpointUrl ||
               current.connectorType !== snapshot.connectorType ||
               current.active !== snapshot.active ||

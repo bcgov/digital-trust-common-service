@@ -863,6 +863,55 @@ describe('ConnectorService', () => {
       },
     );
 
+    it.each([
+      [null, 'Concurrent name'],
+      ['Previous name', null],
+    ])(
+      'retries a name update when the snapshot changes from %p to %p',
+      async (previousName, concurrentName) => {
+        const snapshot = { ...mockCredential, name: previousName };
+        const current = { ...mockCredential, name: concurrentName };
+        const updated = { ...current, name: 'New name' };
+        mockFindById.mockResolvedValueOnce(snapshot).mockResolvedValue(current);
+        mockUpdate.mockResolvedValue(updated);
+
+        const result = await service.update(
+          mockCredential.tenantId,
+          mockCredential.id,
+          { name: 'New name' },
+          auth,
+        );
+
+        expect(mockFindById).toHaveBeenCalledTimes(3);
+        expect(mockUpdate).toHaveBeenCalledTimes(1);
+        expect(mockUpdate).toHaveBeenCalledWith(mockCredential.id, {
+          name: 'New name',
+        });
+        expect(result).toEqual(updated);
+      },
+    );
+
+    it('returns a conflict if concurrent name changes exhaust the retries', async () => {
+      mockFindById.mockResolvedValueOnce({ ...mockCredential, name: null });
+      mockUpdate.mockResolvedValue({ ...mockCredential, name: 'New name' });
+      for (let version = 1; version <= 3; version += 1) {
+        mockFindById.mockResolvedValueOnce({
+          ...mockCredential,
+          name: `Concurrent name ${version}`,
+        });
+      }
+
+      await expect(
+        service.update(
+          mockCredential.tenantId,
+          mockCredential.id,
+          { name: 'New name' },
+          auth,
+        ),
+      ).rejects.toThrow(ConflictException);
+      expect(mockUpdate).not.toHaveBeenCalled();
+    });
+
     it('revalidates a fresh snapshot instead of persisting stale updates', async () => {
       const current = {
         ...mockCredential,
