@@ -2098,6 +2098,8 @@ export interface components {
             role: components["schemas"]["TenantRole"];
         };
         Connector: {
+            /** @description A friendly name for the connector */
+            name?: string | null;
             /** Format: uuid */
             id?: string;
             /** Format: uuid */
@@ -2114,6 +2116,8 @@ export interface components {
         /** @enum {string} */
         ConnectorType: "traction" | "credo";
         CreateConnectorRequest: {
+            /** @description An optional friendly name for the connector */
+            name?: string | null;
             connector_type: components["schemas"]["ConnectorType"];
             /** Format: uri */
             endpoint_url: string;
@@ -2126,6 +2130,8 @@ export interface components {
             };
         };
         UpdateConnectorRequest: {
+            /** @description A friendly name; omit to preserve it or set null to clear it */
+            name?: string | null;
             /** Format: uri */
             endpoint_url?: string;
             /** @description Credential fields to rotate. Omitted fields retain their current values. Secrets are encrypted at rest and never returned. */

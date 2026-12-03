@@ -19,6 +19,16 @@ export class ConnectorResponseDto {
   })
   public tenantId!: string;
 
+  @Expose()
+  @ApiProperty({
+    description: 'A friendly name for the connector',
+    type: String,
+    nullable: true,
+    maxLength: 255,
+    example: 'Primary issuer',
+  })
+  public name!: string | null;
+
   @Expose({ name: 'connector_type' })
   @ApiProperty({
     description: 'The type of connector',
@@ -60,6 +70,7 @@ export class ConnectorResponseDto {
     const dto = new ConnectorResponseDto();
     dto.id = credential.id;
     dto.tenantId = credential.tenantId;
+    dto.name = credential.name ?? null;
     dto.connectorType = credential.connectorType;
     dto.endpointUrl = credential.endpointUrl;
     dto.active = credential.active;

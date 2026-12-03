@@ -30,6 +30,7 @@ describe('ConnectorCredentialController', () => {
   let mockTestConnectivity: jest.Mock;
 
   const mockCredential: Connector = {
+    name: 'Primary issuer',
     id: '123e4567-e89b-12d3-a456-426614174000',
     tenantId: '123e4567-e89b-12d3-a456-426614174001',
     connectorType: ConnectorType.TRACTION,
@@ -58,6 +59,7 @@ describe('ConnectorCredentialController', () => {
   };
 
   const mockResponseDto: ConnectorResponseDto = {
+    name: mockCredential.name ?? null,
     id: mockCredential.id,
     tenantId: mockCredential.tenantId,
     connectorType: mockCredential.connectorType,
@@ -138,6 +140,21 @@ describe('ConnectorCredentialController', () => {
   });
 
   describe('GET /connector-credentials/:id', () => {
+    it.each([null, undefined])(
+      'returns null for an unset friendly name (%p)',
+      async (name) => {
+        mockFindById.mockResolvedValue({ ...mockCredential, name });
+
+        const result = await controller.findById(
+          mockCredential.tenantId,
+          mockCredential.id,
+          auth,
+        );
+
+        expect(result.name).toBeNull();
+      },
+    );
+
     it('should find a credential by ID', async () => {
       mockFindById.mockResolvedValue(mockCredential);
 

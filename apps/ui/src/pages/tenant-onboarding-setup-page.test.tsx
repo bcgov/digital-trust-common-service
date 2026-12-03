@@ -271,6 +271,7 @@ describe('TenantOnboardingSetupPage', () => {
       screen.getByLabelText(/^Endpoint URL/),
       'https://agent.example.com',
     );
+    await user.type(screen.getByLabelText('Name (optional)'), 'primary issuer');
     await user.type(screen.getByLabelText(/^API key/), 'test-only-placeholder');
     await user.click(screen.getByRole('button', { name: 'Create' }));
 
@@ -284,6 +285,7 @@ describe('TenantOnboardingSetupPage', () => {
       '25',
     );
     expect(requested).toHaveBeenCalledExactlyOnceWith(tenantId, {
+      name: 'primary issuer',
       connector_type: 'traction',
       endpoint_url: 'https://agent.example.com',
       credentials: { api_key: 'test-only-placeholder' },

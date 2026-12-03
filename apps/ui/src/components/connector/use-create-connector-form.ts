@@ -5,6 +5,9 @@ import { useCreateConnector } from '@/lib/api/queries/connectors';
 import i18n from '@/lib/i18n';
 
 const connectorSchema = z.object({
+  name: z.string().refine((value) => [...value].length <= 255, {
+    error: () => i18n.t('connectors.nameTooLong'),
+  }),
   connector_type: z.literal('traction'),
   endpoint_url: z.url({
     protocol: /^https?$/,
@@ -40,6 +43,7 @@ export function useCreateConnectorForm({
     mutation.reset();
     const form = new FormData(event.currentTarget);
     const result = connectorSchema.safeParse({
+      name: form.get('name'),
       connector_type: form.get('connector_type'),
       endpoint_url: form.get('endpoint_url'),
       api_key: form.get('credentials.api_key'),
@@ -56,6 +60,7 @@ export function useCreateConnectorForm({
     const values = result.data;
     mutation.mutate(
       {
+        ...(values.name ? { name: values.name } : {}),
         connector_type: values.connector_type,
         endpoint_url: values.endpoint_url,
         credentials: {
