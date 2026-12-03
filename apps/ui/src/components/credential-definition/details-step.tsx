@@ -1,10 +1,18 @@
+import { TextArea, TextField } from '@bcgov/design-system-react-components';
+import { ChevronDown } from 'lucide-react';
 import {
+  Button,
+  ListBox,
+  ListBoxItem,
+  Popover,
   Select,
-  TextArea,
-  TextField,
-} from '@bcgov/design-system-react-components';
-import { useTranslation } from 'react-i18next';
+  SelectValue,
+  Text,
+} from 'react-aria-components';
+import { Trans, useTranslation } from 'react-i18next';
 
+import { CheckIcon } from '@/components/common/icons';
+import { StaticTag } from '@/components/common/static-tag';
 import type { Connector } from '@/lib/api/resources/connectors';
 
 export function DetailsStep({
@@ -33,6 +41,29 @@ export function DetailsStep({
   onConnectorChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
+  const selectedConnector = connectors.find(
+    (connector) => connector.id === connectorId,
+  );
+  const connectorLabel = (connector: Connector) => {
+    const type = connector.connector_type ?? '';
+    return t('credentialDefinitions.setup.connectorLabel', {
+      name: connector.name ?? t('connectors.unnamed'),
+      type: type.charAt(0).toUpperCase() + type.slice(1),
+    });
+  };
+  const connectorDisplay = (connector: Connector) => {
+    const type = connector.connector_type ?? '';
+    return (
+      <Trans
+        i18nKey="credentialDefinitions.setup.connectorDisplay"
+        values={{
+          name: connector.name ?? t('connectors.unnamed'),
+          type: type.charAt(0).toUpperCase() + type.slice(1),
+        }}
+        components={{ name: <span className="font-bold capitalize" /> }}
+      />
+    );
+  };
 
   return (
     <div className="flex flex-col gap-8">
@@ -98,23 +129,74 @@ export function DetailsStep({
           </p>
           <Select
             aria-label={t('credentialDefinitions.setup.connector')}
-            items={connectors.map((connector) => ({
-              id: connector.id ?? '',
-              label:
-                connector.id === defaultConnectorId
-                  ? t('credentialDefinitions.setup.defaultConnector', {
-                      type: connector.connector_type,
-                      default: t('common.default'),
-                    })
-                  : (connector.connector_type ?? ''),
-              description: connector.endpoint_url,
-            }))}
+            className="bcds-react-aria-Select medium wrap"
             selectedKey={connectorId || null}
             onSelectionChange={(key) => {
               if (typeof key === 'string') onConnectorChange(key);
             }}
-            placeholder={t('credentialDefinitions.setup.noActiveConnectors')}
-          />
+          >
+            <Button className="bcds-react-aria-Select--Button medium">
+              <SelectValue className="bcds-react-aria-SelectValue">
+                {selectedConnector ? (
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="bcds-react-aria-SelectValue--Text">
+                      {connectorDisplay(selectedConnector)}
+                    </span>
+                    {selectedConnector.id === defaultConnectorId && (
+                      <StaticTag color="blue" label={t('common.default')} />
+                    )}
+                  </span>
+                ) : (
+                  <span className="bcds-react-aria-SelectValue--Text">
+                    {t('credentialDefinitions.setup.noActiveConnectors')}
+                  </span>
+                )}
+              </SelectValue>
+              <ChevronDown aria-hidden="true" className="size-5 shrink-0" />
+            </Button>
+            <Popover className="bcds-react-aria-Select--Popover" offset={4}>
+              <ListBox className="bcds-react-aria-Select--ListBox medium">
+                {connectors.map((connector) => (
+                  <ListBoxItem
+                    key={connector.id}
+                    id={connector.id}
+                    textValue={connectorLabel(connector)}
+                    className="bcds-react-aria-Select--ListBoxItem"
+                  >
+                    {({ isSelected }) => (
+                      <>
+                        <div className="bcds-react-aria-Select--ListBoxItem-Text-container">
+                          <Text
+                            slot="label"
+                            className="bcds-react-aria-Select--ListBoxItem-Text-label flex items-center gap-2"
+                          >
+                            <span>{connectorDisplay(connector)}</span>
+                            {connector.id === defaultConnectorId && (
+                              <StaticTag
+                                color="blue"
+                                label={t('common.default')}
+                              />
+                            )}
+                          </Text>
+                          {connector.endpoint_url && (
+                            <Text
+                              slot="description"
+                              className="bcds-react-aria-Select--ListBoxItem-Text-description"
+                            >
+                              {connector.endpoint_url}
+                            </Text>
+                          )}
+                        </div>
+                        {isSelected && (
+                          <CheckIcon className="size-4 shrink-0" />
+                        )}
+                      </>
+                    )}
+                  </ListBoxItem>
+                ))}
+              </ListBox>
+            </Popover>
+          </Select>
         </div>
       </section>
       <section className="flex flex-col gap-4">

@@ -4,7 +4,7 @@ import {
   InlineAlert,
   Modal,
 } from '@bcgov/design-system-react-components';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 
 import { useDeleteConnector } from '@/lib/api/queries/connectors';
 import type { Connector } from '@/lib/api/resources/connectors';
@@ -62,10 +62,15 @@ export function DeleteConnectorDialog({
         ]}
       >
         <p>
-          {t('connectors.delete.confirm', {
-            type: connector.connector_type,
-            endpoint: connector.endpoint_url,
-          })}
+          <Trans
+            i18nKey="connectors.delete.confirm"
+            values={{
+              name: connector.name ?? t('connectors.unnamed'),
+              type: connector.connector_type,
+              endpoint: connector.endpoint_url,
+            }}
+            components={{ name: <span className="capitalize" /> }}
+          />
         </p>
         {remove.isError && (
           <InlineAlert

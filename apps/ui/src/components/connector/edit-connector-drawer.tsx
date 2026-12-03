@@ -27,6 +27,9 @@ import type { Connector } from '@/lib/api/resources/connectors';
 import i18n from '@/lib/i18n';
 
 const editConnectorSchema = z.object({
+  name: z.string().refine((value) => [...value].length <= 255, {
+    error: () => i18n.t('connectors.nameTooLong'),
+  }),
   endpoint_url: z.url({
     protocol: /^https?$/,
     error: () => i18n.t('connectors.form.invalidUrl'),
@@ -51,6 +54,8 @@ export function EditConnectorDrawer({
   const update = useUpdateConnector(tenantId);
   const test = useTestConnector(tenantId);
   const canRotateWebhookSecret = connector.connector_type === 'traction';
+  const [name, setName] = useState(connector.name ?? '');
+  const [savedName, setSavedName] = useState(connector.name ?? '');
   const [endpointUrl, setEndpointUrl] = useState(connector.endpoint_url ?? '');
   const [apiKey, setApiKey] = useState('');
   const [tractionTenantId, setTractionTenantId] = useState('');
@@ -66,6 +71,7 @@ export function EditConnectorDrawer({
   const [submitError, setSubmitError] = useState<string>();
   const isPending = stage !== null;
   const hasChanges =
+    name !== savedName ||
     endpointUrl !== savedEndpointUrl ||
     apiKey.length > 0 ||
     tractionTenantId.length > 0 ||
@@ -83,6 +89,7 @@ export function EditConnectorDrawer({
 
     const form = new FormData(event.currentTarget);
     const result = editConnectorSchema.safeParse({
+      name: form.get('name'),
       endpoint_url: form.get('endpoint_url'),
       api_key: form.get('api_key'),
       traction_tenant_id: form.get('traction_tenant_id') ?? '',
@@ -94,6 +101,7 @@ export function EditConnectorDrawer({
     }
 
     const values = result.data;
+    const nameChanged = values.name !== savedName;
     const endpointChanged = values.endpoint_url !== savedEndpointUrl;
     const apiKeyChanged = values.api_key.length > 0;
     const tractionTenantIdChanged =
@@ -102,6 +110,7 @@ export function EditConnectorDrawer({
       canRotateWebhookSecret && values.webhook_secret.length > 0;
     if (
       !endpointChanged &&
+      !nameChanged &&
       !apiKeyChanged &&
       !tractionTenantIdChanged &&
       !webhookSecretChanged &&
@@ -118,6 +127,7 @@ export function EditConnectorDrawer({
 
     try {
       if (
+        nameChanged ||
         endpointChanged ||
         apiKeyChanged ||
         tractionTenantIdChanged ||
@@ -127,6 +137,7 @@ export function EditConnectorDrawer({
         await update.mutateAsync({
           connectorId: connector.id,
           body: {
+            ...(nameChanged ? { name: values.name || null } : {}),
             ...(endpointChanged ? { endpoint_url: values.endpoint_url } : {}),
             ...(apiKeyChanged || tractionTenantIdChanged || webhookSecretChanged
               ? {
@@ -144,12 +155,23 @@ export function EditConnectorDrawer({
           },
         });
         changesWereSaved = true;
+        setSavedName(values.name);
         setSavedEndpointUrl(values.endpoint_url);
         setEndpointUrl(values.endpoint_url);
         setApiKey('');
         setTractionTenantId('');
         setWebhookSecret('');
-        setHasUnverifiedSave(true);
+        if (
+          endpointChanged ||
+          apiKeyChanged ||
+          tractionTenantIdChanged ||
+          webhookSecretChanged
+        ) {
+          setHasUnverifiedSave(true);
+        } else if (!hasUnverifiedSave) {
+          onClose();
+          return;
+        }
       }
 
       setStage('testing');
@@ -216,6 +238,16 @@ export function EditConnectorDrawer({
                 <legend className="mb-5 w-full border-b border-(--surface-color-border-default) pb-3 text-body font-bold">
                   {t('connectors.edit.connection')}
                 </legend>
+                <div className="[&_input]:capitalize">
+                  <TextField
+                    label={`${t('connectors.name')} ${t('common.optional')}`}
+                    name="name"
+                    value={name}
+                    onChange={setName}
+                    isInvalid={Boolean(fieldErrors.name)}
+                    errorMessage={fieldErrors.name?.[0]}
+                  />
+                </div>
                 <TextField
                   label={t('connectors.form.type')}
                   value={connector.connector_type ?? ''}

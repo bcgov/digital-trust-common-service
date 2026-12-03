@@ -75,6 +75,52 @@ describe('AddConnectorButton', () => {
     ).toBe(true);
   });
 
+  it('validates and sends an optional name without changing its casing', async () => {
+    const user = userEvent.setup();
+    const requested = vi.fn();
+    server.use(
+      http.post(
+        `${API_BASE_PATH}/tenants/:tenantId/connectors`,
+        async ({ request }) => {
+          requested(await request.json());
+          return HttpResponse.json({ id: 'new-connector' }, { status: 201 });
+        },
+      ),
+    );
+    render(<AddConnectorButton />);
+    await user.click(screen.getByRole('button', { name: 'Add connector' }));
+    const name = screen.getByLabelText('Name (optional)');
+    expect(name).not.toBeRequired();
+    expect(
+      name.closest('.bcds-react-aria-TextField')?.parentElement,
+    ).toHaveClass('[&_input]:capitalize');
+    await user.type(
+      screen.getByLabelText(/^Endpoint URL/),
+      'https://agent.example.com',
+    );
+    await user.type(screen.getByLabelText(/^API key/), 'test-only-placeholder');
+    await user.click(name);
+    await user.paste('a'.repeat(256));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    expect(
+      screen.getByText('Name must be at most 255 characters.'),
+    ).toBeInTheDocument();
+    expect(requested).not.toHaveBeenCalled();
+
+    const validName = `primary ${'😀'.repeat(247)}`;
+    await user.clear(name);
+    await user.click(name);
+    await user.paste(validName);
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+    await waitFor(() => expect(requested).toHaveBeenCalledTimes(1));
+    expect(requested).toHaveBeenCalledExactlyOnceWith({
+      name: validName,
+      connector_type: 'traction',
+      endpoint_url: 'https://agent.example.com',
+      credentials: { api_key: 'test-only-placeholder' },
+    });
+  });
+
   it('keeps the drawer open when the API rejects the request', async () => {
     const user = userEvent.setup();
     server.use(
