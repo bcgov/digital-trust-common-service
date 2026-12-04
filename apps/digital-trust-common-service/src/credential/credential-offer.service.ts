@@ -89,6 +89,15 @@ interface ResolvedCredentialSource {
   readonly issuanceProfileId: string;
 }
 
+// Omitted claims are filled with an empty-string placeholder, so their schema
+// keeps every rule except the type the placeholder would fail.
+function withoutType({
+  type: _type,
+  ...rest
+}: Record<string, unknown>): Record<string, unknown> {
+  return rest;
+}
+
 /**
  * Backs POST /tenants/:tenantId/credentials/offer.
  *
@@ -175,23 +184,22 @@ export class CredentialOfferService {
     );
     if (source.prepareClaimsForValidation) {
       const prepared = source.prepareClaimsForValidation(dto.claims);
+      const omitted = new Set(prepared.omittedClaims);
       const properties = isRecord(source.claimsSchema.properties)
-        ? { ...source.claimsSchema.properties }
+        ? source.claimsSchema.properties
         : {};
-      const schema = {
-        ...source.claimsSchema,
-        properties,
-      };
-      for (const name of prepared.omittedClaims) {
-        const property = schema.properties[name];
-        if (isRecord(property)) {
-          const semanticProperty = { ...property };
-          delete semanticProperty.type;
-          schema.properties[name] = semanticProperty;
-        }
-      }
       validateClaims(
-        schema,
+        {
+          ...source.claimsSchema,
+          properties: Object.fromEntries(
+            Object.entries(properties).map(([name, property]) => [
+              name,
+              omitted.has(name) && isRecord(property)
+                ? withoutType(property)
+                : property,
+            ]),
+          ),
+        },
         source.claims,
         prepared.claims,
         source.mandatoryClaims,
