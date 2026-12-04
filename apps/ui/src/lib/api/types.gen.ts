@@ -1018,7 +1018,9 @@ export interface paths {
          *     Poll that operation using `GET /operations/{operationId}`. A completed operation
          *     means the credential was marked for revocation; a failed operation means marking
          *     failed, and its result contains the standard `{ code, message }` error. Marking a
-         *     credential does not mean its revocation has been published.
+         *     credential does not mean its revocation has been published unless the request
+         *     sets `publish: true`. Publish pending revocations separately with
+         *     `POST /credentials/publish-revocations`.
          *
          *     For this endpoint, idempotency keys are scoped to the tenant and retained for
          *     24 hours. Repeating the same key with the same request body during that period
@@ -1029,6 +1031,40 @@ export interface paths {
          *     A response is 202 if any result is pending, and 200 if all results are final.
          */
         post: operations["revokeCredentials"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/credentials/publish-revocations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant UUID */
+                tenantId: components["parameters"]["TenantId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Publish pending credential revocations
+         * @description Requires credentials:revoke. Publishes revocation deltas for credentials already
+         *     marked for revocation. Set `issuance_profile_id` to publish only revocations for
+         *     credentials issued under that profile; omit it to publish all pending revocations
+         *     for the tenant.
+         *
+         *     Returns a `credential.revocation-publish` operation. A response is 202 while
+         *     publishing is in flight (poll `GET /operations/{operationId}`) and 200 once the
+         *     operation is final.
+         *
+         *     Idempotency keys are scoped to the tenant and retained for 24 hours. Repeating
+         *     the same key with the same request body replays the original status and response
+         *     body. Reusing the key with a different body returns 409.
+         */
+        post: operations["publishRevocations"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2435,6 +2471,21 @@ export interface components {
              *     tenant are returned as indistinguishable per-item failures.
              */
             ids: string[];
+            /**
+             * @description Publish the revocation immediately after marking. Defaults to false, in which
+             *     case credentials are only marked and published later via the
+             *     publish-revocations endpoint. The default is described here rather than with
+             *     `default:` because the type generator would make the field required.
+             */
+            publish?: boolean;
+        };
+        PublishRevocationsRequest: {
+            /**
+             * Format: uuid
+             * @description Publish only pending revocations for credentials issued under this profile.
+             *     Omit to publish all pending revocations for the tenant.
+             */
+            issuance_profile_id?: string;
         };
         RevokeCredentialsResponse: {
             /** @description One result for each requested ID, in request order. */
@@ -2446,6 +2497,14 @@ export interface components {
             credential_id: string;
             /** @constant */
             status: "marked_for_revocation";
+        } | {
+            /** Format: uuid */
+            credential_id: string;
+            /**
+             * @description Marked and published; returned when `publish` is true.
+             * @constant
+             */
+            status: "revoked";
         } | {
             /** Format: uuid */
             credential_id: string;
@@ -2643,7 +2702,7 @@ export interface components {
              * @description Operation type. Known values:
              *     `credential-definition.register`, `credential.offer`, `credential.issue`, `credential.offer-batch`,
              *     `credential.accept`, `credential.reject`,
-             *     `credential.revoke`, `credential.revoke-batch`,
+             *     `credential.revoke`, `credential.revoke-batch`, `credential.revocation-publish`,
              *     `presentation.request`, `connection.create`
              * @example credential.offer
              * @example credential.issue
@@ -2652,6 +2711,7 @@ export interface components {
              * @example credential.reject
              * @example credential.revoke
              * @example credential.revoke-batch
+             * @example credential.revocation-publish
              * @example presentation.request
              * @example connection.create
              */
@@ -4897,6 +4957,72 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            /** @description The Idempotency-Key was already used with a different request body */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "error": {
+                     *         "code": "IDEMPOTENCY_KEY_REUSED",
+                     *         "message": "Idempotency-Key was already used with a different request body",
+                     *         "request_id": "req-uuid"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    publishRevocations: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description UUIDv4 idempotency key to prevent duplicate creation */
+                "Idempotency-Key"?: components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description Tenant UUID */
+                tenantId: components["parameters"]["TenantId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                /**
+                 * @example {
+                 *       "issuance_profile_id": "11111111-1111-4111-8111-111111111111"
+                 *     }
+                 */
+                "application/json": components["schemas"]["PublishRevocationsRequest"];
+            };
+        };
+        responses: {
+            /** @description Publishing finished */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Operation"];
+                };
+            };
+            /** @description Publishing is in progress */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Operation"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             /** @description The Idempotency-Key was already used with a different request body */
             409: {
                 headers: {

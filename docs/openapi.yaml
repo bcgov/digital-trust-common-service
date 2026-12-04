@@ -1893,7 +1893,9 @@ paths:
         Poll that operation using `GET /operations/{operationId}`. A completed operation
         means the credential was marked for revocation; a failed operation means marking
         failed, and its result contains the standard `{ code, message }` error. Marking a
-        credential does not mean its revocation has been published.
+        credential does not mean its revocation has been published unless the request
+        sets `publish: true`. Publish pending revocations separately with
+        `POST /credentials/publish-revocations`.
 
         For this endpoint, idempotency keys are scoped to the tenant and retained for
         24 hours. Repeating the same key with the same request body during that period
@@ -1947,6 +1949,69 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "409":
+          description: The Idempotency-Key was already used with a different request body
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: IDEMPOTENCY_KEY_REUSED
+                  message: Idempotency-Key was already used with a different request body
+                  request_id: "req-uuid"
+
+  /api/v1/tenants/{tenantId}/credentials/publish-revocations:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+    post:
+      operationId: publishRevocations
+      summary: Publish pending credential revocations
+      description: |
+        Requires credentials:revoke. Publishes revocation deltas for credentials already
+        marked for revocation. Set `issuance_profile_id` to publish only revocations for
+        credentials issued under that profile; omit it to publish all pending revocations
+        for the tenant.
+
+        Returns a `credential.revocation-publish` operation. A response is 202 while
+        publishing is in flight (poll `GET /operations/{operationId}`) and 200 once the
+        operation is final.
+
+        Idempotency keys are scoped to the tenant and retained for 24 hours. Repeating
+        the same key with the same request body replays the original status and response
+        body. Reusing the key with a different body returns 409.
+      tags: [Credentials]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishRevocationsRequest"
+            example:
+              issuance_profile_id: "11111111-1111-4111-8111-111111111111"
+      responses:
+        "200":
+          description: Publishing finished
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Operation"
+        "202":
+          description: Publishing is in progress
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Operation"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
         "409":
           description: The Idempotency-Key was already used with a different request body
           content:
@@ -4541,6 +4606,24 @@ components:
           items:
             type: string
             format: uuid
+        publish:
+          type: boolean
+          description: |
+            Publish the revocation immediately after marking. Defaults to false, in which
+            case credentials are only marked and published later via the
+            publish-revocations endpoint. The default is described here rather than with
+            `default:` because the type generator would make the field required.
+
+    PublishRevocationsRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        issuance_profile_id:
+          type: string
+          format: uuid
+          description: |
+            Publish only pending revocations for credentials issued under this profile.
+            Omit to publish all pending revocations for the tenant.
 
     RevokeCredentialsResponse:
       type: object
@@ -4566,6 +4649,16 @@ components:
             status:
               type: string
               const: marked_for_revocation
+        - type: object
+          required: [credential_id, status]
+          properties:
+            credential_id:
+              type: string
+              format: uuid
+            status:
+              type: string
+              const: revoked
+              description: Marked and published; returned when `publish` is true.
         - type: object
           required: [credential_id, status, operation_id]
           properties:
@@ -4828,7 +4921,7 @@ components:
             Operation type. Known values:
             `credential-definition.register`, `credential.offer`, `credential.issue`, `credential.offer-batch`,
             `credential.accept`, `credential.reject`,
-            `credential.revoke`, `credential.revoke-batch`,
+            `credential.revoke`, `credential.revoke-batch`, `credential.revocation-publish`,
             `presentation.request`, `connection.create`
           examples:
             - credential.offer
@@ -4838,6 +4931,7 @@ components:
             - credential.reject
             - credential.revoke
             - credential.revoke-batch
+            - credential.revocation-publish
             - presentation.request
             - connection.create
         state:
