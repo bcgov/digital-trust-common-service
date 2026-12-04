@@ -262,7 +262,7 @@ Adapters advertise their own capabilities (`connectorType`, `supportedFormats`) 
 `AdapterCapabilities` half of `AgentAdapter`, so the registry holds no per-connector knowledge.
 
 ```typescript
-// apps/digital-trust-common-service/src/adapter-registry/ (CA-02)
+// apps/digital-trust-common-service/src/adapter-registry/
 @Injectable()
 export class AdapterRegistry {
   private adapters = new Map<ConnectorType, AgentAdapter>();
@@ -335,7 +335,7 @@ The API uses a **hybrid** approach for identifying credential format and backend
 | **Protocol (DIDComm vs OID4VCI)** | Presence/absence of `connection_id` | DIDComm needs an existing connection; OID4VCI is connectionless |
 | **Backend override** | Query param `?adapter=traction` | Escape hatch for platform-admins; optional, ignored in v1 MVP |
 
-### API Versioning (AG-01)
+### API Versioning
 
 Versioning is **URI-based** with a global `api` prefix, configured once in `main.ts` (via the shared
 `configureApp()` helper, also used by e2e/integration bootstraps). The current version is `1`, so
@@ -409,7 +409,7 @@ POST /api/v1/tenants/:tenantId/credentials/revoke      → Mark issued credentia
 POST /api/v1/tenants/:tenantId/credentials/publish-revocations → Publish pending revocations
 POST /api/v1/tenants/:tenantId/connections             → Create connection invitation
 GET  /api/v1/tenants/:tenantId/connections             → List connections
-GET  /api/v1/tenants/:tenantId/operations/:id          → Poll operation status/result (AG-02)
+GET  /api/v1/tenants/:tenantId/operations/:id          → Poll operation status/result
 POST /api/v1/tenants/:tenantId/profiles/issuance       → Create issuance profile
 POST /api/v1/tenants/:tenantId/profiles/verification   → Create verification profile
 GET  /api/v1/issuers/:tenantSlug/.well-known/openid-credential-issuer → Public discovery
@@ -472,7 +472,7 @@ graph TD
 - **Public discovery**: verification profiles can be marked public for external verifier consumption
 - **Issuance delivery**: profiles declare explicit `delivery.protocol`; offers inherit it
 - **Claim overlays**: profiles add required claims or tighten allowed values
-  from the credential definition; see [profile creation](DEVELOPER.md#creating-an-issuance-profile)
+  from the credential definition; see [profile creation](development/credential-workflows.md#creating-an-issuance-profile)
 
 ### Multi-Protocol Delivery (DIDComm + OID4VCI/VP)
 
@@ -485,11 +485,11 @@ OID4VCI/VP remain future capabilities:
 | | DIDComm | OID4VCI / OID4VP |
 |---|---|---|
 | **When** | Profile `delivery.protocol: didcomm-v1` | Future explicit protocol |
-| **Prerequisite** | Existing peer connection (CA-06) | None — generates one-time URI |
+| **Prerequisite** | Existing peer connection | None — generates one-time URI |
 | **Issuance flow** | Issuer pushes offer → holder agent auto-negotiates | Holder opens `credential_offer_uri` → authorization → retrieves credential |
 | **Verification flow** | Verifier sends proof request → holder agent responds | Holder opens `authorization_request_uri` → presents via wallet |
 | **Response** | 202 Accepted (async, webhook-driven) | 200 with URI in result (issuer's part done; holder acts later) |
-| **State tracking** | Webhook → ME-02 updates Operation | Webhook from agent when holder completes flow |
+| **State tracking** | Webhook worker updates Operation | Webhook from agent when holder completes flow |
 | **MVP adapter** | TractionAdapter (DIDComm-only) | Post-MVP via CredoAdapter |
 | **Standards** | Aries RFC 0453/0454, DIDComm v1/v2 | OID4VCI draft-14+, OID4VP draft-20+, DIF PE |
 
@@ -504,7 +504,7 @@ flowchart TD
     DIDCOMM --> RESOLVE1[Resolve profile → adapter]
     RESOLVE1 --> SEND[adapter.offerCredential<br/>via DIDComm to connection]
     SEND --> OP1[Operation: state=pending]
-    OP1 --> WH[Webhook → ME-02<br/>updates state+result]
+    OP1 --> WH[Webhook worker<br/>updates state+result]
     WH --> DONE1[Operation: state=completed<br/>result=credential_exchange]
 
 ```
@@ -553,7 +553,7 @@ failed registrations continue from saved artifact progress, while backend wait
 states use bounded delayed checks; failures are terminal until the client
 repeats POST. Existing definitions migrate to `unverified`; profiles and
 issuance require a ready definition on its pinned connector. See
-[AnonCreds credential-definition registration](DEVELOPER.md#anoncreds-credential-definition-registration).
+[AnonCreds credential-definition registration](development/credential-workflows.md#anoncreds-credential-definition-registration).
 
 Local connection IDs resolve to external IDs only after verifying tenant, wallet,
 invitation correlation, and a completed DIDComm v1 handshake. New connections pin
@@ -889,7 +889,7 @@ sequenceDiagram
     API->>DB: pgboss.send('protocol.state-change', {topic, payload, tenant_id})
     API-->>Traction: 200 OK
     DB->>DB: pg-boss worker picks up job
-    Note over DB: ME-02 worker processes state update
+    Note over DB: Webhook worker processes state update
     DB->>DB: UPDATE operation SET state='completed', result={...}
     DB->>DB: UPDATE credential SET state='issued', issued_at=now()
     Note over Client: Polls...
@@ -900,7 +900,7 @@ sequenceDiagram
 
 ### Webhook Correlation
 
-When Traction sends a webhook, CT-06 enqueues it immediately. The ME-02 worker then correlates it to the correct Operation via `external_id`:
+When Traction sends a webhook, the handler enqueues it immediately. The worker then correlates it to the correct Operation via `external_id`:
 
 1. Traction webhook arrives with `credential_exchange_id` = "abc-123"
 2. Enqueues to pg-boss `protocol.state-change` queue → returns 200 to Traction
@@ -1135,7 +1135,7 @@ sequenceDiagram
 - **`client_credentials`**: access token only, no refresh token (RFC 6749 4.4.3).
 - **`offline_access`**: must stay in the scope allowlist or `oidc-provider` never registers the `refresh_token` grant.
 - **Grant TTL**: caps a refresh chain, since the Grant is not re-saved on rotation. Do not set it below the refresh TTL.
-- **Concurrent sessions**: `OIDC_MAX_CONCURRENT_SESSIONS` (default 5, `0` disables), evict-oldest. Needs a call site from AU-02 to take effect.
+- **Concurrent sessions**: `OIDC_MAX_CONCURRENT_SESSIONS` (default 5, `0` disables), evict-oldest. Needs a call site in the interactive authentication flow to take effect.
 - **Force-logout**: `POST /api/v1/admin/users/:id/revoke-sessions` drops all sessions, grants, and tokens for a user. Platform-admin only, enforced by `JwtGuard` + `ScopeGuard`.
 
 ### Authorization Model
@@ -1189,16 +1189,16 @@ graph TD
 - API clients get explicitly assigned scopes at registration time
 - Tenant isolation enforced separately — valid token + correct scope + wrong tenant = 403
   (`TenantGuard` claim-matches JWT `tenant_id` to route `:tenantId`; membership is
-  checked at token issuance — login and switch-tenant — see [DEVELOPER.md](./DEVELOPER.md#tenantguard-au-05))
+  checked at token issuance — login and switch-tenant — see the [authorization guide](development/authorization.md#tenantguard))
 - `platform-admin` role bypasses ScopeGuard and TenantGuard entirely (not a scope — checked by role)
 
 **Role → scope mappings (seed):**
 
-> **Live registry:** canonical scope names, levels, and migration notes are maintained in [DEVELOPER.md](./DEVELOPER.md#authorization-scope-catalog-au-04), and served at runtime by `GET /api/v1/scopes` and `GET /api/v1/roles` (AU-07 #40).
+> **Live registry:** canonical scope names, levels, and migration notes are maintained in the [authorization guide](development/authorization.md#authorization-scope-catalog), and served at runtime by `GET /api/v1/scopes` and `GET /api/v1/roles`.
 
 The table below is the platform default. A tenant may override the scopes of
 `admin`, `member`, and `readonly` via `PATCH /api/v1/tenants/{tenantId}/roles/{role}/scopes`
-— see [Role → scope overrides](./DEVELOPER.md#role--scope-overrides-au-07). Two
+— see [Role → scope overrides](development/authorization.md#role--scope-overrides). Two
 authorization invariants constrain that endpoint:
 
 - **`owner` is immutable.** It is the hierarchy root and the tenant's recovery
@@ -1267,14 +1267,14 @@ API access tokens use a **fixed API resource audience**, not the OIDC issuer URL
 | This API | Omit `resource` (default) | `https://digital-trust-common-service` (`JWT_AUDIENCE`) | `JwtGuard` |
 | Downstream (e.g. Loki) | `resource=<absolute URI>` listed in `JWT_ADDITIONAL_AUDIENCES` | that resource URI | that gateway, **not** `JwtGuard` |
 
-`oidc-provider` requires RFC 8707 resource indicators to be absolute URIs, so the documented logical name `digital-trust-common-service` is minted as `https://digital-trust-common-service`. The AU-01 interim of `aud = OIDC_ISSUER` is no longer used.
+`oidc-provider` requires RFC 8707 resource indicators to be absolute URIs, so the documented logical name `digital-trust-common-service` is minted as `https://digital-trust-common-service`. The interim `aud = OIDC_ISSUER` configuration is no longer used.
 
 A token resolves to **exactly one** audience, and `verifyAccessToken` rejects any token whose `aud`
 carries more than one value. Ordinary JWT validation tests audience *membership*, so a token listing
 both the API and a gateway audience would satisfy both validators and erase the separation between
 them.
 
-See [DEVELOPER.md](./DEVELOPER.md#jwt-audience-au-164) for configuration, and
+See the [authorization guide](development/authorization.md#jwt-audience) for configuration, and
 [tenant-log-access-contract.md](./tenant-log-access-contract.md#34-audience-separation) for the
 normative rules on the API vs gateway split — in particular that a log-gateway token must be
 rejected by `JwtGuard` and an API token must be rejected by the gateway.
@@ -1651,7 +1651,7 @@ The delivery mechanism is **Grafana backed by native Loki multi-tenancy**, front
 
 - **Enforcement in the storage layer**: Loki runs with `auth_enabled: true`; each tenant's data is isolated by Loki tenant ID. No app-level query proxy is trusted with isolation. A global Loki `limits_config` is a prerequisite before exposing LogQL to external tenants.
 - **Zero per-tenant Grafana resources**: a **dedicated tenant-facing Grafana instance** (single org, one datasource, one generic dashboard set) — scoping comes from the caller's identity, not per-tenant config. A dedicated instance is required because the platform Grafana already has a single `generic_oauth` provider and can't host a second (tenant) one.
-- **App-issued tokens + `logs:read` authorization**: Grafana authenticates as an OIDC client of digital-trust-common-service's `oidc-provider` (which federates upstream to Keycloak). The gateway validates the app-issued JWT the same way the API's guard does (AU-03), **requires the `logs:read` scope (fail closed)**, and never trusts a client-supplied identifier.
+- **App-issued tokens + `logs:read` authorization**: Grafana authenticates as an OIDC client of digital-trust-common-service's `oidc-provider` (which federates upstream to Keycloak). The gateway validates the app-issued JWT the same way the API's guard does, **requires the `logs:read` scope (fail closed)**, and never trusts a client-supplied identifier.
 - **Two ingestion paths**: in-cluster logs flow services → Alloy → Loki; the BC Wallet team also pushes directly (curl + basic auth) via an nginx gateway that injects `X-Scope-OrgID`. Traction must emit **JSON** logs (`ACAPY_LOG_CONFIG`) before its per-tenant field can be routed. Full detail in [tenant-observability-design.md](./tenant-observability-design.md).
 
 #### Architecture
@@ -1676,7 +1676,7 @@ flowchart LR
     end
     subgraph Access ["Tenant Access"]
         Grafana["Dedicated tenant Grafana<br/>oauthPassThru datasource<br/>generic dashboards"]
-        Embed["Admin dashboard<br/>embedded Grafana panel (UI-08)"]
+        Embed["Admin dashboard<br/>embedded Grafana panel"]
     end
 
     API --> Alloy
@@ -1721,7 +1721,7 @@ sequenceDiagram
     participant User as Tenant User (browser)
     participant Grafana
     participant Gate as Identity-Aware Gateway
-    participant DB as ConnectorCredential (PE-06)
+    participant DB as ConnectorCredential
     participant Loki
 
     User->>Grafana: Open dashboard (logged in via digital-trust-common-service oidc-provider)
@@ -1742,7 +1742,7 @@ Attack prevention:
 - Tenant spoofs `X-Scope-OrgID` → the gateway strips and sets the header itself; Loki is network-isolated (NetworkPolicy — dev/test hardening required) and not directly reachable
 - Tenant registers another tenant's Traction sub-tenant → blocked at connector creation: credentials must successfully authenticate against the supplied `traction_tenant_id`'s Traction endpoint (`ConnectorHealthCheckService`); the exact request shape is unverified against real vendor documentation
 
-> `ConnectorCredential` is a planned **P0** entity (PE-06); today only `Connection` exists in code. `traction_tenant_id` should be a queryable column on `ConnectorCredential` — CT-06 already resolves the tenant from it on inbound webhooks; the gateway needs the reverse.
+> `ConnectorCredential` is a planned **P0** entity; today only `Connection` exists in code. `traction_tenant_id` should be a queryable column on `ConnectorCredential` — the inbound webhook handler already resolves the tenant from it; the gateway needs the reverse.
 
 #### Adapter Instrumentation Points
 
@@ -1852,7 +1852,7 @@ that key. Redaction is a backstop for that, not the control.
 the pino mixin attaches them from the request context, in a job as well as in a
 request.
 
-#### Frontend: embedded Grafana (UI-08)
+#### Frontend: embedded Grafana
 
 Tenants view logs through the **dedicated tenant Grafana instance**, surfaced in the admin dashboard via an **authenticated iframe embed** or a deep-link — both scope automatically to the logged-in tenant (same `oidc-provider` session, same app token forwarded to the gateway). Embedding requires **`allow_embedding = true`** (currently unset — defaults to false) plus a CSP `frame-ancestors` allowance for the admin-dashboard origin. Filtering, search, live tail, and time ranges are provided by Grafana dashboards/Explore rather than a bespoke component. An operation deep-link opens the log view pre-filtered by `operation_id` (Grafana dashboard variable). No `@xterm` console or in-app `/logs` endpoint is built.
 

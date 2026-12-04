@@ -2030,7 +2030,7 @@ paths:
     get:
       operationId: listCredentials
       summary: List issued credentials
-      description: List credential records for the tenant. Useful for finding credentials to revoke or tracking issuance history.
+      description: Requires credentials:offer or credentials:revoke. Lists credential records for the tenant, for revocation or issuance history.
       tags: [Credentials]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -2068,6 +2068,12 @@ paths:
                         type: array
                         items:
                           $ref: "#/components/schemas/Credential"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
 
   /api/v1/tenants/{tenantId}/credentials/{credentialId}:
     parameters:
@@ -2081,6 +2087,7 @@ paths:
     get:
       operationId: getCredential
       summary: Get credential details
+      description: Requires credentials:offer or credentials:revoke.
       tags: [Credentials]
       responses:
         "200":
@@ -2089,6 +2096,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Credential"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
 

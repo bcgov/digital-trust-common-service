@@ -700,7 +700,7 @@ The committed dashboard
 already charts the core request/db/connection-pool panels plus event-loop
 delay in its "Runtime & pipeline health" row; its panel queries were the
 starting point for the catalog above and still resolve against the names
-documented here. See [Local Observability Stack](./DEVELOPER.md#local-observability-stack)
+documented here. See [Local Observability Stack](development/observability.md#local-observability-stack)
 for how to start the stack and confirm metrics locally.
 
 **That dashboard is local-only, and deliberately so.** Its panels filter on
