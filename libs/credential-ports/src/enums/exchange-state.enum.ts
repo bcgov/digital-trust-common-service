@@ -60,3 +60,9 @@ export function parseAgentState<S extends string>(
 
   return Object.values(states).find((state) => state === normalized);
 }
+
+// ACA-Py reports a presentation's verification as the string "true"/"false";
+// anything other than an explicit true is unverified.
+export function parseAgentVerified(raw: unknown): boolean {
+  return raw === true || raw === 'true';
+}

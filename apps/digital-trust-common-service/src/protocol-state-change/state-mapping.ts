@@ -259,7 +259,7 @@ const AGENT_TO_CONNECTION_STATE: Record<AgentConnectionState, ConnectionState> =
 export function resolveProtocolOutcome(
   topic: ProtocolTopic,
   protocolState: string,
-  verified?: unknown,
+  verified = false,
 ): ProtocolOutcome | null {
   const normalizedState = normalizeAgentState(protocolState);
 
@@ -273,8 +273,7 @@ export function resolveProtocolOutcome(
     case 'present_proof':
       if (
         (normalizedState === 'done' || normalizedState === 'verified') &&
-        verified !== true &&
-        verified !== 'true'
+        !verified
       ) {
         return { kind: 'operation', operationState: OperationState.FAILED };
       }

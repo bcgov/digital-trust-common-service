@@ -294,23 +294,19 @@ describe('state-mapping', () => {
     it.each(['done', 'verified'])(
       'requires explicit verification for terminal %s',
       (state) => {
-        for (const verified of [undefined, false, 'false', null, 'invalid']) {
-          expect(
-            resolveProtocolOutcome('present_proof', state, verified),
-          ).toEqual({
-            kind: 'operation',
-            operationState: OperationState.FAILED,
-          });
-        }
-        for (const verified of [true, 'true']) {
-          expect(
-            resolveProtocolOutcome('present_proof', state, verified),
-          ).toEqual({
-            kind: 'operation',
-            operationState: OperationState.COMPLETED,
-            event: 'credential.verified',
-          });
-        }
+        expect(resolveProtocolOutcome('present_proof', state)).toEqual({
+          kind: 'operation',
+          operationState: OperationState.FAILED,
+        });
+        expect(resolveProtocolOutcome('present_proof', state, false)).toEqual({
+          kind: 'operation',
+          operationState: OperationState.FAILED,
+        });
+        expect(resolveProtocolOutcome('present_proof', state, true)).toEqual({
+          kind: 'operation',
+          operationState: OperationState.COMPLETED,
+          event: 'credential.verified',
+        });
       },
     );
 

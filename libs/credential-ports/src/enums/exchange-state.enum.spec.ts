@@ -1,8 +1,22 @@
 import {
   ConnectionState,
   CredentialExchangeState,
+  parseAgentVerified,
   PresentationExchangeState,
 } from './exchange-state.enum';
+
+describe('parseAgentVerified', () => {
+  it.each([true, 'true'])('treats %p as verified', (raw) => {
+    expect(parseAgentVerified(raw)).toBe(true);
+  });
+
+  it.each([undefined, null, false, 'false', 'invalid', 1])(
+    'treats %p as unverified',
+    (raw) => {
+      expect(parseAgentVerified(raw)).toBe(false);
+    },
+  );
+});
 
 describe('CredentialExchangeState', () => {
   it('should expose stable credential exchange string values', () => {

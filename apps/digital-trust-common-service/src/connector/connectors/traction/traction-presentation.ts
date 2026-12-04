@@ -2,6 +2,7 @@ import { isRecord } from '@app/common/is-record';
 import {
   NonRevocationInterval,
   parseAgentState,
+  parseAgentVerified,
   PresentationExchange,
   PresentationExchangeState,
   PresentationRequest,
@@ -203,7 +204,7 @@ function mapPresentationState(
   if (!reported) {
     throw new ValidationError(['Unknown presentation exchange state']);
   }
-  const verified = record.verified === 'true' || record.verified === true;
+  const verified = parseAgentVerified(record.verified);
   if (reported === PresentationExchangeState.Verified && !verified) {
     throw new ValidationError([
       'Verified presentation has no successful verification',

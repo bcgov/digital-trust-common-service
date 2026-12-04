@@ -8,6 +8,7 @@ export {
   hasIssuedCredential,
   normalizeAgentState,
   parseAgentState,
+  parseAgentVerified,
   PresentationExchangeState,
 } from './enums/exchange-state.enum';
 

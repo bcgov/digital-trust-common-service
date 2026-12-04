@@ -1,4 +1,7 @@
-import { CredentialExchangeState } from '@app/credential-ports';
+import {
+  CredentialExchangeState,
+  parseAgentVerified,
+} from '@app/credential-ports';
 import { JOB_QUEUES } from '@app/pg-boss';
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -88,7 +91,7 @@ export class ProtocolStateChangeService {
     const outcome = resolveProtocolOutcome(
       data.topic,
       data.protocolState,
-      data.payload.verified,
+      parseAgentVerified(data.payload.verified),
     );
 
     if (!outcome) {
