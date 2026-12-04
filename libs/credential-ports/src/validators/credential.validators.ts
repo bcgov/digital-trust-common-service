@@ -1,3 +1,5 @@
+import { isRecord } from '@app/common/is-record';
+
 import { OfferCredentialRequest } from '../dto/offer-credential-request.dto';
 import { PresentationRequest } from '../dto/presentation-request.dto';
 import { CredentialFormat } from '../enums/credential-format.enum';
@@ -14,8 +16,13 @@ function isReadonlyArray(value: unknown): value is readonly unknown[] {
   return Array.isArray(value);
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+// Collects the messages whose condition failed, in declaration order.
+function failures(
+  checks: readonly (readonly [boolean, string])[],
+): ValidationError | null {
+  const issues = checks.flatMap(([ok, issue]) => (ok ? [] : [issue]));
+
+  return issues.length === 0 ? null : new ValidationError(issues);
 }
 
 // Returns null if valid, otherwise a ValidationError listing all problems.
@@ -26,20 +33,35 @@ export function validateOfferCredentialRequest(
     return new ValidationError(['request must be a non-null object']);
   }
 
-  const issues: string[] = [];
+  return failures([
+    [credentialFormats.includes(req.format), 'format is required/invalid'],
+    [isRecord(req.claims), 'claims must be a non-null object'],
+    [
+      isRecord(req.schemaDefinition),
+      'schemaDefinition must be a non-null object',
+    ],
+  ]);
+}
 
-  if (!credentialFormats.includes(req.format)) {
-    issues.push('format is required/invalid');
-  }
+function predicateChecks(predicate: unknown): [boolean, string][] {
+  const valid = isRecord(predicate);
 
-  if (!isRecord(req.claims)) {
-    issues.push('claims must be a non-null object');
-  }
-  if (!isRecord(req.schemaDefinition)) {
-    issues.push('schemaDefinition must be a non-null object');
-  }
-
-  return issues.length === 0 ? null : new ValidationError(issues);
+  return [
+    [
+      valid && hasText(predicate.name),
+      'requestedPredicate name must not be empty',
+    ],
+    [
+      valid && hasText(predicate.pType),
+      'requestedPredicate pType must not be empty',
+    ],
+    [
+      valid &&
+        typeof predicate.pValue === 'number' &&
+        !Number.isNaN(predicate.pValue),
+      'requestedPredicate pValue must be numeric',
+    ],
+  ];
 }
 
 // Returns null if valid, otherwise a ValidationError listing all problems.
@@ -50,52 +72,21 @@ export function validatePresentationRequest(
     return new ValidationError(['request must be a non-null object']);
   }
 
-  const issues: string[] = [];
-
-  if (!hasText(req.name)) {
-    issues.push('name must not be empty');
-  }
-
   const requestedAttributes: unknown = req.requestedAttributes;
-
-  if (
-    !isReadonlyArray(requestedAttributes) ||
-    requestedAttributes.length === 0
-  ) {
-    issues.push('requestedAttributes must not be empty');
-  } else {
-    requestedAttributes.forEach((attribute) => {
-      if (!isRecord(attribute) || !hasText(attribute.name)) {
-        issues.push('requestedAttribute name must not be empty');
-      }
-    });
-  }
-
   const requestedPredicates: unknown = req.requestedPredicates;
 
-  if (requestedPredicates !== undefined) {
-    if (!isReadonlyArray(requestedPredicates)) {
-      issues.push('requestedPredicates must be an array');
-    } else {
-      requestedPredicates.forEach((predicate) => {
-        if (!isRecord(predicate) || !hasText(predicate.name)) {
-          issues.push('requestedPredicate name must not be empty');
-        }
-
-        if (!isRecord(predicate) || !hasText(predicate.pType)) {
-          issues.push('requestedPredicate pType must not be empty');
-        }
-
-        if (
-          !isRecord(predicate) ||
-          typeof predicate.pValue !== 'number' ||
-          Number.isNaN(predicate.pValue)
-        ) {
-          issues.push('requestedPredicate pValue must be numeric');
-        }
-      });
-    }
-  }
-
-  return issues.length === 0 ? null : new ValidationError(issues);
+  return failures([
+    [hasText(req.name), 'name must not be empty'],
+    ...(isReadonlyArray(requestedAttributes) && requestedAttributes.length > 0
+      ? requestedAttributes.map((attribute): [boolean, string] => [
+          isRecord(attribute) && hasText(attribute.name),
+          'requestedAttribute name must not be empty',
+        ])
+      : [[false, 'requestedAttributes must not be empty'] as const]),
+    ...(requestedPredicates === undefined
+      ? []
+      : isReadonlyArray(requestedPredicates)
+        ? requestedPredicates.flatMap(predicateChecks)
+        : [[false, 'requestedPredicates must be an array'] as const]),
+  ]);
 }
