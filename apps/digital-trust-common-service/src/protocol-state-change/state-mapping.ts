@@ -1,6 +1,8 @@
 import {
   ConnectionState as AgentConnectionState,
   CredentialExchangeState,
+  normalizeAgentState,
+  parseAgentState,
   PresentationExchangeState,
 } from '@app/credential-ports';
 
@@ -245,14 +247,7 @@ export function resolveProtocolOutcome(
   protocolState: string,
   verified?: unknown,
 ): ProtocolOutcome | null {
-  // ACA-Py/Traction webhooks send wire states underscore-separated (e.g.
-  // `credential_issued`, `offer_sent` — see docs/ARCHITECTURE.md's webhook
-  // payload examples), while credential-ports' exchange state enums —
-  // this module's lookup keys — use hyphens (`credential-issued`,
-  // `offer-sent`). Normalizing here means a raw wire value matches its
-  // table entry regardless of which separator the caller passed; single-word
-  // states (connections, revocation_registry) are unaffected.
-  const normalizedState = protocolState.replace(/_/g, '-');
+  const normalizedState = normalizeAgentState(protocolState);
 
   switch (topic) {
     case 'issue_credential':
@@ -284,8 +279,6 @@ export function resolveProtocolOutcome(
             event: 'credential.revoked',
           }
         : null;
-    default:
-      return null;
   }
 }
 
@@ -293,115 +286,82 @@ export function credentialOfferSteps(
   protocolState: string,
   previousState?: string,
 ): OperationStep[] {
-  const state = protocolState.replace(/_/g, '-');
-  const exchangeState = state as CredentialExchangeState;
-  const previous = previousState?.replace(/_/g, '-');
-  const requestComplete = [
-    CredentialExchangeState.RequestReceived,
-    CredentialExchangeState.CredentialIssued,
-    CredentialExchangeState.CredentialReceived,
-    CredentialExchangeState.Done,
-  ].includes(exchangeState);
-  const issuanceComplete = [
-    CredentialExchangeState.CredentialIssued,
-    CredentialExchangeState.CredentialReceived,
-    CredentialExchangeState.Done,
-  ].includes(exchangeState);
+  const { COMPLETED, FAILED, PENDING, PROCESSING, WAITING } =
+    OperationStepState;
+  const state = normalizeAgentState(protocolState);
+  const exchangeState = parseAgentState(CredentialExchangeState, state);
+  const previous = previousState && normalizeAgentState(previousState);
 
   if (exchangeState === CredentialExchangeState.Abandoned) {
-    const failedStep =
+    const failed =
       previous === 'pending'
         ? 'offer'
-        : requestCompleteState(previous)
+        : REQUEST_COMPLETE.has(previous)
           ? 'issue'
           : 'request';
     return [
-      {
-        type: 'offer',
-        state:
-          failedStep === 'offer'
-            ? OperationStepState.FAILED
-            : OperationStepState.COMPLETED,
-      },
+      { type: 'offer', state: failed === 'offer' ? FAILED : COMPLETED },
       {
         type: 'request',
         state:
-          failedStep === 'request'
-            ? OperationStepState.FAILED
-            : requestCompleteState(previous)
-              ? OperationStepState.COMPLETED
-              : OperationStepState.PENDING,
+          failed === 'request'
+            ? FAILED
+            : failed === 'issue'
+              ? COMPLETED
+              : PENDING,
       },
-      {
-        type: 'issue',
-        state:
-          failedStep === 'issue'
-            ? OperationStepState.FAILED
-            : OperationStepState.PENDING,
-      },
-    ].map((step) =>
-      failedStep === 'offer' && step.type === 'offer'
-        ? { ...step, state: OperationStepState.FAILED }
-        : step,
-    );
+      { type: 'issue', state: failed === 'issue' ? FAILED : PENDING },
+    ];
   }
 
+  const requestComplete = REQUEST_COMPLETE.has(state);
   return [
-    {
-      type: 'offer',
-      state:
-        state === 'pending'
-          ? OperationStepState.PROCESSING
-          : OperationStepState.COMPLETED,
-    },
+    { type: 'offer', state: state === 'pending' ? PROCESSING : COMPLETED },
     {
       type: 'request',
       state: requestComplete
-        ? OperationStepState.COMPLETED
+        ? COMPLETED
         : exchangeState === CredentialExchangeState.RequestSent
-          ? OperationStepState.PROCESSING
+          ? PROCESSING
           : state === 'pending'
-            ? OperationStepState.PENDING
-            : OperationStepState.WAITING,
+            ? PENDING
+            : WAITING,
     },
     {
       type: 'issue',
-      state: issuanceComplete
-        ? OperationStepState.COMPLETED
+      state: ISSUANCE_COMPLETE.has(state)
+        ? COMPLETED
         : requestComplete
-          ? OperationStepState.WAITING
-          : OperationStepState.PENDING,
+          ? WAITING
+          : PENDING,
     },
   ];
 }
 
-function requestCompleteState(state?: string): boolean {
-  return [
-    CredentialExchangeState.RequestReceived,
-    CredentialExchangeState.CredentialIssued,
-    CredentialExchangeState.CredentialReceived,
-    CredentialExchangeState.Done,
-  ].includes(state as CredentialExchangeState);
-}
+const ISSUANCE_COMPLETE: ReadonlySet<string | undefined> = new Set([
+  CredentialExchangeState.CredentialIssued,
+  CredentialExchangeState.CredentialReceived,
+  CredentialExchangeState.Done,
+]);
+
+const REQUEST_COMPLETE: ReadonlySet<string | undefined> = new Set([
+  CredentialExchangeState.RequestReceived,
+  ...ISSUANCE_COMPLETE,
+]);
 
 function resolveFromTable<T extends string>(
   table: Partial<Record<T, ProtocolOutcome>>,
   knownStates: readonly T[],
   protocolState: string,
 ): ProtocolOutcome | null {
-  const outcome = table[protocolState as T];
-
-  if (outcome) {
-    return outcome;
-  }
-
-  if (!knownStates.includes(protocolState as T)) {
-    return null;
-  }
-
-  // A known-but-non-terminal exchange state (e.g. offer-sent, request-sent):
-  // the exchange is progressing but there's nothing terminal to apply yet.
-  return { operationState: OperationState.PROCESSING };
+  // A known-but-non-terminal exchange state (e.g. offer-sent, request-sent)
+  // is still progressing, with nothing terminal to apply yet.
+  return (
+    table[protocolState as T] ??
+    (knownStates.includes(protocolState as T)
+      ? { operationState: OperationState.PROCESSING }
+      : null)
+  );
 }
 
 function resolveConnectionsOutcome(
