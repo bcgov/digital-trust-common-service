@@ -4,8 +4,10 @@ import {
   IsDefined,
   IsEnum,
   IsNotEmpty,
+  IsOptional,
   IsString,
   IsUrl,
+  Length,
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
@@ -46,6 +48,21 @@ export class ConnectorDto {
 }
 
 export class CreateConnectorCredentialDto {
+  @Expose()
+  @ApiProperty({
+    description: 'A friendly name for the connector; null clears the name',
+    type: String,
+    required: false,
+    nullable: true,
+    minLength: 1,
+    maxLength: 255,
+    example: 'Primary issuer',
+  })
+  @IsOptional()
+  @IsString()
+  @Length(1, 255)
+  public name?: string | null;
+
   @Expose({ name: 'connector_type' })
   @ApiProperty({
     description: 'The connector type',

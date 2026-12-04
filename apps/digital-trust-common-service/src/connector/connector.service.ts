@@ -100,6 +100,7 @@ export class ConnectorService {
     try {
       credential = await this.credentialRepository.create({
         tenantId,
+        name: dto.name ?? null,
         connectorType: dto.connectorType,
         credentialsEncrypted: encryptedCredentials.ciphertext,
         endpointUrl: dto.endpointUrl,
@@ -392,6 +393,7 @@ export class ConnectorService {
           id,
           (current) => {
             stale =
+              current.name !== snapshot.name ||
               current.endpointUrl !== snapshot.endpointUrl ||
               current.connectorType !== snapshot.connectorType ||
               current.active !== snapshot.active ||
@@ -437,6 +439,10 @@ export class ConnectorService {
     const updates: Partial<Omit<Connector, 'tenant'>> = {};
     const endpointUrl = dto.endpointUrl ?? existing.endpointUrl;
     let credentialsToPersist: ConnectorDto | undefined;
+
+    if (dto.name !== undefined) {
+      updates.name = dto.name;
+    }
 
     if (dto.endpointUrl !== undefined) {
       updates.endpointUrl = dto.endpointUrl;
@@ -516,7 +522,7 @@ export class ConnectorService {
 
     if (Object.keys(updates).length === 0) {
       throw new BadRequestException(
-        'At least one of endpoint_url or credentials must be provided.',
+        'At least one of name, endpoint_url or credentials must be provided.',
       );
     }
 

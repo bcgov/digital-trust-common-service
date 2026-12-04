@@ -81,6 +81,15 @@ export function AddConnectorForm({
           disabled={mutation.isPending}
           className={`flex flex-col gap-4 ${embedded ? '' : 'mt-4 px-6'}`}
         >
+          <div className="[&_input]:capitalize">
+            <TextField
+              label={`${t('connectors.name')} ${t('common.optional')}`}
+              name="name"
+              validationBehavior="aria"
+              isInvalid={Boolean(errors.name)}
+              errorMessage={errors.name?.[0]}
+            />
+          </div>
           <Select
             label={t('connectors.form.type')}
             name="connector_type"

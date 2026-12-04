@@ -46,6 +46,17 @@ export class Connector {
   public tenant!: Tenant;
 
   @ApiProperty({
+    description: 'A friendly name for the connector',
+    type: String,
+    required: false,
+    nullable: true,
+    maxLength: 255,
+    example: 'Primary issuer',
+  })
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  public name?: string | null;
+
+  @ApiProperty({
     description: 'The type of connector',
     enum: ConnectorType,
     example: ConnectorType.TRACTION,

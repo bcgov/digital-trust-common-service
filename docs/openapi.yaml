@@ -3987,6 +3987,11 @@ components:
     Connector:
       type: object
       properties:
+        name:
+          type: string
+          nullable: true
+          maxLength: 255
+          description: A friendly name for the connector
         id:
           type: string
           format: uuid
@@ -4015,6 +4020,12 @@ components:
       type: object
       required: [connector_type, endpoint_url, credentials]
       properties:
+        name:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 255
+          description: An optional friendly name for the connector
         connector_type:
           $ref: "#/components/schemas/ConnectorType"
         endpoint_url:
@@ -4036,6 +4047,12 @@ components:
     UpdateConnectorRequest:
       type: object
       properties:
+        name:
+          type: string
+          nullable: true
+          minLength: 1
+          maxLength: 255
+          description: A friendly name; omit to preserve it or set null to clear it
         endpoint_url:
           type: string
           format: uri

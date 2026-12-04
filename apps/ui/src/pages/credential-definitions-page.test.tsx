@@ -1144,8 +1144,14 @@ describe('CredentialDefinitionsPage', () => {
       http.get(`${API_BASE_PATH}/tenants/:id/connectors`, () =>
         HttpResponse.json({
           data: [
-            { ...connector, id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd' },
-            connector,
+            {
+              ...connector,
+              id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+              name: null,
+              connector_type: 'credo',
+              endpoint_url: 'https://credo.example.test/api',
+            },
+            { ...connector, name: 'primary issuer' },
           ],
         }),
       ),
@@ -1196,9 +1202,42 @@ describe('CredentialDefinitionsPage', () => {
     expect(screen.getByLabelText(/^Credential name/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^Version/)).toBeInTheDocument();
     expect(screen.getByLabelText('Description (optional)')).toBeInTheDocument();
+    const connectorSelect = await screen.findByRole('button', {
+      name: /Connector/,
+    });
+    expect(connectorSelect).toHaveTextContent('primary issuer — Traction');
+    expect(within(connectorSelect).getByText('primary issuer')).toHaveClass(
+      'font-bold',
+      'capitalize',
+    );
     expect(
-      await screen.findByRole('button', { name: /Connector/ }),
-    ).toHaveTextContent('traction (Default)');
+      within(connectorSelect).getByText('Default').parentElement,
+    ).toHaveClass('static-tag', 'blue');
+    await user.click(connectorSelect);
+    const listbox = await screen.findByRole('listbox');
+    const defaultOption = within(listbox).getByRole('option', {
+      name: 'primary issuer — Traction Default',
+    });
+    expect(defaultOption).toHaveTextContent(connector.endpoint_url);
+    expect(within(defaultOption).getByText('primary issuer')).toHaveClass(
+      'font-bold',
+      'capitalize',
+    );
+    expect(
+      within(defaultOption).getByText('Default').parentElement,
+    ).toHaveClass('static-tag', 'blue');
+    await user.click(
+      within(listbox).getByRole('option', { name: 'Unnamed — Credo' }),
+    );
+    expect(connectorSelect).toHaveTextContent('Unnamed — Credo');
+    expect(
+      within(connectorSelect).queryByText('Default'),
+    ).not.toBeInTheDocument();
+    await user.click(connectorSelect);
+    await screen.findByRole('listbox');
+    await user.keyboard('{ArrowDown}{Enter}');
+    expect(connectorSelect).toHaveTextContent('primary issuer — Traction');
+    expect(within(connectorSelect).getByText('Default')).toBeInTheDocument();
     expect(screen.getByRole('radio', { name: /Anoncreds/ })).toBeChecked();
     expect(
       screen.getByRole('navigation', { name: 'Progress' }),
