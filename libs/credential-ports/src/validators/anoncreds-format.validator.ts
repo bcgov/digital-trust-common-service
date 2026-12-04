@@ -1,3 +1,4 @@
+import { isRecord } from '@app/common/is-record';
 import { Injectable } from '@nestjs/common';
 
 import { FormatValidationIssue } from '../dto/format-validation-issue.dto';
@@ -5,89 +6,73 @@ import { CredentialAttribute } from '../dto/offer-credential-request.dto';
 import { CredentialFormat } from '../enums/credential-format.enum';
 import { FormatValidator } from '../ports/format-validator.port';
 
-function describe(value: unknown): string {
-  if (value === undefined) {
-    return 'undefined';
-  }
+import {
+  describeValue,
+  validateDeclaredAttributes,
+  ValueCheck,
+} from './claim-type.util';
 
-  try {
-    return JSON.stringify(value) ?? '[unserializable value]';
-  } catch {
-    return '[unserializable value]';
-  }
+const PROPERTY_TYPES: readonly unknown[] = [
+  'string',
+  'integer',
+  'number',
+  'boolean',
+];
+
+function readProperties(
+  schema: Readonly<Record<string, unknown>>,
+): Readonly<Record<string, unknown>> | undefined {
+  const { properties } = schema;
+
+  return isRecord(properties) && Object.keys(properties).length > 0
+    ? properties
+    : undefined;
+}
+
+function validateProperty(
+  name: string,
+  property: unknown,
+): FormatValidationIssue[] {
+  return name && isRecord(property) && PROPERTY_TYPES.includes(property.type)
+    ? []
+    : [
+        {
+          field: `properties.${name}`,
+          expected: 'a string, integer, number, or boolean claim type',
+          actual: describeValue(property),
+          message: `AnonCreds property '${name}' has an invalid semantic type`,
+        },
+      ];
 }
 
 function validateSchemaNameAndVersion(
   schema: Readonly<Record<string, unknown>>,
 ): FormatValidationIssue[] {
-  const issues: FormatValidationIssue[] = [];
+  return (['schema_name', 'schema_version'] as const)
+    .filter((field) => {
+      const value = schema[field];
 
-  for (const field of ['schema_name', 'schema_version'] as const) {
-    const value = schema[field];
-
-    if (typeof value !== 'string' || value.trim().length === 0) {
-      issues.push({
-        field,
-        expected: 'a non-empty string',
-        actual: describe(value),
-        message: `AnonCreds schema must declare a non-empty ${field}`,
-      });
-    }
-  }
-
-  return issues;
-}
-
-function validateAttributeEntry(
-  attribute: CredentialAttribute,
-  attrNames: readonly string[],
-  knownNames: ReadonlySet<string>,
-  isDuplicate: boolean,
-): FormatValidationIssue | undefined {
-  if (isDuplicate) {
-    return {
-      field: attribute.name,
-      expected: 'a single value',
-      actual: 'duplicate attribute',
-      message: `Attribute '${attribute.name}' was supplied more than once`,
-    };
-  }
-
-  if (!knownNames.has(attribute.name)) {
-    return {
-      field: attribute.name,
-      expected: `one of: ${attrNames.join(', ')}`,
-      actual: attribute.name,
-      message: `Attribute '${attribute.name}' is not declared in the credential definition schema`,
-    };
-  }
-
-  if (typeof attribute.value !== 'string') {
-    return {
-      field: attribute.name,
-      expected: 'a string value',
-      actual: describe(attribute.value),
-      message:
-        'AnonCreds attribute values must be strings; ACA-Py encodes predicate values as strings internally',
-    };
-  }
-
-  return undefined;
-}
-
-function findMissingRequiredAttributes(
-  requiredNames: ReadonlySet<string>,
-  seenNames: ReadonlySet<string>,
-): FormatValidationIssue[] {
-  return [...requiredNames]
-    .filter((requiredName) => !seenNames.has(requiredName))
-    .map((requiredName) => ({
-      field: requiredName,
-      expected: 'a value',
-      actual: 'missing',
-      message: `Required attribute '${requiredName}' was not supplied`,
+      return typeof value !== 'string' || value.trim().length === 0;
+    })
+    .map((field) => ({
+      field,
+      expected: 'a non-empty string',
+      actual: describeValue(schema[field]),
+      message: `AnonCreds schema must declare a non-empty ${field}`,
     }));
 }
+
+// ACA-Py encodes predicate values as strings, so values are never unwrapped.
+const stringValue: ValueCheck<unknown> = ({ name, value }) =>
+  typeof value === 'string'
+    ? undefined
+    : {
+        field: name,
+        expected: 'a string value',
+        actual: describeValue(value),
+        message:
+          'AnonCreds attribute values must be strings; ACA-Py encodes predicate values as strings internally',
+      };
 
 /**
  * Validates AnonCreds schema_definitions and offered attributes.
@@ -107,92 +92,49 @@ export class AnonCredsFormatValidator implements FormatValidator {
   public validateSchema(
     schema: Readonly<Record<string, unknown>>,
   ): readonly FormatValidationIssue[] {
-    const issues: FormatValidationIssue[] = [];
-    const properties = schema.properties;
-    if (
-      properties === null ||
-      typeof properties !== 'object' ||
-      Array.isArray(properties) ||
-      Object.keys(properties).length === 0
-    ) {
-      issues.push({
-        field: 'properties',
-        expected: 'a non-empty object of claim schemas',
-        actual: describe(properties),
-        message:
-          'AnonCreds schema must declare properties as a non-empty object',
-      });
-    } else {
-      for (const [name, property] of Object.entries(properties)) {
-        if (
-          !name ||
-          property === null ||
-          typeof property !== 'object' ||
-          Array.isArray(property) ||
-          !['string', 'integer', 'number', 'boolean'].includes(
-            (property as { type?: string }).type ?? '',
-          )
-        ) {
-          issues.push({
-            field: `properties.${name}`,
-            expected: 'a string, integer, number, or boolean claim type',
-            actual: describe(property),
-            message: `AnonCreds property '${name}' has an invalid semantic type`,
-          });
-        }
-      }
-    }
+    const properties = readProperties(schema);
 
-    issues.push(...validateSchemaNameAndVersion(schema));
-    return issues;
+    return [
+      ...(properties
+        ? Object.entries(properties).flatMap(([name, property]) =>
+            validateProperty(name, property),
+          )
+        : [
+            {
+              field: 'properties',
+              expected: 'a non-empty object of claim schemas',
+              actual: describeValue(schema.properties),
+              message:
+                'AnonCreds schema must declare properties as a non-empty object',
+            },
+          ]),
+      ...validateSchemaNameAndVersion(schema),
+    ];
   }
 
   public validateAttributes(
     schema: Readonly<Record<string, unknown>>,
     attributes: readonly CredentialAttribute[],
   ): readonly FormatValidationIssue[] {
-    const properties = schema.properties;
-    if (
-      properties === null ||
-      typeof properties !== 'object' ||
-      Array.isArray(properties) ||
-      Object.keys(properties).length === 0
-    ) {
+    const properties = readProperties(schema);
+
+    if (!properties) {
       return [
         {
           field: 'properties',
           expected: 'a non-empty object of claim schemas',
-          actual: describe(properties),
+          actual: describeValue(schema.properties),
           message:
             'Cannot validate attributes: AnonCreds schema properties are missing or invalid',
         },
       ];
     }
 
-    const attrNames = Object.keys(properties);
-    const knownNames = new Set(attrNames);
-    const requiredNames = new Set(attrNames);
-
-    const issues: FormatValidationIssue[] = [];
-    const seenNames = new Set<string>();
-
-    for (const attribute of attributes) {
-      const issue = validateAttributeEntry(
-        attribute,
-        attrNames,
-        knownNames,
-        seenNames.has(attribute.name),
-      );
-
-      seenNames.add(attribute.name);
-
-      if (issue) {
-        issues.push(issue);
-      }
-    }
-
-    issues.push(...findMissingRequiredAttributes(requiredNames, seenNames));
-
-    return issues;
+    return validateDeclaredAttributes(
+      new Map(Object.entries(properties)),
+      attributes,
+      { noun: 'Attribute', schema: 'the credential definition schema' },
+      stringValue,
+    );
   }
 }
