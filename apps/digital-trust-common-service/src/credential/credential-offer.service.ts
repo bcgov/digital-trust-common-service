@@ -500,7 +500,10 @@ export class CredentialOfferService {
         outcome.operationState === OperationState.FAILED
           ? {
               code: 'OFFER_FAILED',
-              message: exchange.error ?? 'Credential offer failed',
+              message:
+                (exchange.state === CredentialExchangeState.Abandoned
+                  ? exchange.error
+                  : undefined) ?? 'Credential offer failed',
             }
           : outcome.operationState === OperationState.COMPLETED
             ? { ...exchange }

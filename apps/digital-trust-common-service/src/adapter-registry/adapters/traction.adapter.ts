@@ -291,17 +291,18 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
     if (!state) {
       throw new ValidationError(['Invalid credential exchange response']);
     }
-    return {
+    const fields = {
       id: record.cred_ex_id,
       externalId: record.cred_ex_id,
       connectionId: record.connection_id,
-      state,
       format: CredentialFormat.AnonCreds,
       attributes: record.cred_preview?.attributes ?? [],
       createdAt: record.created_at,
       updatedAt: record.updated_at,
-      error: record.error_msg,
     };
+    return state === CredentialExchangeState.Abandoned
+      ? { ...fields, state, error: record.error_msg }
+      : { ...fields, state };
   }
 
   public async requestPresentation(
