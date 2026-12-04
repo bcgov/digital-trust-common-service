@@ -1,4 +1,8 @@
-import { AdapterError, RequestedPredicate } from '@app/credential-ports';
+import {
+  AdapterError,
+  PresentationExchangeState,
+  RequestedPredicate,
+} from '@app/credential-ports';
 import { JOB_QUEUES } from '@app/pg-boss';
 import {
   BadRequestException,
@@ -473,7 +477,7 @@ export class PresentationRequestService {
     const outcome = resolveProtocolOutcome(
       'present_proof',
       exchange.state,
-      exchange.verified,
+      exchange.state === PresentationExchangeState.Verified,
     ) ?? { operationState: OperationState.PROCESSING };
     const externalId = exchange.externalId ?? exchange.id;
 
@@ -485,7 +489,10 @@ export class PresentationRequestService {
       outcome.operationState === OperationState.FAILED
         ? {
             code: 'PRESENTATION_REQUEST_FAILED',
-            message: exchange.error ?? 'Presentation request failed',
+            message:
+              (exchange.state === PresentationExchangeState.Abandoned
+                ? exchange.error
+                : undefined) ?? 'Presentation request failed',
           }
         : outcome.operationState === OperationState.COMPLETED
           ? { ...exchange }
