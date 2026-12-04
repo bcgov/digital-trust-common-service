@@ -230,7 +230,6 @@ describe('Traction presentation mapping', () => {
       externalId: 'proof',
       connectionId: 'connection',
       state: PresentationExchangeState.Verified,
-      verified: true,
       createdAt: 'created',
       updatedAt: 'updated',
       error: undefined,

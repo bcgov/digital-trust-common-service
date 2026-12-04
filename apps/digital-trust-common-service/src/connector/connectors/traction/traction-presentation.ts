@@ -180,7 +180,7 @@ export function mapTractionPresentation(
     updatedAt: record.updated_at,
   };
   return state === PresentationExchangeState.Verified
-    ? { ...fields, state, verified: true, ...mapVerifiedProof(record) }
+    ? { ...fields, state, ...mapVerifiedProof(record) }
     : state === PresentationExchangeState.Abandoned
       ? {
           ...fields,

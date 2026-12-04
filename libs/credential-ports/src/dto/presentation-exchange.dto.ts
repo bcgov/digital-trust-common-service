@@ -7,7 +7,6 @@ export type PresentationExchange = PresentationExchangeFields &
   (
     | {
         readonly state: PresentationExchangeState.Verified;
-        readonly verified: true;
         readonly revealedAttributes: readonly {
           readonly referent: string;
           readonly name: string;

@@ -481,7 +481,6 @@ describe('PresentationRequestService', () => {
       id: 'exch-1',
       externalId: 'agent-exch-1',
       state: PresentationExchangeState.Verified,
-      verified: true,
       createdAt: createdAt.toISOString(),
       updatedAt: createdAt.toISOString(),
     });
@@ -500,7 +499,10 @@ describe('PresentationRequestService', () => {
       'presentation-op-1',
       OperationState.COMPLETED,
       expect.any(Array),
-      expect.objectContaining({ id: 'exch-1', verified: true }),
+      expect.objectContaining({
+        id: 'exch-1',
+        state: PresentationExchangeState.Verified,
+      }),
       mockManager,
       'agent-exch-1',
     );
@@ -548,7 +550,6 @@ describe('PresentationRequestService', () => {
       id: 'exch-1',
       externalId: 'agent-exch-1',
       state: PresentationExchangeState.Verified,
-      verified: true,
       createdAt: createdAt.toISOString(),
       updatedAt: createdAt.toISOString(),
     });
