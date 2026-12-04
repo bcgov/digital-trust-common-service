@@ -1,3 +1,4 @@
+import { isRecord } from '@app/common/is-record';
 import {
   CredentialFormat,
   FormatNotSupportedError,
@@ -34,10 +35,6 @@ import {
 } from './dto/credential-definition-options.dto';
 
 type OptionsDtoClass = new () => object;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function normalizeOptions<T extends object>(
   dtoClass: new () => T,

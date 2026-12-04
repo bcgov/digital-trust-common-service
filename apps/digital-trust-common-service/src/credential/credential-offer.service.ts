@@ -1,3 +1,4 @@
+import { isRecord } from '@app/common/is-record';
 import {
   AdapterError,
   CredentialExchangeState,
@@ -85,10 +86,6 @@ interface ResolvedCredentialSource {
   ) => { claims: Record<string, unknown>; omittedClaims: string[] };
   readonly delivery: IssuanceDeliveryDto;
   readonly issuanceProfileId: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /**

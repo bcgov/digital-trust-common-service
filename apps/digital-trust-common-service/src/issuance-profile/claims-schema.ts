@@ -1,3 +1,4 @@
+import { isRecord } from '@app/common/is-record';
 import { BadRequestException } from '@nestjs/common';
 import Ajv, { type ErrorObject, type ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
@@ -22,10 +23,6 @@ const ajv = new Ajv({ allErrors: false, strict: true });
 addFormats(ajv);
 
 const validators = new Map<string, ValidateFunction>();
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
 
 function fail(message: string, issues: ValidationIssue[] = []): never {
   throw new BadRequestException({
