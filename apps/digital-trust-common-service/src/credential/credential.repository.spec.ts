@@ -88,29 +88,6 @@ describe('CredentialRepository', () => {
     });
   });
 
-  it('updateState updates state only', async () => {
-    await repository.updateState('cred-1', CredentialState.ISSUED);
-    expect(mockRepo.update).toHaveBeenCalledWith('cred-1', {
-      state: CredentialState.ISSUED,
-    });
-  });
-
-  it('updateState includes issuedAt / revokedAt when provided', async () => {
-    const issuedAt = new Date('2026-07-01T00:00:00.000Z');
-    const revokedAt = new Date('2026-07-02T00:00:00.000Z');
-
-    await repository.updateState('cred-1', CredentialState.REVOKED, {
-      issuedAt,
-      revokedAt,
-    });
-
-    expect(mockRepo.update).toHaveBeenCalledWith('cred-1', {
-      state: CredentialState.REVOKED,
-      issuedAt,
-      revokedAt,
-    });
-  });
-
   describe('updateStateIfForward', () => {
     it('updates via a guarded write scoped to the given tenant and prior states', async () => {
       mockManagerUpdate.mockResolvedValue({ affected: 1 });

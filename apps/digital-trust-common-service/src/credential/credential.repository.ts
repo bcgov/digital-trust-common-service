@@ -134,24 +134,8 @@ export class CredentialRepository {
     });
   }
 
-  public async updateState(
-    id: string,
-    state: CredentialState,
-    timestamps?: { issuedAt?: Date; revokedAt?: Date },
-  ): Promise<void> {
-    await this.repository.update(id, {
-      state,
-      ...(timestamps?.issuedAt !== undefined
-        ? { issuedAt: timestamps.issuedAt }
-        : {}),
-      ...(timestamps?.revokedAt !== undefined
-        ? { revokedAt: timestamps.revokedAt }
-        : {}),
-    });
-  }
-
   /**
-   * Guarded counterpart to updateState for callers where the same logical
+   * Guarded state write for callers where the same logical
    * transition can be delivered more than once concurrently (the
    * protocol.state-change worker, given pg-boss's at-least-once delivery).
    * `fromStates` — the full set of states a forward move into `state` could
