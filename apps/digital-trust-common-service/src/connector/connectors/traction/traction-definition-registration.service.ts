@@ -343,15 +343,18 @@ export class TractionDefinitionRegistration implements AnonCredsRegistrationPort
         detail: reason ?? 'Backend reported artifact registration failure',
       };
     }
-    if ((state === 'finished' && !id) || (!id && !jobId && !transactionId)) {
-      throw new RegistrationBackendError(
-        undefined,
-        'INVALID_REGISTRATION_RESPONSE',
-        'Backend registration response has no usable correlation identifier',
-        true,
-      );
+    if (state === 'finished' && id) {
+      return { state, id, jobId, transactionId };
     }
-    return { state, id, jobId, transactionId };
+    if (state !== 'finished' && (id || jobId || transactionId)) {
+      return { state, id, jobId, transactionId };
+    }
+    throw new RegistrationBackendError(
+      undefined,
+      'INVALID_REGISTRATION_RESPONSE',
+      'Backend registration response has no usable correlation identifier',
+      true,
+    );
   }
 
   private registrationState(

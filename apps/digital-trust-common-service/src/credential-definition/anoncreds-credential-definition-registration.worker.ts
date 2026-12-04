@@ -480,7 +480,7 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
   }
 
   private submissionFailure(
-    submission: RegistrationSubmission,
+    submission: Extract<RegistrationSubmission, { state: 'failed' }>,
   ): RegistrationBackendError {
     return new RegistrationBackendError(
       submission.status,
