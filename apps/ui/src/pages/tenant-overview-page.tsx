@@ -7,6 +7,7 @@ import { Link, useParams } from 'react-router';
 import { CopyIcon } from '@/components/common/icons';
 import { Skeleton } from '@/components/common/skeleton';
 import { notify } from '@/components/common/sonner';
+import { AccessTokenButton } from '@/components/tenant/access-token-button';
 import { TenantOnboardingChecklist } from '@/components/tenant/tenant-onboarding-checklist';
 import { ApiError } from '@/lib/api/errors';
 import type { Page } from '@/lib/api/pagination';
@@ -218,6 +219,14 @@ export function TenantOverviewPage() {
             </dd>
           </dl>
         </div>
+        {currentTenantId && (
+          <div className="flex justify-center">
+            <AccessTokenButton
+              key={`${user?.sub ?? ''}:${user?.tenantId ?? ''}`}
+              tenantId={currentTenantId}
+            />
+          </div>
+        )}
       </section>
     </div>
   );

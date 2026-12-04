@@ -10,6 +10,8 @@ export interface AuthContextValue {
   isAuthenticated: boolean;
   /** True while an existing session is still being restored. */
   isLoading: boolean;
+  getAccessToken: () => string | null;
+  refreshAccessToken: () => Promise<string | null>;
   login: (returnTo?: string) => Promise<void>;
   logout: () => Promise<void>;
   completeLogin: () => Promise<string | null>;

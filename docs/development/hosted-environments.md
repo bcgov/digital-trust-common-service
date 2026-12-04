@@ -47,3 +47,10 @@ Use a trusted HTTPS connection. Swagger's generated curl command contains the
 client secret in its Basic authorization header; do not share or save it, the
 secret, or the token. Clear the response and log out of the Swagger
 authorizations when finished.
+
+Alternatively, the tenant overview's **Get auth token** button displays the
+current signed-in user's access token and its expiry for use with Swagger's
+bearer authorization. This token has the user's permissions and active tenant,
+not an API client's. It may already be expired; opening the dialog does not
+refresh the session. Use **Refresh token** in the dialog to renew the session's
+access token. Treat it as a secret and clear Swagger authorization when finished.
