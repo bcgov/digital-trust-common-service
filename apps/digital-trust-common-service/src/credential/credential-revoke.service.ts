@@ -323,7 +323,7 @@ export class CredentialRevokeService {
               tenantId,
               CredentialState.REVOKED,
               credentialStatesBelow(CredentialState.REVOKED),
-              { revokedAt },
+              { at: revokedAt },
               manager,
             );
 

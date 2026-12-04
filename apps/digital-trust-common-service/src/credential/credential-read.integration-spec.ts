@@ -101,12 +101,12 @@ describe('credential reads', () => {
     await runner.query(
       `INSERT INTO credential
          (id, tenant_id, connector_id, operation_id, issuance_profile_id,
-          connection_id, format, state, created_at)
-       VALUES ($1, $4, $5, $6, $7, $8, 'anoncreds', 'issued', '2026-01-01T00:00:00.123456Z'),
-              ($2, $4, $5, $6, $7, $8, 'anoncreds', 'issued', '2026-01-01T00:00:00.123456Z'),
-              ($3, $4, $5, $6, $7, $8, 'anoncreds', 'issued', '2026-01-01T00:00:00.123123Z'),
-              ($9, $4, $5, $6, NULL, NULL, 'sd-jwt', 'failed', '2026-01-01T00:00:00.123999Z'),
-              ($10, $11, $12, $13, NULL, NULL, 'anoncreds', 'issued', '2026-01-01T00:00:00.123999Z')`,
+          connection_id, format, state, created_at, issued_at)
+       VALUES ($1, $4, $5, $6, $7, $8, 'anoncreds', 'issued', '2026-01-01T00:00:00.123456Z', '2026-01-01T00:00:00.123456Z'),
+              ($2, $4, $5, $6, $7, $8, 'anoncreds', 'issued', '2026-01-01T00:00:00.123456Z', '2026-01-01T00:00:00.123456Z'),
+              ($3, $4, $5, $6, $7, $8, 'anoncreds', 'issued', '2026-01-01T00:00:00.123123Z', '2026-01-01T00:00:00.123123Z'),
+              ($9, $4, $5, $6, NULL, NULL, 'sd-jwt', 'failed', '2026-01-01T00:00:00.123999Z', NULL),
+              ($10, $11, $12, $13, NULL, NULL, 'anoncreds', 'issued', '2026-01-01T00:00:00.123999Z', '2026-01-01T00:00:00.123999Z')`,
       [
         ...matchingIds,
         tenantA,
@@ -259,7 +259,7 @@ describe('credential reads', () => {
       state: 'issued',
       operation_id: operationA,
       metadata: {},
-      issued_at: null,
+      issued_at: '2026-01-01T00:00:00.123Z',
       revoked_at: null,
       created_at: '2026-01-01T00:00:00.123Z',
       updated_at: credential.updated_at,

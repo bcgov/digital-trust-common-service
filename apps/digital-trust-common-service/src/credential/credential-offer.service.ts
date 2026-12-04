@@ -576,13 +576,7 @@ export class CredentialOfferService {
                 tenantId,
                 outcome.credentialState,
                 credentialStatesBelow(outcome.credentialState),
-                {
-                  issuedAt:
-                    outcome.credentialState === CredentialState.ISSUED
-                      ? new Date()
-                      : undefined,
-                  externalId,
-                },
+                { at: new Date(), externalId },
                 manager,
               );
 
@@ -688,7 +682,7 @@ export class CredentialOfferService {
             tenantId,
             CredentialState.FAILED,
             credentialStatesBelow(CredentialState.FAILED),
-            {},
+            { at: new Date() },
             manager,
           );
 

@@ -275,7 +275,7 @@ describe('ProtocolStateChangeService', () => {
       TENANT_ID,
       CredentialState.ISSUED,
       credentialStatesBelow(CredentialState.ISSUED),
-      { issuedAt: expect.any(Date), revokedAt: undefined },
+      { at: expect.any(Date) },
       mockManager,
     );
     expect(exchangeRepository.observe).toHaveBeenCalledWith(
@@ -427,7 +427,7 @@ describe('ProtocolStateChangeService', () => {
       TENANT_ID,
       CredentialState.FAILED,
       credentialStatesBelow(CredentialState.FAILED),
-      { issuedAt: undefined, revokedAt: undefined },
+      { at: expect.any(Date) },
       mockManager,
     );
     expect(eventEmitter.emit).toHaveBeenCalledWith(
@@ -897,7 +897,7 @@ describe('ProtocolStateChangeService', () => {
       TENANT_ID,
       CredentialState.REVOKED,
       credentialStatesBelow(CredentialState.REVOKED),
-      { issuedAt: undefined, revokedAt: expect.any(Date) },
+      { at: expect.any(Date) },
       mockManager,
     );
     expect(eventEmitter.emit).toHaveBeenCalledWith(

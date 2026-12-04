@@ -370,7 +370,7 @@ describe('CredentialRevokeService', () => {
       tenantId,
       CredentialState.REVOKED,
       credentialStatesBelow(CredentialState.REVOKED),
-      { revokedAt: new Date('2024-01-02T00:00:00.000Z') },
+      { at: new Date('2024-01-02T00:00:00.000Z') },
       mockManager,
     );
     expect(mockTransitionStateIfForward).toHaveBeenCalledWith(

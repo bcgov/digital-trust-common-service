@@ -9,7 +9,6 @@ import { DomainAuditService } from '../audit-log/domain-audit.service';
 import { transitionConnectionState } from '../connection/connection-state-transition';
 import { ConnectionState } from '../connection/connection.entity';
 import { ConnectionService } from '../connection/connection.service';
-import { CredentialState } from '../credential/credential.entity';
 import { CredentialRepository } from '../credential/credential.repository';
 import {
   CredentialExchangeRepository,
@@ -545,16 +544,7 @@ export class ProtocolStateChangeService {
       data.tenantId,
       outcome.credentialState,
       credentialStatesBelow(outcome.credentialState),
-      {
-        issuedAt:
-          outcome.credentialState === CredentialState.ISSUED
-            ? new Date()
-            : undefined,
-        revokedAt:
-          outcome.credentialState === CredentialState.REVOKED
-            ? new Date()
-            : undefined,
-      },
+      { at: new Date() },
       manager,
     );
 

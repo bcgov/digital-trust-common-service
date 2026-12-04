@@ -126,6 +126,11 @@ describe('Issuance profile lifecycle (integration)', () => {
       operationId: operation.id,
       format: CredentialDefinitionFormat.ANONCREDS,
       state,
+      issuedAt:
+        state === CredentialState.ISSUED || state === CredentialState.REVOKED
+          ? new Date()
+          : null,
+      revokedAt: state === CredentialState.REVOKED ? new Date() : null,
       metadata: {},
     });
   }
