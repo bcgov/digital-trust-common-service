@@ -527,7 +527,7 @@ export class ProtocolStateChangeService {
     outcome: ProtocolOutcome,
     manager: EntityManager,
   ): Promise<ApplyOutcomeResult> {
-    if (!outcome.credentialState) {
+    if (outcome.kind !== 'credential') {
       return { matched: false, transitioned: false };
     }
 
@@ -580,7 +580,7 @@ export class ProtocolStateChangeService {
     outcome: ProtocolOutcome,
     manager: EntityManager,
   ): Promise<ApplyOutcomeResult> {
-    if (!outcome.connectionState) {
+    if (outcome.kind !== 'connection') {
       return { matched: false, transitioned: false };
     }
 

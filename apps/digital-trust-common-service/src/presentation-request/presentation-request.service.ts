@@ -36,6 +36,7 @@ import { OperationRepository } from '../operation/operation.repository';
 import { OperationService } from '../operation/operation.service';
 import {
   operationStatesBelow,
+  type ProtocolOutcome,
   resolveProtocolOutcome,
 } from '../protocol-state-change/state-mapping';
 import { extractRequestedAttributes } from '../verification-profile/presentation-definition.validator';
@@ -474,11 +475,11 @@ export class PresentationRequestService {
       return this.failOperation(tenantId, operation, error);
     }
 
-    const outcome = resolveProtocolOutcome(
+    const outcome: ProtocolOutcome = resolveProtocolOutcome(
       'present_proof',
       exchange.state,
       exchange.state === PresentationExchangeState.Verified,
-    ) ?? { operationState: OperationState.PROCESSING };
+    ) ?? { kind: 'operation', operationState: OperationState.PROCESSING };
     const externalId = exchange.externalId ?? exchange.id;
 
     // The Operation contract documents `result` as null while

@@ -57,6 +57,7 @@ import {
   credentialStatesBelow,
   credentialOfferSteps,
   operationStatesBelow,
+  type ProtocolOutcome,
   resolveProtocolOutcome,
 } from '../protocol-state-change/state-mapping';
 
@@ -491,10 +492,10 @@ export class CredentialOfferService {
         offerRequest,
       );
 
-      const outcome = resolveProtocolOutcome(
+      const outcome: ProtocolOutcome = resolveProtocolOutcome(
         'issue_credential',
         exchange.state,
-      ) ?? { operationState: OperationState.PROCESSING };
+      ) ?? { kind: 'operation', operationState: OperationState.PROCESSING };
       const externalId = exchange.externalId ?? exchange.id;
       const result =
         outcome.operationState === OperationState.FAILED
@@ -568,7 +569,7 @@ export class CredentialOfferService {
             return { current: existing, won: false };
           }
 
-          if (outcome.credentialState) {
+          if (outcome.kind === 'credential') {
             const credentialUpdated =
               await this.credentialRepository.updateStateIfForward(
                 credential.id,

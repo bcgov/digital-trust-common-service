@@ -225,6 +225,7 @@ describe('state-mapping', () => {
       );
 
       expect(outcome).toEqual({
+        kind: 'credential',
         operationState: OperationState.COMPLETED,
         credentialState: CredentialState.ISSUED,
         event: 'credential.issued',
@@ -238,6 +239,7 @@ describe('state-mapping', () => {
       );
 
       expect(outcome).toEqual({
+        kind: 'credential',
         operationState: OperationState.COMPLETED,
         credentialState: CredentialState.ISSUED,
         event: 'credential.issued',
@@ -248,6 +250,7 @@ describe('state-mapping', () => {
       const outcome = resolveProtocolOutcome('issue_credential', 'abandoned');
 
       expect(outcome).toEqual({
+        kind: 'credential',
         operationState: OperationState.FAILED,
         credentialState: CredentialState.FAILED,
         event: 'credential.rejected',
@@ -257,13 +260,19 @@ describe('state-mapping', () => {
     it('maps a known non-terminal issue_credential state to Operation PROCESSING only', () => {
       const outcome = resolveProtocolOutcome('issue_credential', 'offer-sent');
 
-      expect(outcome).toEqual({ operationState: OperationState.PROCESSING });
+      expect(outcome).toEqual({
+        kind: 'operation',
+        operationState: OperationState.PROCESSING,
+      });
     });
 
     it('maps the underscore-separated wire form of a non-terminal issue_credential state (offer_sent) the same as the hyphenated form', () => {
       const outcome = resolveProtocolOutcome('issue_credential', 'offer_sent');
 
-      expect(outcome).toEqual({ operationState: OperationState.PROCESSING });
+      expect(outcome).toEqual({
+        kind: 'operation',
+        operationState: OperationState.PROCESSING,
+      });
     });
 
     it('returns null for an unrecognized issue_credential state', () => {
@@ -276,6 +285,7 @@ describe('state-mapping', () => {
       const outcome = resolveProtocolOutcome('present_proof', 'verified', true);
 
       expect(outcome).toEqual({
+        kind: 'operation',
         operationState: OperationState.COMPLETED,
         event: 'credential.verified',
       });
@@ -287,12 +297,16 @@ describe('state-mapping', () => {
         for (const verified of [undefined, false, 'false', null, 'invalid']) {
           expect(
             resolveProtocolOutcome('present_proof', state, verified),
-          ).toEqual({ operationState: OperationState.FAILED });
+          ).toEqual({
+            kind: 'operation',
+            operationState: OperationState.FAILED,
+          });
         }
         for (const verified of [true, 'true']) {
           expect(
             resolveProtocolOutcome('present_proof', state, verified),
           ).toEqual({
+            kind: 'operation',
             operationState: OperationState.COMPLETED,
             event: 'credential.verified',
           });
@@ -303,19 +317,26 @@ describe('state-mapping', () => {
     it('maps the underscore-separated wire form of a non-terminal present_proof state (request_sent) the same as the hyphenated form', () => {
       const outcome = resolveProtocolOutcome('present_proof', 'request_sent');
 
-      expect(outcome).toEqual({ operationState: OperationState.PROCESSING });
+      expect(outcome).toEqual({
+        kind: 'operation',
+        operationState: OperationState.PROCESSING,
+      });
     });
 
     it('maps present_proof abandoned to Operation FAILED with no event', () => {
       const outcome = resolveProtocolOutcome('present_proof', 'abandoned');
 
-      expect(outcome).toEqual({ operationState: OperationState.FAILED });
+      expect(outcome).toEqual({
+        kind: 'operation',
+        operationState: OperationState.FAILED,
+      });
     });
 
     it('maps connections active to Connection ACTIVE / Operation COMPLETED / connection.established', () => {
       const outcome = resolveProtocolOutcome('connections', 'active');
 
       expect(outcome).toEqual({
+        kind: 'connection',
         operationState: OperationState.COMPLETED,
         connectionState: ConnectionState.ACTIVE,
         event: 'connection.established',
@@ -326,6 +347,7 @@ describe('state-mapping', () => {
       const outcome = resolveProtocolOutcome('connections', 'completed');
 
       expect(outcome).toEqual({
+        kind: 'connection',
         operationState: OperationState.COMPLETED,
         connectionState: ConnectionState.COMPLETED,
       });
@@ -336,6 +358,7 @@ describe('state-mapping', () => {
       const outcome = resolveProtocolOutcome('connections', 'error');
 
       expect(outcome).toEqual({
+        kind: 'connection',
         operationState: OperationState.FAILED,
         connectionState: ConnectionState.ABANDONED,
       });
@@ -345,6 +368,7 @@ describe('state-mapping', () => {
       const outcome = resolveProtocolOutcome('connections', 'invitation');
 
       expect(outcome).toEqual({
+        kind: 'connection',
         operationState: OperationState.PROCESSING,
         connectionState: ConnectionState.INVITED,
       });
@@ -358,6 +382,7 @@ describe('state-mapping', () => {
       const outcome = resolveProtocolOutcome('revocation_registry', 'revoked');
 
       expect(outcome).toEqual({
+        kind: 'credential',
         operationState: OperationState.COMPLETED,
         credentialState: CredentialState.REVOKED,
         event: 'credential.revoked',

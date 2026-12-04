@@ -66,20 +66,27 @@ export const TOPIC_OPERATION_TYPES: Record<
   connections: [OPERATION_TYPE.CONNECTION_CREATE],
 };
 
-export type DomainEventName =
-  | 'credential.accepted'
-  | 'credential.issued'
-  | 'credential.verified'
-  | 'credential.rejected'
-  | 'credential.revoked'
-  | 'connection.established';
-
-export interface ProtocolOutcome {
+/**
+ * What a webhook means for this service. Only credential outcomes carry a
+ * credential state and only connection outcomes a connection state; anything
+ * else (presentations, still-progressing exchanges) moves the Operation alone.
+ */
+export type ProtocolOutcome = {
   readonly operationState: OperationState;
-  readonly credentialState?: CredentialState;
-  readonly connectionState?: ConnectionState;
-  readonly event?: DomainEventName;
-}
+} & (
+  | { readonly kind: 'operation'; readonly event?: 'credential.verified' }
+  | {
+      readonly kind: 'credential';
+      readonly credentialState: CredentialState;
+      readonly event:
+        'credential.issued' | 'credential.rejected' | 'credential.revoked';
+    }
+  | {
+      readonly kind: 'connection';
+      readonly connectionState: ConnectionState;
+      readonly event?: 'connection.established';
+    }
+);
 
 const OPERATION_STATE_RANK: Record<OperationState, number> = {
   [OperationState.PENDING]: 0,
@@ -193,16 +200,19 @@ const ISSUE_CREDENTIAL_OUTCOMES: Partial<
   Record<CredentialExchangeState, ProtocolOutcome>
 > = {
   [CredentialExchangeState.CredentialIssued]: {
+    kind: 'credential',
     operationState: OperationState.COMPLETED,
     credentialState: CredentialState.ISSUED,
     event: 'credential.issued',
   },
   [CredentialExchangeState.Done]: {
+    kind: 'credential',
     operationState: OperationState.COMPLETED,
     credentialState: CredentialState.ISSUED,
     event: 'credential.issued',
   },
   [CredentialExchangeState.Abandoned]: {
+    kind: 'credential',
     operationState: OperationState.FAILED,
     credentialState: CredentialState.FAILED,
     event: 'credential.rejected',
@@ -213,14 +223,17 @@ const PRESENT_PROOF_OUTCOMES: Partial<
   Record<PresentationExchangeState, ProtocolOutcome>
 > = {
   [PresentationExchangeState.Verified]: {
+    kind: 'operation',
     operationState: OperationState.COMPLETED,
     event: 'credential.verified',
   },
   [PresentationExchangeState.Done]: {
+    kind: 'operation',
     operationState: OperationState.COMPLETED,
     event: 'credential.verified',
   },
   [PresentationExchangeState.Abandoned]: {
+    kind: 'operation',
     operationState: OperationState.FAILED,
   },
 };
@@ -262,7 +275,7 @@ export function resolveProtocolOutcome(
         verified !== true &&
         verified !== 'true'
       ) {
-        return { operationState: OperationState.FAILED };
+        return { kind: 'operation', operationState: OperationState.FAILED };
       }
       return resolveFromTable(
         PRESENT_PROOF_OUTCOMES,
@@ -274,6 +287,7 @@ export function resolveProtocolOutcome(
     case 'revocation_registry':
       return normalizedState === 'revoked'
         ? {
+            kind: 'credential',
             operationState: OperationState.COMPLETED,
             credentialState: CredentialState.REVOKED,
             event: 'credential.revoked',
@@ -359,7 +373,7 @@ function resolveFromTable<T extends string>(
   return (
     table[protocolState as T] ??
     (knownStates.includes(protocolState as T)
-      ? { operationState: OperationState.PROCESSING }
+      ? { kind: 'operation', operationState: OperationState.PROCESSING }
       : null)
   );
 }
@@ -374,26 +388,22 @@ function resolveConnectionsOutcome(
     return null;
   }
 
-  if (mapped === ConnectionState.ABANDONED) {
-    return { operationState: OperationState.FAILED, connectionState: mapped };
-  }
+  const settled =
+    mapped === ConnectionState.ACTIVE || mapped === ConnectionState.COMPLETED;
 
-  if (
-    mapped === ConnectionState.ACTIVE ||
-    mapped === ConnectionState.COMPLETED
-  ) {
-    return {
-      operationState: OperationState.COMPLETED,
-      connectionState: mapped,
-      // Only ACTIVE is the connection actually being established; a
-      // later `completed` webhook (ACTIVE -> COMPLETED) is a distinct,
-      // subsequent transition and must not re-fire the same event.
-      event:
-        mapped === ConnectionState.ACTIVE
-          ? 'connection.established'
-          : undefined,
-    };
-  }
-
-  return { operationState: OperationState.PROCESSING, connectionState: mapped };
+  return {
+    kind: 'connection',
+    connectionState: mapped,
+    operationState:
+      mapped === ConnectionState.ABANDONED
+        ? OperationState.FAILED
+        : settled
+          ? OperationState.COMPLETED
+          : OperationState.PROCESSING,
+    // Only ACTIVE is the connection actually being established; a later
+    // `completed` webhook (ACTIVE -> COMPLETED) is a distinct, subsequent
+    // transition and must not re-fire the same event.
+    event:
+      mapped === ConnectionState.ACTIVE ? 'connection.established' : undefined,
+  };
 }
