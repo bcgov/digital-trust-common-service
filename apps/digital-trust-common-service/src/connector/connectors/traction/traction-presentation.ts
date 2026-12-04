@@ -1,6 +1,7 @@
 import { isRecord } from '@app/common/is-record';
 import {
   NonRevocationInterval,
+  parseAgentState,
   PresentationExchange,
   PresentationExchangeState,
   PresentationRequest,
@@ -195,10 +196,7 @@ function mapPresentationState(record: TractionPresentationRecord): {
   state: PresentationExchangeState;
   verified: boolean | undefined;
 } {
-  const normalized = record.state.replaceAll('_', '-');
-  const reported = Object.values(PresentationExchangeState).find(
-    (candidate) => (candidate as string) === normalized,
-  );
+  const reported = parseAgentState(PresentationExchangeState, record.state);
   if (!reported) {
     throw new ValidationError(['Unknown presentation exchange state']);
   }

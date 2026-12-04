@@ -14,6 +14,7 @@ import {
   Invitation,
   InvitationOptions,
   OfferCredentialRequest,
+  parseAgentState,
   PresentationExchange,
   PresentationRequest,
   RevocationResult,
@@ -286,11 +287,8 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
     if (!record || typeof record.state !== 'string' || !record.cred_ex_id) {
       throw new ValidationError(['Invalid credential exchange response']);
     }
-    const normalized = record.state.replaceAll('_', '-');
-    const state = Object.values(CredentialExchangeState).find(
-      (candidate) => (candidate as string) === normalized,
-    );
-    if (!state || !record.cred_ex_id) {
+    const state = parseAgentState(CredentialExchangeState, record.state);
+    if (!state) {
       throw new ValidationError(['Invalid credential exchange response']);
     }
     return {

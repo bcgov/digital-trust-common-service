@@ -33,3 +33,21 @@ export enum ConnectionState {
   Completed = 'completed',
   Error = 'error',
 }
+
+/**
+ * Agents send states underscore-separated (`offer_sent`); these enums use
+ * hyphens (`offer-sent`).
+ */
+export function normalizeAgentState(raw: string): string {
+  return raw.replaceAll('_', '-');
+}
+
+// Parses an agent's raw state into a member of `states`, if it is one.
+export function parseAgentState<S extends string>(
+  states: Readonly<Record<string, S>>,
+  raw: string,
+): S | undefined {
+  const normalized = normalizeAgentState(raw);
+
+  return Object.values(states).find((state) => state === normalized);
+}
