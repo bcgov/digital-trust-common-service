@@ -1,8 +1,10 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 
+import { notify } from '@/components/common/sonner';
+import { IssuanceProfileDetailsDrawer } from '@/components/issuance-profile/issuance-profile-details-drawer';
 import { API_BASE_PATH } from '@/lib/api/constants';
 import type { IssuanceProfile } from '@/lib/api/resources/issuance-profiles';
 import { createMockAuthClient, MOCK_AUTH_TENANTS } from '@/lib/auth/mock-auth';
@@ -1261,7 +1263,30 @@ describe('IssuanceProfilesPage', () => {
     const dialog = await screen.findByRole('dialog', {
       name: 'Issuance profile details',
     });
-    expect(dialog).toHaveTextContent('Employee onboarding');
+    expect(
+      within(dialog).getByText('Identifier', { selector: 'dt' }),
+    ).toBeVisible();
+    expect(within(dialog).getByText('Employee onboarding/1.0')).not.toHaveClass(
+      'font-bold',
+    );
+    expect(
+      within(dialog).getByText('Name', { selector: 'dt' }).nextElementSibling,
+    ).toHaveTextContent('Employee onboarding');
+    expect(within(dialog).getByText('Employee onboarding')).toHaveClass(
+      'font-bold',
+    );
+    expect(
+      within(dialog).getByText('Version', { selector: 'dt' })
+        .nextElementSibling,
+    ).toHaveTextContent('1.0');
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: 'Copy identifier Employee onboarding/1.0',
+      }),
+    );
+    await expect(navigator.clipboard.readText()).resolves.toBe(
+      'Employee onboarding/1.0',
+    );
     expect(dialog).toHaveTextContent('Staff credentials');
     expect(dialog).toHaveTextContent('Employee badge (1.0)');
     expect(dialog).toHaveTextContent('DIDComm v1');
@@ -1275,6 +1300,26 @@ describe('IssuanceProfilesPage', () => {
     expect(dialog).toHaveTextContent('One specific value: null');
     await user.click(within(dialog).getByText('Close', { selector: 'button' }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  it('does not offer an incomplete identifier in profile details', async () => {
+    render(
+      <IssuanceProfileDetailsDrawer
+        profile={{ ...profile, version: undefined }}
+        definition={undefined}
+        onClose={() => {}}
+      />,
+    );
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Issuance profile details',
+    });
+    expect(within(dialog).getAllByText('Unavailable')).toHaveLength(2);
+    expect(
+      within(dialog).getByText('Name', { selector: 'dt' }).nextElementSibling,
+    ).toHaveTextContent('Employee onboarding');
+    expect(
+      within(dialog).queryByRole('button', { name: /Copy identifier/ }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows empty claim rules and closes details when switching tenants', async () => {
@@ -1368,7 +1413,7 @@ describe('IssuanceProfilesPage', () => {
         ),
       );
       await renderPage();
-      expect(await screen.findByText('Employee onboarding')).toBeVisible();
+      expect(await screen.findByText('Employee onboarding/1.0')).toBeVisible();
       await userEvent.setup().click(
         screen.getByRole('button', {
           name: 'Actions for Employee onboarding (1.0)',
@@ -1430,7 +1475,7 @@ describe('IssuanceProfilesPage', () => {
       within(archiveDialog).getByRole('button', { name: 'Archive profile' }),
     );
     expect(await screen.findByText('Archived')).toBeVisible();
-    expect(screen.getByText('Employee onboarding')).toBeVisible();
+    expect(screen.getByText('Employee onboarding/1.0')).toBeVisible();
     expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
     expect(requested.mock.calls).toEqual([
       ['delete', tenantId, profile.id],
@@ -2021,6 +2066,17 @@ describe('IssuanceProfilesPage', () => {
     const row = await screen.findByRole('row', {
       name: /Employee onboarding.*Employee badge/,
     });
+    expect(within(row).getByText('Employee onboarding/1.0')).not.toHaveClass(
+      'font-bold',
+    );
+    expect(
+      screen.getByRole('columnheader', { name: 'Identifier' }),
+    ).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'Version' })).toBeVisible();
+    expect(within(row).getByText('Employee onboarding')).toHaveClass(
+      'font-bold',
+    );
     expect(within(row).getByText('1.0')).toBeVisible();
     expect(
       within(row).getByRole('button', { name: 'Employee badge (1.0)' }),
@@ -2038,10 +2094,95 @@ describe('IssuanceProfilesPage', () => {
       }),
     ).toBeVisible();
     expect(screen.getAllByText('DIDComm v1')).toHaveLength(2);
-    expect(screen.getByText('Employee onboarding')).toBeVisible();
+    expect(screen.getByText('Employee onboarding/1.0')).toBeVisible();
     expect(cursors).toEqual([null, 'next-page']);
     expect(
       screen.queryByRole('button', { name: 'Load more' }),
+    ).not.toBeInTheDocument();
+  });
+
+  it('copies the identifier for the selected profile', async () => {
+    const user = userEvent.setup();
+    const success = vi.spyOn(notify, 'success').mockReturnValue(0);
+    server.use(
+      http.get(`${API_BASE_PATH}/tenants/:id/profiles/issuance`, () =>
+        HttpResponse.json({
+          data: [profile, { ...profile, id: 'other', version: '2.0' }],
+        }),
+      ),
+    );
+    try {
+      await renderPage();
+      await user.click(
+        await screen.findByRole('button', {
+          name: 'Copy identifier Employee onboarding/2.0',
+        }),
+      );
+      await expect(navigator.clipboard.readText()).resolves.toBe(
+        'Employee onboarding/2.0',
+      );
+      await waitFor(() =>
+        expect(success).toHaveBeenCalledWith('Identifier copied.'),
+      );
+    } finally {
+      success.mockRestore();
+    }
+  });
+
+  it.each(['unavailable', 'denied'] as const)(
+    'reports when copying an identifier is %s',
+    async (failure) => {
+      const user = userEvent.setup();
+      const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+      if (!clipboard) throw new Error('Expected the clipboard test stub');
+      const error = vi.spyOn(notify, 'danger').mockReturnValue(0);
+      if (failure === 'unavailable') {
+        Object.defineProperty(navigator, 'clipboard', {
+          configurable: true,
+          value: undefined,
+        });
+      } else {
+        vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(
+          new Error('Clipboard access denied'),
+        );
+      }
+      server.use(
+        http.get(`${API_BASE_PATH}/tenants/:id/profiles/issuance`, () =>
+          HttpResponse.json({ data: [profile] }),
+        ),
+      );
+      try {
+        await renderPage();
+        await user.click(
+          await screen.findByRole('button', {
+            name: 'Copy identifier Employee onboarding/1.0',
+          }),
+        );
+        await waitFor(() =>
+          expect(error).toHaveBeenCalledWith(
+            'Could not copy the identifier. Select it and copy it manually.',
+          ),
+        );
+      } finally {
+        error.mockRestore();
+        Object.defineProperty(navigator, 'clipboard', clipboard);
+      }
+    },
+  );
+
+  it('does not offer an incomplete identifier for copying', async () => {
+    server.use(
+      http.get(`${API_BASE_PATH}/tenants/:id/profiles/issuance`, () =>
+        HttpResponse.json({
+          data: [{ ...profile, version: undefined }],
+        }),
+      ),
+    );
+    await renderPage();
+    const row = await screen.findByRole('row', { name: /DIDComm v1/ });
+    expect(within(row).getByText('Unavailable')).toBeVisible();
+    expect(
+      within(row).queryByRole('button', { name: /Copy identifier/ }),
     ).not.toBeInTheDocument();
   });
 
@@ -2073,11 +2214,11 @@ describe('IssuanceProfilesPage', () => {
     expect(
       await screen.findByText('Could not load issuance profiles.'),
     ).toBeVisible();
-    expect(screen.getByText('Employee onboarding')).toBeVisible();
+    expect(screen.getByText('Employee onboarding/1.0')).toBeVisible();
     failed = false;
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText('Next profile')).toBeVisible();
-    expect(screen.getByText('Employee onboarding')).toBeVisible();
+    expect(await screen.findByText('Next profile/1.0')).toBeVisible();
+    expect(screen.getByText('Employee onboarding/1.0')).toBeVisible();
   });
 
   it('matches credential-definition SemVer validation and retains the length limit', async () => {
@@ -2145,7 +2286,7 @@ describe('IssuanceProfilesPage', () => {
     ).toBeVisible();
     failed = false;
     await user.click(screen.getByRole('button', { name: 'Retry' }));
-    expect(await screen.findByText(profile.name ?? '')).toBeVisible();
+    expect(await screen.findByText('Employee onboarding/1.0')).toBeVisible();
   });
 
   it('retains the list if definition details fail to load', async () => {
@@ -2159,7 +2300,7 @@ describe('IssuanceProfilesPage', () => {
       ),
     );
     await renderPage();
-    expect(await screen.findByText('Employee onboarding')).toBeVisible();
+    expect(await screen.findByText('Employee onboarding/1.0')).toBeVisible();
     expect(
       await screen.findByText('Could not load credential definitions.'),
     ).toBeVisible();
@@ -2188,10 +2329,12 @@ describe('IssuanceProfilesPage', () => {
       ),
     );
     const client = await renderPage();
-    expect(await screen.findByText('Employee onboarding')).toBeVisible();
+    expect(await screen.findByText('Employee onboarding/1.0')).toBeVisible();
     await act(() => client.switchTenant(MOCK_AUTH_TENANTS[1]?.id ?? ''));
-    expect(await screen.findByText('Agency profile')).toBeVisible();
-    expect(screen.queryByText('Employee onboarding')).not.toBeInTheDocument();
+    expect(await screen.findByText('Agency profile/1.0')).toBeVisible();
+    expect(
+      screen.queryByText('Employee onboarding/1.0'),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText('Employee badge')).not.toBeInTheDocument();
     expect(requestedDefinitions).not.toHaveBeenCalled();
   });

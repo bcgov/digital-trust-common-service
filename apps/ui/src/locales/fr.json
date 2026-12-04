@@ -11,6 +11,10 @@
   },
   "issuanceProfiles": {
     "title": "Profils de délivrance",
+    "identifier": "Identifiant",
+    "copyIdentifier": "Copier l'identifiant {{identifier}}",
+    "copied": "Identifiant copié.",
+    "copyFailed": "Impossible de copier l'identifiant. Sélectionnez-le et copiez-le manuellement.",
     "details": {
       "title": "Détails du profil de délivrance"
     },
