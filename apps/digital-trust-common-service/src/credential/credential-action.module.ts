@@ -18,12 +18,13 @@ import { CredentialActionController } from './credential-action.controller';
 import { CredentialActionService } from './credential-action.service';
 import { CredentialOfferController } from './credential-offer.controller';
 import { CredentialOfferService } from './credential-offer.service';
-import { CredentialRevocationPublishController } from './credential-revocation-publish.controller';
 import {
   CredentialReadController,
   CredentialReadScopeGuard,
 } from './credential-read.controller';
 import { CredentialReadService } from './credential-read.service';
+import { CredentialRevocationPublishController } from './credential-revocation-publish.controller';
+import { CredentialRevocationPublishService } from './credential-revocation-publish.service';
 import { CredentialRevokeController } from './credential-revoke.controller';
 import { CredentialRevokeService } from './credential-revoke.service';
 import { CredentialModule } from './credential.module';
