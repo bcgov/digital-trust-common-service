@@ -220,7 +220,7 @@ describe('CredentialRevokeService', () => {
     mockFindByExternalIdForTenant.mockResolvedValue(stalePending);
     mockRevoke.mockResolvedValue({
       credentialId: externalId,
-      revoked: true,
+      status: 'revoked',
       revokedAt: '2024-01-02T00:00:00.000Z',
     });
     const completedOperation = buildOperation({
@@ -285,7 +285,7 @@ describe('CredentialRevokeService', () => {
     );
     mockRevoke.mockResolvedValue({
       credentialId: externalId,
-      revoked: true,
+      status: 'revoked',
       revokedAt: '2024-01-02T00:00:00.000Z',
     });
     const completedOperation = buildOperation({
@@ -338,7 +338,7 @@ describe('CredentialRevokeService', () => {
     mockCreateOperation.mockResolvedValue(buildOperation());
     mockRevoke.mockResolvedValue({
       credentialId: externalId,
-      revoked: true,
+      status: 'revoked',
       revokedAt: '2024-01-02T00:00:00.000Z',
     });
     const completedOperation = buildOperation({
@@ -410,12 +410,12 @@ describe('CredentialRevokeService', () => {
     expect(result).toBe(completedOperation);
   });
 
-  it('transitions to failed when the adapter reports revoked: false', async () => {
+  it('transitions to failed when the adapter reports a failed revocation', async () => {
     mockFindByIdForTenant.mockResolvedValue(buildCredential());
     mockCreateOperation.mockResolvedValue(buildOperation());
     mockRevoke.mockResolvedValue({
       credentialId: externalId,
-      revoked: false,
+      status: 'failed',
       error: 'ledger unavailable',
     });
     const failedOperation = buildOperation({ state: OperationState.FAILED });
@@ -488,7 +488,7 @@ describe('CredentialRevokeService', () => {
     mockCreateOperation.mockResolvedValue(buildOperation());
     mockRevoke.mockResolvedValue({
       credentialId: externalId,
-      revoked: true,
+      status: 'revoked',
       revokedAt: '2024-01-02T00:00:00.000Z',
     });
     mockTransitionStateIfForward.mockResolvedValue(null);
@@ -518,7 +518,7 @@ describe('CredentialRevokeService', () => {
     mockCreateOperation.mockResolvedValue(buildOperation());
     mockRevoke.mockResolvedValue({
       credentialId: externalId,
-      revoked: true,
+      status: 'revoked',
       revokedAt: '2024-01-02T00:00:00.000Z',
     });
     mockTransitionStateIfForward.mockResolvedValue(

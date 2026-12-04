@@ -529,7 +529,7 @@ describe('instrumentAdapter', () => {
       ) {
         await this.list(context, {});
 
-        return { credentialId: id, revoked: true };
+        return { status: 'revoked', credentialId: id, revokedAt: '' };
       });
 
       await instrumented.revoke({} as never, 'cred-1');
@@ -549,7 +549,7 @@ describe('instrumentAdapter', () => {
         // make one caller-visible call show up as two.
         await this.list(context, {});
 
-        return { credentialId: id, revoked: true };
+        return { status: 'revoked', credentialId: id, revokedAt: '' };
       });
 
       await instrumented.revoke({} as never, 'cred-1');
@@ -570,7 +570,7 @@ describe('instrumentAdapter', () => {
       ) {
         await this.list(context, {});
 
-        return { credentialId: id, revoked: true };
+        return { status: 'revoked', credentialId: id, revokedAt: '' };
       });
 
       await instrumented.revoke({} as never, 'cred-1');
