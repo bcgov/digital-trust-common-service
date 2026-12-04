@@ -1,5 +1,6 @@
 import {
   CredentialExchangeState,
+  hasIssuedCredential,
   normalizeAgentState,
 } from '@app/credential-ports';
 import { ConflictException, Injectable } from '@nestjs/common';
@@ -36,18 +37,13 @@ function isExchangeState(state: string): state is ExchangeState {
   return Object.prototype.hasOwnProperty.call(STATE_RANK, state);
 }
 
-const ISSUED_STATES: ReadonlySet<ExchangeState> = new Set([
-  CredentialExchangeState.CredentialIssued,
-  CredentialExchangeState.CredentialReceived,
-  CredentialExchangeState.Done,
-]);
-
 // States only move forward, and a failure cannot undo an issued credential.
 function canAdvance(from: ExchangeState, next: ExchangeState): boolean {
   const isFailure =
     next === 'failed' || next === CredentialExchangeState.Abandoned;
   return (
-    STATE_RANK[next] > STATE_RANK[from] && !(isFailure && STATE_RANK[from] >= 4)
+    STATE_RANK[next] > STATE_RANK[from] &&
+    !(isFailure && hasIssuedCredential(from))
   );
 }
 
@@ -143,7 +139,7 @@ export class CredentialExchangeRepository {
     exchange.state = transition?.to ?? exchange.state;
     if (
       isExchangeState(next) &&
-      ISSUED_STATES.has(exchange.state) &&
+      hasIssuedCredential(exchange.state) &&
       exchange.issueSubmission !== 'not-submitted'
     ) {
       exchange.issueSubmission = 'submitted';

@@ -1,6 +1,7 @@
 import {
   ConnectionState as AgentConnectionState,
   CredentialExchangeState,
+  hasIssuedCredential,
   normalizeAgentState,
   parseAgentState,
   PresentationExchangeState,
@@ -310,7 +311,7 @@ export function credentialOfferSteps(
     const failed =
       previous === 'pending'
         ? 'offer'
-        : REQUEST_COMPLETE.has(previous)
+        : hasCompletedRequest(previous)
           ? 'issue'
           : 'request';
     return [
@@ -328,7 +329,7 @@ export function credentialOfferSteps(
     ];
   }
 
-  const requestComplete = REQUEST_COMPLETE.has(state);
+  const requestComplete = hasCompletedRequest(state);
   return [
     { type: 'offer', state: state === 'pending' ? PROCESSING : COMPLETED },
     {
@@ -343,7 +344,7 @@ export function credentialOfferSteps(
     },
     {
       type: 'issue',
-      state: ISSUANCE_COMPLETE.has(state)
+      state: hasIssuedCredential(state)
         ? COMPLETED
         : requestComplete
           ? WAITING
@@ -352,16 +353,12 @@ export function credentialOfferSteps(
   ];
 }
 
-const ISSUANCE_COMPLETE: ReadonlySet<string | undefined> = new Set([
-  CredentialExchangeState.CredentialIssued,
-  CredentialExchangeState.CredentialReceived,
-  CredentialExchangeState.Done,
-]);
-
-const REQUEST_COMPLETE: ReadonlySet<string | undefined> = new Set([
-  CredentialExchangeState.RequestReceived,
-  ...ISSUANCE_COMPLETE,
-]);
+function hasCompletedRequest(state: string | undefined): boolean {
+  return (
+    state === CredentialExchangeState.RequestReceived ||
+    hasIssuedCredential(state)
+  );
+}
 
 function resolveFromTable<T extends string>(
   table: Partial<Record<T, ProtocolOutcome>>,

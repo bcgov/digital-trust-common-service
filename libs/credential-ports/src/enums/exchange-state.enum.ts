@@ -42,6 +42,15 @@ export function normalizeAgentState(raw: string): string {
   return raw.replaceAll('_', '-');
 }
 
+// Whether the agent has issued the credential by this exchange state.
+export function hasIssuedCredential(state: string | undefined): boolean {
+  return (
+    state === CredentialExchangeState.CredentialIssued ||
+    state === CredentialExchangeState.CredentialReceived ||
+    state === CredentialExchangeState.Done
+  );
+}
+
 // Parses an agent's raw state into a member of `states`, if it is one.
 export function parseAgentState<S extends string>(
   states: Readonly<Record<string, S>>,
