@@ -1,4 +1,7 @@
-import { CredentialExchangeState } from '@app/credential-ports';
+import {
+  CredentialExchangeState,
+  normalizeAgentState,
+} from '@app/credential-ports';
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
@@ -31,6 +34,21 @@ export interface ExchangeTransition {
 
 function isExchangeState(state: string): state is ExchangeState {
   return Object.prototype.hasOwnProperty.call(STATE_RANK, state);
+}
+
+const ISSUED_STATES: ReadonlySet<ExchangeState> = new Set([
+  CredentialExchangeState.CredentialIssued,
+  CredentialExchangeState.CredentialReceived,
+  CredentialExchangeState.Done,
+]);
+
+// States only move forward, and a failure cannot undo an issued credential.
+function canAdvance(from: ExchangeState, next: ExchangeState): boolean {
+  const isFailure =
+    next === 'failed' || next === CredentialExchangeState.Abandoned;
+  return (
+    STATE_RANK[next] > STATE_RANK[from] && !(isFailure && STATE_RANK[from] >= 4)
+  );
 }
 
 @Injectable()
@@ -86,30 +104,14 @@ export class CredentialExchangeRepository {
     );
   }
 
-  private advance(
-    exchange: CredentialExchange,
-    next: ExchangeState,
-  ): ExchangeTransition | null {
-    const from = exchange.state;
-    const isFailure =
-      next === 'failed' || next === CredentialExchangeState.Abandoned;
-    if (
-      STATE_RANK[next] <= STATE_RANK[from] ||
-      (isFailure && STATE_RANK[from] >= 4)
-    ) {
-      return null;
-    }
-    exchange.state = next;
-    return { exchangeId: exchange.id, from, to: next };
-  }
-
   public async markFailed(
     tenantId: string,
     id: string,
     manager: EntityManager,
   ): Promise<void> {
     const exchange = await this.lock(tenantId, id, manager);
-    if (exchange && this.advance(exchange, 'failed')) {
+    if (exchange && canAdvance(exchange.state, 'failed')) {
+      exchange.state = 'failed';
       await this.save(exchange, manager);
     }
   }
@@ -122,7 +124,7 @@ export class CredentialExchangeRepository {
     manager: EntityManager,
     id?: string,
   ): Promise<ExchangeTransition | null> {
-    state = state.replace(/_/g, '-');
+    const next = normalizeAgentState(state);
     const exchange = await manager.findOne(CredentialExchange, {
       where: id
         ? { tenantId, connectorId, id }
@@ -133,18 +135,18 @@ export class CredentialExchangeRepository {
     if (exchange.externalId && exchange.externalId !== externalId) {
       throw new ConflictException('Exchange backend correlation changed');
     }
+    const transition =
+      isExchangeState(next) && canAdvance(exchange.state, next)
+        ? { exchangeId: exchange.id, from: exchange.state, to: next }
+        : null;
     exchange.externalId = externalId;
-    let transition: ExchangeTransition | null = null;
-    if (isExchangeState(state)) {
-      transition = this.advance(exchange, state);
-      if (
-        (exchange.state === CredentialExchangeState.CredentialIssued ||
-          exchange.state === CredentialExchangeState.CredentialReceived ||
-          exchange.state === CredentialExchangeState.Done) &&
-        exchange.issueSubmission !== 'not-submitted'
-      ) {
-        exchange.issueSubmission = 'submitted';
-      }
+    exchange.state = transition?.to ?? exchange.state;
+    if (
+      isExchangeState(next) &&
+      ISSUED_STATES.has(exchange.state) &&
+      exchange.issueSubmission !== 'not-submitted'
+    ) {
+      exchange.issueSubmission = 'submitted';
     }
     await manager.save(exchange);
     return transition;
