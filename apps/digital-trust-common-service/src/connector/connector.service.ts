@@ -211,9 +211,9 @@ export class ConnectorService {
       credentials,
     );
 
-    if (healthCheck.status !== 'healthy') {
+    if (healthCheck.status === 'unhealthy') {
       throw new UnprocessableEntityException(
-        `Could not verify connectivity to the connector endpoint: ${healthCheck.message ?? 'unknown error'}`,
+        `Could not verify connectivity to the connector endpoint: ${healthCheck.message}`,
       );
     }
 
@@ -653,12 +653,14 @@ export class ConnectorService {
       credential.keyVersion,
     );
 
-    const { status, latencyMs, message } = await this.healthCheckService.check(
+    const result = await this.healthCheckService.check(
       credential.connectorType,
       credential.endpointUrl,
       decrypted,
     );
 
-    return { status, latencyMs, ...(message !== undefined ? { message } : {}) };
+    return result.status === 'healthy'
+      ? { status: result.status, latencyMs: result.latencyMs }
+      : result;
   }
 }

@@ -5,18 +5,21 @@ import { ConnectorDto } from '../dto/create-connector.dto';
 
 export const CONNECTOR_MANAGERS = Symbol('CONNECTOR_MANAGERS');
 
-export type ConnectorHealthStatus = 'healthy' | 'unhealthy';
-
-export interface ConnectorHealthCheckResult {
-  status: ConnectorHealthStatus;
-  latencyMs: number;
-  message?: string;
-  /**
-   * The agent's own log identifier, as the connector type defines it. Only set
-   * when the agent returned a usable one.
-   */
-  agentLogId?: string;
-}
+export type ConnectorHealthCheckResult =
+  | {
+      readonly status: 'healthy';
+      readonly latencyMs: number;
+      /**
+       * The agent's own log identifier, as the connector type defines it. Only
+       * set when the agent returned a usable one.
+       */
+      readonly agentLogId?: string;
+    }
+  | {
+      readonly status: 'unhealthy';
+      readonly latencyMs: number;
+      readonly message: string;
+    };
 
 export abstract class AbstractConnector {
   public abstract readonly connectorType: ConnectorType;
