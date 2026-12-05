@@ -5,10 +5,7 @@ export const migrationName = 'AddCredentialStateTimestampsCheck';
 /**
  * Earlier writers could leave these timestamps unset, so legacy rows are
  * backfilled from `updated_at`, the closest recorded time to the transition,
- * before the constraint is validated.
- *
- * Added NOT VALID then validated separately so the full-table scan runs under
- * SHARE UPDATE EXCLUSIVE rather than blocking reads and writes.
+ * before the constraint is added.
  */
 export class AddCredentialStateTimestampsCheck1796416335422 implements MigrationInterface {
   public async up(queryRunner: QueryRunner): Promise<void> {
@@ -27,11 +24,7 @@ export class AddCredentialStateTimestampsCheck1796416335422 implements Migration
       ADD CONSTRAINT chk_credential_state_timestamps CHECK (
         (state NOT IN ('issued', 'revoked') OR issued_at IS NOT NULL)
         AND (state <> 'revoked' OR revoked_at IS NOT NULL)
-      ) NOT VALID
-    `);
-    await queryRunner.query(`
-      ALTER TABLE credential
-      VALIDATE CONSTRAINT chk_credential_state_timestamps
+      )
     `);
   }
 
