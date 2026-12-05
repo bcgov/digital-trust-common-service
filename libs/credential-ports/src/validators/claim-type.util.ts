@@ -108,6 +108,10 @@ export function validateDeclaredAttributes<D>(
 ): FormatValidationIssue[] {
   const { noun, schema } = wording;
   const supplied = new Set(attributes.map(({ name }) => name));
+  // Reversed so the earliest index of each name is the one that survives.
+  const firstIndex = new Map(
+    attributes.map(({ name }, index) => [name, index] as const).reverse(),
+  );
 
   const checkAttribute = (
     attribute: CredentialAttribute,
@@ -116,7 +120,7 @@ export function validateDeclaredAttributes<D>(
     const { name } = attribute;
     const declaration = declared.get(name);
 
-    if (attributes.findIndex((other) => other.name === name) < index) {
+    if (firstIndex.get(name) !== index) {
       return {
         field: name,
         expected: 'a single value',
