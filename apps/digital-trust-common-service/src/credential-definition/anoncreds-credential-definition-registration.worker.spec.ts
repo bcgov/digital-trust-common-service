@@ -732,7 +732,7 @@ describe('AnonCreds credential-definition registration worker', () => {
   });
 
   it('fails when a completed schema response has no ID', async () => {
-    port.publishSchema.mockResolvedValueOnce({ state: 'finished' });
+    port.publishSchema.mockResolvedValueOnce({ state: 'finished' } as never);
 
     await worker.process('tenant', 'definition');
 
@@ -756,7 +756,9 @@ describe('AnonCreds credential-definition registration worker', () => {
       id: 'schema',
       definition: definition().schemaDefinition,
     });
-    port.publishDefinition.mockResolvedValueOnce({ state: 'finished' });
+    port.publishDefinition.mockResolvedValueOnce({
+      state: 'finished',
+    } as never);
 
     await worker.process('tenant', 'definition');
 

@@ -133,18 +133,18 @@ describe('MockAdapter', () => {
 
     await expect(adapter.revoke(context, exchange.id)).resolves.toMatchObject({
       credentialId: exchange.id,
-      revoked: true,
+      status: 'revoked',
     });
     await expect(
       adapter.batchRevoke(context, [exchange.id, rejectedExchange.id]),
     ).resolves.toEqual([
       expect.objectContaining({
         credentialId: exchange.id,
-        revoked: true,
+        status: 'revoked',
       }),
       expect.objectContaining({
         credentialId: rejectedExchange.id,
-        revoked: true,
+        status: 'revoked',
       }),
     ]);
   });

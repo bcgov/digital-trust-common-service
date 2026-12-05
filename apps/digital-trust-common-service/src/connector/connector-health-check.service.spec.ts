@@ -50,9 +50,10 @@ describe('ConnectorHealthCheckService', () => {
         { apiKey: 'key-1' },
       );
 
-      expect(result.message).toBe(
-        'No connectivity probe is registered for connector type credo.',
-      );
+      expect(result).toMatchObject({
+        message:
+          'No connectivity probe is registered for connector type credo.',
+      });
       expect(global.fetch).not.toHaveBeenCalled();
     });
 
@@ -63,10 +64,11 @@ describe('ConnectorHealthCheckService', () => {
         { apiKey: 'key-1' },
       );
 
-      expect(result.status).toBe('unhealthy');
-      expect(result.message).toBe(
-        'No connectivity probe is registered for connector type traction.',
-      );
+      expect(result).toMatchObject({
+        status: 'unhealthy',
+        message:
+          'No connectivity probe is registered for connector type traction.',
+      });
     });
 
     it('delegates to the manager registered for the connector type', async () => {
@@ -102,7 +104,7 @@ describe('ConnectorHealthCheckService', () => {
         { apiKey: 'key-1' },
       );
 
-      expect(result.agentLogId).toBe('wallet-1');
+      expect(result).toMatchObject({ agentLogId: 'wallet-1' });
     });
 
     it('discards an agent log identifier that is not Loki-safe', async () => {
@@ -119,7 +121,7 @@ describe('ConnectorHealthCheckService', () => {
       );
 
       expect(result.status).toBe('healthy');
-      expect(result.agentLogId).toBeUndefined();
+      expect(result).not.toHaveProperty('agentLogId');
     });
   });
 });

@@ -1,4 +1,8 @@
-import { AdapterError, RequestedPredicate } from '@app/credential-ports';
+import {
+  AdapterError,
+  PresentationExchangeState,
+  RequestedPredicate,
+} from '@app/credential-ports';
 import { JOB_QUEUES } from '@app/pg-boss';
 import {
   BadRequestException,
@@ -32,6 +36,7 @@ import { OperationRepository } from '../operation/operation.repository';
 import { OperationService } from '../operation/operation.service';
 import {
   operationStatesBelow,
+  type ProtocolOutcome,
   resolveProtocolOutcome,
 } from '../protocol-state-change/state-mapping';
 import { extractRequestedAttributes } from '../verification-profile/presentation-definition.validator';
@@ -470,11 +475,11 @@ export class PresentationRequestService {
       return this.failOperation(tenantId, operation, error);
     }
 
-    const outcome = resolveProtocolOutcome(
+    const outcome: ProtocolOutcome = resolveProtocolOutcome(
       'present_proof',
       exchange.state,
-      exchange.verified,
-    ) ?? { operationState: OperationState.PROCESSING };
+      exchange.state === PresentationExchangeState.Verified,
+    ) ?? { kind: 'operation', operationState: OperationState.PROCESSING };
     const externalId = exchange.externalId ?? exchange.id;
 
     // The Operation contract documents `result` as null while
@@ -485,7 +490,10 @@ export class PresentationRequestService {
       outcome.operationState === OperationState.FAILED
         ? {
             code: 'PRESENTATION_REQUEST_FAILED',
-            message: exchange.error ?? 'Presentation request failed',
+            message:
+              (exchange.state === PresentationExchangeState.Abandoned
+                ? exchange.error
+                : undefined) ?? 'Presentation request failed',
           }
         : outcome.operationState === OperationState.COMPLETED
           ? { ...exchange }

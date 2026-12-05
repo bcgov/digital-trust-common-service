@@ -94,7 +94,7 @@ describe('TractionConnectorManager health check', () => {
     const result = await checkWithToken(tokenFor(claims));
 
     expect(result.status).toBe('healthy');
-    expect(result.agentLogId).toBeUndefined();
+    expect(result).not.toHaveProperty('agentLogId');
   });
 
   it.each([
@@ -106,7 +106,7 @@ describe('TractionConnectorManager health check', () => {
       const result = await checkWithToken(token);
 
       expect(result.status).toBe('healthy');
-      expect(result.agentLogId).toBeUndefined();
+      expect(result).not.toHaveProperty('agentLogId');
     },
   );
 
@@ -114,7 +114,7 @@ describe('TractionConnectorManager health check', () => {
     const result = await checkWithToken('not-a-jwt');
 
     expect(result.status).toBe('healthy');
-    expect(result.agentLogId).toBeUndefined();
+    expect(result).not.toHaveProperty('agentLogId');
   });
 
   it('requests a tenant token when tractionTenantId is provided', async () => {
@@ -146,8 +146,10 @@ describe('TractionConnectorManager health check', () => {
       tractionTenantId: 'tenant-abc',
     });
 
-    expect(result.status).toBe('unhealthy');
-    expect(result.message).toContain('401');
+    expect(result).toMatchObject({
+      status: 'unhealthy',
+      message: expect.stringContaining('401'),
+    });
   });
 
   it('reports unhealthy on a network error', async () => {
@@ -158,8 +160,10 @@ describe('TractionConnectorManager health check', () => {
       tractionTenantId: 'tenant-abc',
     });
 
-    expect(result.status).toBe('unhealthy');
-    expect(result.message).toBe('ECONNREFUSED');
+    expect(result).toMatchObject({
+      status: 'unhealthy',
+      message: 'ECONNREFUSED',
+    });
   });
 
   it('reports unhealthy without fetching when tractionTenantId is missing', async () => {
@@ -167,10 +171,10 @@ describe('TractionConnectorManager health check', () => {
       apiKey: 'key-1',
     });
 
-    expect(result.status).toBe('unhealthy');
-    expect(result.message).toBe(
-      'Traction connectors require traction_tenant_id.',
-    );
+    expect(result).toMatchObject({
+      status: 'unhealthy',
+      message: 'Traction connectors require traction_tenant_id.',
+    });
     expect(global.fetch).not.toHaveBeenCalled();
   });
 });

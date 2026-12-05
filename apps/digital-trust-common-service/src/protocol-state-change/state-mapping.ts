@@ -1,6 +1,9 @@
 import {
   ConnectionState as AgentConnectionState,
   CredentialExchangeState,
+  hasIssuedCredential,
+  normalizeAgentState,
+  parseAgentState,
   PresentationExchangeState,
 } from '@app/credential-ports';
 
@@ -64,20 +67,27 @@ export const TOPIC_OPERATION_TYPES: Record<
   connections: [OPERATION_TYPE.CONNECTION_CREATE],
 };
 
-export type DomainEventName =
-  | 'credential.accepted'
-  | 'credential.issued'
-  | 'credential.verified'
-  | 'credential.rejected'
-  | 'credential.revoked'
-  | 'connection.established';
-
-export interface ProtocolOutcome {
+/**
+ * What a webhook means for this service. Only credential outcomes carry a
+ * credential state and only connection outcomes a connection state; anything
+ * else (presentations, still-progressing exchanges) moves the Operation alone.
+ */
+export type ProtocolOutcome = {
   readonly operationState: OperationState;
-  readonly credentialState?: CredentialState;
-  readonly connectionState?: ConnectionState;
-  readonly event?: DomainEventName;
-}
+} & (
+  | { readonly kind: 'operation'; readonly event?: 'credential.verified' }
+  | {
+      readonly kind: 'credential';
+      readonly credentialState: CredentialState;
+      readonly event:
+        'credential.issued' | 'credential.rejected' | 'credential.revoked';
+    }
+  | {
+      readonly kind: 'connection';
+      readonly connectionState: ConnectionState;
+      readonly event?: 'connection.established';
+    }
+);
 
 const OPERATION_STATE_RANK: Record<OperationState, number> = {
   [OperationState.PENDING]: 0,
@@ -191,16 +201,19 @@ const ISSUE_CREDENTIAL_OUTCOMES: Partial<
   Record<CredentialExchangeState, ProtocolOutcome>
 > = {
   [CredentialExchangeState.CredentialIssued]: {
+    kind: 'credential',
     operationState: OperationState.COMPLETED,
     credentialState: CredentialState.ISSUED,
     event: 'credential.issued',
   },
   [CredentialExchangeState.Done]: {
+    kind: 'credential',
     operationState: OperationState.COMPLETED,
     credentialState: CredentialState.ISSUED,
     event: 'credential.issued',
   },
   [CredentialExchangeState.Abandoned]: {
+    kind: 'credential',
     operationState: OperationState.FAILED,
     credentialState: CredentialState.FAILED,
     event: 'credential.rejected',
@@ -211,14 +224,17 @@ const PRESENT_PROOF_OUTCOMES: Partial<
   Record<PresentationExchangeState, ProtocolOutcome>
 > = {
   [PresentationExchangeState.Verified]: {
+    kind: 'operation',
     operationState: OperationState.COMPLETED,
     event: 'credential.verified',
   },
   [PresentationExchangeState.Done]: {
+    kind: 'operation',
     operationState: OperationState.COMPLETED,
     event: 'credential.verified',
   },
   [PresentationExchangeState.Abandoned]: {
+    kind: 'operation',
     operationState: OperationState.FAILED,
   },
 };
@@ -243,16 +259,9 @@ const AGENT_TO_CONNECTION_STATE: Record<AgentConnectionState, ConnectionState> =
 export function resolveProtocolOutcome(
   topic: ProtocolTopic,
   protocolState: string,
-  verified?: unknown,
+  verified = false,
 ): ProtocolOutcome | null {
-  // ACA-Py/Traction webhooks send wire states underscore-separated (e.g.
-  // `credential_issued`, `offer_sent` — see docs/ARCHITECTURE.md's webhook
-  // payload examples), while credential-ports' exchange state enums —
-  // this module's lookup keys — use hyphens (`credential-issued`,
-  // `offer-sent`). Normalizing here means a raw wire value matches its
-  // table entry regardless of which separator the caller passed; single-word
-  // states (connections, revocation_registry) are unaffected.
-  const normalizedState = protocolState.replace(/_/g, '-');
+  const normalizedState = normalizeAgentState(protocolState);
 
   switch (topic) {
     case 'issue_credential':
@@ -264,10 +273,9 @@ export function resolveProtocolOutcome(
     case 'present_proof':
       if (
         (normalizedState === 'done' || normalizedState === 'verified') &&
-        verified !== true &&
-        verified !== 'true'
+        !verified
       ) {
-        return { operationState: OperationState.FAILED };
+        return { kind: 'operation', operationState: OperationState.FAILED };
       }
       return resolveFromTable(
         PRESENT_PROOF_OUTCOMES,
@@ -279,13 +287,12 @@ export function resolveProtocolOutcome(
     case 'revocation_registry':
       return normalizedState === 'revoked'
         ? {
+            kind: 'credential',
             operationState: OperationState.COMPLETED,
             credentialState: CredentialState.REVOKED,
             event: 'credential.revoked',
           }
         : null;
-    default:
-      return null;
   }
 }
 
@@ -293,95 +300,63 @@ export function credentialOfferSteps(
   protocolState: string,
   previousState?: string,
 ): OperationStep[] {
-  const state = protocolState.replace(/_/g, '-');
-  const exchangeState = state as CredentialExchangeState;
-  const previous = previousState?.replace(/_/g, '-');
-  const requestComplete = [
-    CredentialExchangeState.RequestReceived,
-    CredentialExchangeState.CredentialIssued,
-    CredentialExchangeState.CredentialReceived,
-    CredentialExchangeState.Done,
-  ].includes(exchangeState);
-  const issuanceComplete = [
-    CredentialExchangeState.CredentialIssued,
-    CredentialExchangeState.CredentialReceived,
-    CredentialExchangeState.Done,
-  ].includes(exchangeState);
+  const { COMPLETED, FAILED, PENDING, PROCESSING, WAITING } =
+    OperationStepState;
+  const state = normalizeAgentState(protocolState);
+  const exchangeState = parseAgentState(CredentialExchangeState, state);
+  const previous = previousState && normalizeAgentState(previousState);
 
   if (exchangeState === CredentialExchangeState.Abandoned) {
-    const failedStep =
+    const failed =
       previous === 'pending'
         ? 'offer'
-        : requestCompleteState(previous)
+        : hasCompletedRequest(previous)
           ? 'issue'
           : 'request';
     return [
-      {
-        type: 'offer',
-        state:
-          failedStep === 'offer'
-            ? OperationStepState.FAILED
-            : OperationStepState.COMPLETED,
-      },
+      { type: 'offer', state: failed === 'offer' ? FAILED : COMPLETED },
       {
         type: 'request',
         state:
-          failedStep === 'request'
-            ? OperationStepState.FAILED
-            : requestCompleteState(previous)
-              ? OperationStepState.COMPLETED
-              : OperationStepState.PENDING,
+          failed === 'request'
+            ? FAILED
+            : failed === 'issue'
+              ? COMPLETED
+              : PENDING,
       },
-      {
-        type: 'issue',
-        state:
-          failedStep === 'issue'
-            ? OperationStepState.FAILED
-            : OperationStepState.PENDING,
-      },
-    ].map((step) =>
-      failedStep === 'offer' && step.type === 'offer'
-        ? { ...step, state: OperationStepState.FAILED }
-        : step,
-    );
+      { type: 'issue', state: failed === 'issue' ? FAILED : PENDING },
+    ];
   }
 
+  const requestComplete = hasCompletedRequest(state);
   return [
-    {
-      type: 'offer',
-      state:
-        state === 'pending'
-          ? OperationStepState.PROCESSING
-          : OperationStepState.COMPLETED,
-    },
+    { type: 'offer', state: state === 'pending' ? PROCESSING : COMPLETED },
     {
       type: 'request',
       state: requestComplete
-        ? OperationStepState.COMPLETED
+        ? COMPLETED
         : exchangeState === CredentialExchangeState.RequestSent
-          ? OperationStepState.PROCESSING
+          ? PROCESSING
           : state === 'pending'
-            ? OperationStepState.PENDING
-            : OperationStepState.WAITING,
+            ? PENDING
+            : WAITING,
     },
     {
       type: 'issue',
-      state: issuanceComplete
-        ? OperationStepState.COMPLETED
+      state: hasIssuedCredential(state)
+        ? COMPLETED
         : requestComplete
-          ? OperationStepState.WAITING
-          : OperationStepState.PENDING,
+          ? WAITING
+          : PENDING,
     },
   ];
 }
 
-function requestCompleteState(state?: string): boolean {
-  return [
-    CredentialExchangeState.RequestReceived,
-    CredentialExchangeState.CredentialIssued,
-    CredentialExchangeState.CredentialReceived,
-    CredentialExchangeState.Done,
-  ].includes(state as CredentialExchangeState);
+function hasCompletedRequest(state: string | undefined): boolean {
+  return (
+    state === CredentialExchangeState.RequestReceived ||
+    hasIssuedCredential(state)
+  );
 }
 
 function resolveFromTable<T extends string>(
@@ -389,19 +364,14 @@ function resolveFromTable<T extends string>(
   knownStates: readonly T[],
   protocolState: string,
 ): ProtocolOutcome | null {
-  const outcome = table[protocolState as T];
-
-  if (outcome) {
-    return outcome;
-  }
-
-  if (!knownStates.includes(protocolState as T)) {
-    return null;
-  }
-
-  // A known-but-non-terminal exchange state (e.g. offer-sent, request-sent):
-  // the exchange is progressing but there's nothing terminal to apply yet.
-  return { operationState: OperationState.PROCESSING };
+  // A known-but-non-terminal exchange state (e.g. offer-sent, request-sent)
+  // is still progressing, with nothing terminal to apply yet.
+  return (
+    table[protocolState as T] ??
+    (knownStates.includes(protocolState as T)
+      ? { kind: 'operation', operationState: OperationState.PROCESSING }
+      : null)
+  );
 }
 
 function resolveConnectionsOutcome(
@@ -414,26 +384,22 @@ function resolveConnectionsOutcome(
     return null;
   }
 
-  if (mapped === ConnectionState.ABANDONED) {
-    return { operationState: OperationState.FAILED, connectionState: mapped };
-  }
+  const settled =
+    mapped === ConnectionState.ACTIVE || mapped === ConnectionState.COMPLETED;
 
-  if (
-    mapped === ConnectionState.ACTIVE ||
-    mapped === ConnectionState.COMPLETED
-  ) {
-    return {
-      operationState: OperationState.COMPLETED,
-      connectionState: mapped,
-      // Only ACTIVE is the connection actually being established; a
-      // later `completed` webhook (ACTIVE -> COMPLETED) is a distinct,
-      // subsequent transition and must not re-fire the same event.
-      event:
-        mapped === ConnectionState.ACTIVE
-          ? 'connection.established'
-          : undefined,
-    };
-  }
-
-  return { operationState: OperationState.PROCESSING, connectionState: mapped };
+  return {
+    kind: 'connection',
+    connectionState: mapped,
+    operationState:
+      mapped === ConnectionState.ABANDONED
+        ? OperationState.FAILED
+        : settled
+          ? OperationState.COMPLETED
+          : OperationState.PROCESSING,
+    // Only ACTIVE is the connection actually being established; a later
+    // `completed` webhook (ACTIVE -> COMPLETED) is a distinct, subsequent
+    // transition and must not re-fire the same event.
+    event:
+      mapped === ConnectionState.ACTIVE ? 'connection.established' : undefined,
+  };
 }

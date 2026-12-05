@@ -230,7 +230,6 @@ describe('Traction presentation mapping', () => {
       externalId: 'proof',
       connectionId: 'connection',
       state: PresentationExchangeState.Verified,
-      verified: true,
       createdAt: 'created',
       updatedAt: 'updated',
       error: undefined,
@@ -255,10 +254,12 @@ describe('Traction presentation mapping', () => {
     'does not expose trusted results for done with verified %p',
     (verified) => {
       const exchange = mapTractionPresentation({ ...record, verified });
-      expect(exchange.state).toBe(PresentationExchangeState.Abandoned);
-      expect(exchange.revealedAttributes).toBeUndefined();
-      expect(exchange.predicates).toBeUndefined();
-      expect(exchange.error).toBe('Presentation verification did not succeed');
+      expect(exchange).toMatchObject({
+        state: PresentationExchangeState.Abandoned,
+        error: 'Presentation verification did not succeed',
+      });
+      expect(exchange).not.toHaveProperty('revealedAttributes');
+      expect(exchange).not.toHaveProperty('predicates');
     },
   );
 
@@ -268,8 +269,8 @@ describe('Traction presentation mapping', () => {
         ...record,
         state: 'presentation-received',
         verified: undefined,
-      }).revealedAttributes,
-    ).toBeUndefined();
+      }),
+    ).not.toHaveProperty('revealedAttributes');
   });
 
   it('accepts a boolean verification result', () => {
@@ -293,16 +294,18 @@ describe('Traction presentation mapping', () => {
       mapTractionPresentation({
         ...record,
         state: PresentationExchangeState.Verified,
-      }).predicates,
-    ).toEqual([
-      {
-        referent: 'predicate_0',
-        name: 'age',
-        pType: '>=',
-        pValue: 18,
-        satisfied: true,
-      },
-    ]);
+      }),
+    ).toMatchObject({
+      predicates: [
+        {
+          referent: 'predicate_0',
+          name: 'age',
+          pType: '>=',
+          pValue: 18,
+          satisfied: true,
+        },
+      ],
+    });
   });
 
   it('rejects revealed groups without values', () => {
@@ -345,9 +348,9 @@ describe('Traction presentation mapping', () => {
         },
       },
     };
-    expect(mapTractionPresentation(selfAttested).revealedAttributes).toEqual(
-      [],
-    );
+    expect(mapTractionPresentation(selfAttested)).toMatchObject({
+      revealedAttributes: [],
+    });
   });
 
   it('rejects revealed attributes whose referent was not requested', () => {
@@ -374,8 +377,8 @@ describe('Traction presentation mapping', () => {
         ...record,
         state: 'abandoned',
         error_msg: 'Holder declined',
-      }).error,
-    ).toBe('Holder declined');
+      }),
+    ).toMatchObject({ error: 'Holder declined' });
   });
 
   it('rejects verified records without AnonCreds attachments', () => {

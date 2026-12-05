@@ -1,3 +1,4 @@
+import { isRecord } from '@app/common/is-record';
 import {
   AdapterError,
   CredentialExchangeState,
@@ -56,6 +57,7 @@ import {
   credentialStatesBelow,
   credentialOfferSteps,
   operationStatesBelow,
+  type ProtocolOutcome,
   resolveProtocolOutcome,
 } from '../protocol-state-change/state-mapping';
 
@@ -85,10 +87,6 @@ interface ResolvedCredentialSource {
   ) => { claims: Record<string, unknown>; omittedClaims: string[] };
   readonly delivery: IssuanceDeliveryDto;
   readonly issuanceProfileId: string;
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 /**
@@ -494,16 +492,19 @@ export class CredentialOfferService {
         offerRequest,
       );
 
-      const outcome = resolveProtocolOutcome(
+      const outcome: ProtocolOutcome = resolveProtocolOutcome(
         'issue_credential',
         exchange.state,
-      ) ?? { operationState: OperationState.PROCESSING };
+      ) ?? { kind: 'operation', operationState: OperationState.PROCESSING };
       const externalId = exchange.externalId ?? exchange.id;
       const result =
         outcome.operationState === OperationState.FAILED
           ? {
               code: 'OFFER_FAILED',
-              message: exchange.error ?? 'Credential offer failed',
+              message:
+                (exchange.state === CredentialExchangeState.Abandoned
+                  ? exchange.error
+                  : undefined) ?? 'Credential offer failed',
             }
           : outcome.operationState === OperationState.COMPLETED
             ? { ...exchange }
@@ -568,20 +569,14 @@ export class CredentialOfferService {
             return { current: existing, won: false };
           }
 
-          if (outcome.credentialState) {
+          if (outcome.kind === 'credential') {
             const credentialUpdated =
               await this.credentialRepository.updateStateIfForward(
                 credential.id,
                 tenantId,
                 outcome.credentialState,
                 credentialStatesBelow(outcome.credentialState),
-                {
-                  issuedAt:
-                    outcome.credentialState === CredentialState.ISSUED
-                      ? new Date()
-                      : undefined,
-                  externalId,
-                },
+                { at: new Date(), externalId },
                 manager,
               );
 
@@ -687,7 +682,7 @@ export class CredentialOfferService {
             tenantId,
             CredentialState.FAILED,
             credentialStatesBelow(CredentialState.FAILED),
-            {},
+            { at: new Date() },
             manager,
           );
 

@@ -1,4 +1,7 @@
-import { CredentialExchangeState } from '@app/credential-ports';
+import {
+  CredentialExchangeState,
+  parseAgentVerified,
+} from '@app/credential-ports';
 import { JOB_QUEUES } from '@app/pg-boss';
 import { Injectable, Logger } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -9,7 +12,6 @@ import { DomainAuditService } from '../audit-log/domain-audit.service';
 import { transitionConnectionState } from '../connection/connection-state-transition';
 import { ConnectionState } from '../connection/connection.entity';
 import { ConnectionService } from '../connection/connection.service';
-import { CredentialState } from '../credential/credential.entity';
 import { CredentialRepository } from '../credential/credential.repository';
 import {
   CredentialExchangeRepository,
@@ -89,7 +91,7 @@ export class ProtocolStateChangeService {
     const outcome = resolveProtocolOutcome(
       data.topic,
       data.protocolState,
-      data.payload.verified,
+      parseAgentVerified(data.payload.verified),
     );
 
     if (!outcome) {
@@ -527,7 +529,7 @@ export class ProtocolStateChangeService {
     outcome: ProtocolOutcome,
     manager: EntityManager,
   ): Promise<ApplyOutcomeResult> {
-    if (!outcome.credentialState) {
+    if (outcome.kind !== 'credential') {
       return { matched: false, transitioned: false };
     }
 
@@ -545,16 +547,7 @@ export class ProtocolStateChangeService {
       data.tenantId,
       outcome.credentialState,
       credentialStatesBelow(outcome.credentialState),
-      {
-        issuedAt:
-          outcome.credentialState === CredentialState.ISSUED
-            ? new Date()
-            : undefined,
-        revokedAt:
-          outcome.credentialState === CredentialState.REVOKED
-            ? new Date()
-            : undefined,
-      },
+      { at: new Date() },
       manager,
     );
 
@@ -580,7 +573,7 @@ export class ProtocolStateChangeService {
     outcome: ProtocolOutcome,
     manager: EntityManager,
   ): Promise<ApplyOutcomeResult> {
-    if (!outcome.connectionState) {
+    if (outcome.kind !== 'connection') {
       return { matched: false, transitioned: false };
     }
 

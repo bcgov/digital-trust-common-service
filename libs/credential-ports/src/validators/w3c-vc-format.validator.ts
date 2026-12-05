@@ -1,3 +1,4 @@
+import { isRecord } from '@app/common/is-record';
 import { Injectable } from '@nestjs/common';
 
 import { FormatValidationIssue } from '../dto/format-validation-issue.dto';
@@ -6,10 +7,11 @@ import { CredentialFormat } from '../enums/credential-format.enum';
 import { FormatValidator } from '../ports/format-validator.port';
 
 import {
-  ClaimType,
+  claimTypeCheck,
   describeValue,
   isClaimType,
-  matchesClaimType,
+  readClaimTypes,
+  validateDeclaredAttributes,
 } from './claim-type.util';
 
 // The base VC context every credential must anchor to, per the VC Data
@@ -33,12 +35,6 @@ const ALLOWED_CONTEXTS: readonly string[] = [
 
 const BASE_TYPE = 'VerifiableCredential';
 
-function isPlainObject(
-  value: unknown,
-): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function isNonEmptyStringArray(value: unknown): value is readonly string[] {
   return (
     Array.isArray(value) &&
@@ -59,29 +55,31 @@ function validateContext(context: unknown): FormatValidationIssue[] {
     ];
   }
 
-  const issues: FormatValidationIssue[] = [];
   const disallowed = context.filter((url) => !ALLOWED_CONTEXTS.includes(url));
 
-  if (disallowed.length > 0) {
-    issues.push({
-      field: '@context',
-      expected: `each URL to be one of: ${ALLOWED_CONTEXTS.join(', ')}`,
-      actual: describeValue(disallowed),
-      message:
-        'W3C VC schema @context contains a URL that is not in the allowed list',
-    });
-  }
-
-  if (!context.some((url) => BASE_CONTEXTS.includes(url))) {
-    issues.push({
-      field: '@context',
-      expected: `at least one of: ${BASE_CONTEXTS.join(', ')}`,
-      actual: describeValue(context),
-      message: 'W3C VC schema @context must include the base VC context',
-    });
-  }
-
-  return issues;
+  return [
+    ...(disallowed.length === 0
+      ? []
+      : [
+          {
+            field: '@context',
+            expected: `each URL to be one of: ${ALLOWED_CONTEXTS.join(', ')}`,
+            actual: describeValue(disallowed),
+            message:
+              'W3C VC schema @context contains a URL that is not in the allowed list',
+          },
+        ]),
+    ...(context.some((url) => BASE_CONTEXTS.includes(url))
+      ? []
+      : [
+          {
+            field: '@context',
+            expected: `at least one of: ${BASE_CONTEXTS.join(', ')}`,
+            actual: describeValue(context),
+            message: 'W3C VC schema @context must include the base VC context',
+          },
+        ]),
+  ];
 }
 
 function validateType(type: unknown): FormatValidationIssue[] {
@@ -96,54 +94,53 @@ function validateType(type: unknown): FormatValidationIssue[] {
     ];
   }
 
-  const issues: FormatValidationIssue[] = [];
-
-  if (!type.includes(BASE_TYPE)) {
-    issues.push({
-      field: 'type',
-      expected: `an array including '${BASE_TYPE}'`,
-      actual: describeValue(type),
-      message: `W3C VC schema type array must include the base '${BASE_TYPE}' type`,
-    });
-  }
-
-  if (type.filter((value) => value !== BASE_TYPE).length === 0) {
-    issues.push({
-      field: 'type',
-      expected: `an array including a specific type in addition to '${BASE_TYPE}'`,
-      actual: describeValue(type),
-      message:
-        'W3C VC schema type array must include a specific type from the credential definition',
-    });
-  }
-
-  return issues;
+  return [
+    ...(type.includes(BASE_TYPE)
+      ? []
+      : [
+          {
+            field: 'type',
+            expected: `an array including '${BASE_TYPE}'`,
+            actual: describeValue(type),
+            message: `W3C VC schema type array must include the base '${BASE_TYPE}' type`,
+          },
+        ]),
+    ...(type.some((value) => value !== BASE_TYPE)
+      ? []
+      : [
+          {
+            field: 'type',
+            expected: `an array including a specific type in addition to '${BASE_TYPE}'`,
+            actual: describeValue(type),
+            message:
+              'W3C VC schema type array must include a specific type from the credential definition',
+          },
+        ]),
+  ];
 }
 
 function validateCredentialSubjectDeclaration(
   name: string,
   declaration: unknown,
-): FormatValidationIssue | undefined {
-  const field = `credentialSubject.${name}`;
-
-  if (!isPlainObject(declaration) || !isClaimType(declaration.type)) {
-    return {
-      field,
-      expected:
-        'an object whose `type` is one of: string, number, boolean, array, object',
-      actual: describeValue(declaration),
-      message: `W3C VC credentialSubject field '${name}' must declare a supported type`,
-    };
-  }
-
-  return undefined;
+): FormatValidationIssue[] {
+  return isRecord(declaration) && isClaimType(declaration.type)
+    ? []
+    : [
+        {
+          field: `credentialSubject.${name}`,
+          expected:
+            'an object whose `type` is one of: string, number, boolean, array, object',
+          actual: describeValue(declaration),
+          message: `W3C VC credentialSubject field '${name}' must declare a supported type`,
+        },
+      ];
 }
 
 function validateCredentialSubject(
   credentialSubject: unknown,
 ): FormatValidationIssue[] {
   if (
-    !isPlainObject(credentialSubject) ||
+    !isRecord(credentialSubject) ||
     Object.keys(credentialSubject).length === 0
   ) {
     return [
@@ -157,45 +154,9 @@ function validateCredentialSubject(
     ];
   }
 
-  return Object.entries(credentialSubject)
-    .map(([name, declaration]) =>
-      validateCredentialSubjectDeclaration(name, declaration),
-    )
-    .filter((issue): issue is FormatValidationIssue => issue !== undefined);
-}
-
-/**
- * Reads a schema's credentialSubject map after validateSchema has already
- * confirmed it is well-formed. Returns undefined when it is not, so callers
- * can short-circuit instead of guessing at a malformed schema's intent. A
- * Map is used rather than a plain object because field names come straight
- * from the caller-controlled schema; a plain object keyed by an untrusted
- * name like `__proto__` would pollute Object.prototype instead of merely
- * adding an entry.
- */
-function readValidCredentialSubject(
-  schema: Readonly<Record<string, unknown>>,
-): ReadonlyMap<string, { type: ClaimType }> | undefined {
-  const credentialSubject = schema.credentialSubject;
-
-  if (
-    !isPlainObject(credentialSubject) ||
-    Object.keys(credentialSubject).length === 0
-  ) {
-    return undefined;
-  }
-
-  const result = new Map<string, { type: ClaimType }>();
-
-  for (const [name, declaration] of Object.entries(credentialSubject)) {
-    if (!isPlainObject(declaration) || !isClaimType(declaration.type)) {
-      return undefined;
-    }
-
-    result.set(name, { type: declaration.type });
-  }
-
-  return result;
+  return Object.entries(credentialSubject).flatMap(([name, declaration]) =>
+    validateCredentialSubjectDeclaration(name, declaration),
+  );
 }
 
 /**
@@ -233,7 +194,7 @@ export class W3cVcFormatValidator implements FormatValidator {
     schema: Readonly<Record<string, unknown>>,
     attributes: readonly CredentialAttribute[],
   ): readonly FormatValidationIssue[] {
-    const credentialSubject = readValidCredentialSubject(schema);
+    const credentialSubject = readClaimTypes(schema.credentialSubject);
 
     if (!credentialSubject) {
       return [
@@ -247,49 +208,14 @@ export class W3cVcFormatValidator implements FormatValidator {
       ];
     }
 
-    const issues: FormatValidationIssue[] = [];
-    const seenNames = new Set<string>();
-
-    for (const attribute of attributes) {
-      const declaration = credentialSubject.get(attribute.name);
-
-      if (seenNames.has(attribute.name)) {
-        issues.push({
-          field: attribute.name,
-          expected: 'a single value',
-          actual: 'duplicate attribute',
-          message: `Attribute '${attribute.name}' was supplied more than once`,
-        });
-      } else if (!declaration) {
-        issues.push({
-          field: attribute.name,
-          expected: `one of: ${[...credentialSubject.keys()].join(', ')}`,
-          actual: attribute.name,
-          message: `Attribute '${attribute.name}' is not declared in the W3C VC credentialSubject schema`,
-        });
-      } else if (!matchesClaimType(attribute.value, declaration.type)) {
-        issues.push({
-          field: attribute.name,
-          expected: `a ${declaration.type} value`,
-          actual: describeValue(attribute.value),
-          message: `Attribute '${attribute.name}' does not match its declared type '${declaration.type}'`,
-        });
-      }
-
-      seenNames.add(attribute.name);
-    }
-
-    for (const name of credentialSubject.keys()) {
-      if (!seenNames.has(name)) {
-        issues.push({
-          field: name,
-          expected: 'a value',
-          actual: 'missing',
-          message: `Required attribute '${name}' was not supplied`,
-        });
-      }
-    }
-
-    return issues;
+    return validateDeclaredAttributes(
+      credentialSubject,
+      attributes,
+      {
+        noun: 'Attribute',
+        schema: 'the W3C VC credentialSubject schema',
+      },
+      claimTypeCheck('Attribute'),
+    );
   }
 }

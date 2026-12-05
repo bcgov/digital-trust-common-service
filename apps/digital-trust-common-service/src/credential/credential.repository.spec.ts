@@ -88,40 +88,18 @@ describe('CredentialRepository', () => {
     });
   });
 
-  it('updateState updates state only', async () => {
-    await repository.updateState('cred-1', CredentialState.ISSUED);
-    expect(mockRepo.update).toHaveBeenCalledWith('cred-1', {
-      state: CredentialState.ISSUED,
-    });
-  });
-
-  it('updateState includes issuedAt / revokedAt when provided', async () => {
-    const issuedAt = new Date('2026-07-01T00:00:00.000Z');
-    const revokedAt = new Date('2026-07-02T00:00:00.000Z');
-
-    await repository.updateState('cred-1', CredentialState.REVOKED, {
-      issuedAt,
-      revokedAt,
-    });
-
-    expect(mockRepo.update).toHaveBeenCalledWith('cred-1', {
-      state: CredentialState.REVOKED,
-      issuedAt,
-      revokedAt,
-    });
-  });
-
   describe('updateStateIfForward', () => {
+    const at = new Date('2026-07-01T00:00:00.000Z');
+
     it('updates via a guarded write scoped to the given tenant and prior states', async () => {
       mockManagerUpdate.mockResolvedValue({ affected: 1 });
-      const issuedAt = new Date('2026-07-01T00:00:00.000Z');
 
       const won = await repository.updateStateIfForward(
         'cred-1',
         't1',
         CredentialState.ISSUED,
         [CredentialState.OFFERED],
-        { issuedAt },
+        { at },
       );
 
       expect(mockManagerUpdate).toHaveBeenCalledWith(
@@ -131,9 +109,36 @@ describe('CredentialRepository', () => {
           tenantId: 't1',
           state: In([CredentialState.OFFERED]),
         },
-        { state: CredentialState.ISSUED, issuedAt },
+        { state: CredentialState.ISSUED, issuedAt: at },
       );
       expect(won).toBe(true);
+    });
+
+    it('stamps revokedAt on REVOKED and no timestamp on FAILED', async () => {
+      mockManagerUpdate.mockResolvedValue({ affected: 1 });
+
+      await repository.updateStateIfForward(
+        'cred-1',
+        't1',
+        CredentialState.REVOKED,
+        [CredentialState.ISSUED],
+        { at },
+      );
+      await repository.updateStateIfForward(
+        'cred-1',
+        't1',
+        CredentialState.FAILED,
+        [CredentialState.OFFERED],
+        { at },
+      );
+
+      expect(mockManagerUpdate.mock.calls[0][2]).toEqual({
+        state: CredentialState.REVOKED,
+        revokedAt: at,
+      });
+      expect(mockManagerUpdate.mock.calls[1][2]).toEqual({
+        state: CredentialState.FAILED,
+      });
     });
 
     it('returns false when no row matched (already transitioned by another caller, or a cross-tenant id)', async () => {
@@ -144,6 +149,7 @@ describe('CredentialRepository', () => {
         't1',
         CredentialState.ISSUED,
         [CredentialState.OFFERED],
+        { at },
       );
 
       expect(won).toBe(false);
@@ -152,14 +158,13 @@ describe('CredentialRepository', () => {
     it('runs the update through the given manager, e.g. inside a transaction', async () => {
       const txUpdate = jest.fn().mockResolvedValue({ affected: 1 });
       const txManager = { update: txUpdate } as unknown as EntityManager;
-      const issuedAt = new Date('2026-07-01T00:00:00.000Z');
 
       const won = await repository.updateStateIfForward(
         'cred-1',
         't1',
         CredentialState.ISSUED,
         [CredentialState.OFFERED],
-        { issuedAt },
+        { at },
         txManager,
       );
 
@@ -170,7 +175,7 @@ describe('CredentialRepository', () => {
           tenantId: 't1',
           state: In([CredentialState.OFFERED]),
         },
-        { state: CredentialState.ISSUED, issuedAt },
+        { state: CredentialState.ISSUED, issuedAt: at },
       );
       expect(mockManagerUpdate).not.toHaveBeenCalled();
       expect(won).toBe(true);

@@ -1,5 +1,8 @@
+import { isRecord } from '@app/common/is-record';
 import {
   NonRevocationInterval,
+  parseAgentState,
+  parseAgentVerified,
   PresentationExchange,
   PresentationExchangeState,
   PresentationRequest,
@@ -58,10 +61,6 @@ export interface TractionPresentationRecord {
       };
     };
   };
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
 function assertInterval(interval: NonRevocationInterval | undefined): void {
@@ -173,63 +172,54 @@ export function mapTractionPresentation(
   ) {
     throw new ValidationError(['Invalid presentation exchange response']);
   }
-  const { state, verified } = mapPresentationState(record);
-  const exchange: PresentationExchange = {
+  const state = mapPresentationState(record);
+  const fields = {
     id: record.pres_ex_id,
     externalId: record.pres_ex_id,
     connectionId: record.connection_id,
-    state,
-    verified,
     createdAt: record.created_at,
     updatedAt: record.updated_at,
-    error:
-      record.error_msg ??
-      (state === PresentationExchangeState.Abandoned
-        ? 'Presentation verification did not succeed'
-        : undefined),
   };
-  if (state !== PresentationExchangeState.Verified) {
-    return exchange;
-  }
-  return { ...exchange, ...mapVerifiedProof(record) };
+  return state === PresentationExchangeState.Verified
+    ? { ...fields, state, ...mapVerifiedProof(record) }
+    : state === PresentationExchangeState.Abandoned
+      ? {
+          ...fields,
+          state,
+          error:
+            record.error_msg ?? 'Presentation verification did not succeed',
+        }
+      : { ...fields, state };
 }
 
-function mapPresentationState(record: TractionPresentationRecord): {
-  state: PresentationExchangeState;
-  verified: boolean | undefined;
-} {
-  const normalized = record.state.replaceAll('_', '-');
-  let state = Object.values(PresentationExchangeState).find(
-    (candidate) => (candidate as string) === normalized,
-  );
-  if (!state) {
+type VerifiedPresentation = Extract<
+  PresentationExchange,
+  { state: PresentationExchangeState.Verified }
+>;
+
+function mapPresentationState(
+  record: TractionPresentationRecord,
+): PresentationExchangeState {
+  const reported = parseAgentState(PresentationExchangeState, record.state);
+  if (!reported) {
     throw new ValidationError(['Unknown presentation exchange state']);
   }
-  const verified =
-    record.verified === 'true' || record.verified === true
-      ? true
-      : record.verified === 'false' || record.verified === false
-        ? false
-        : undefined;
-  if (state === PresentationExchangeState.Done) {
-    state =
-      verified === true
-        ? PresentationExchangeState.Verified
-        : PresentationExchangeState.Abandoned;
-  } else if (
-    state === PresentationExchangeState.Verified &&
-    verified !== true
-  ) {
+  const verified = parseAgentVerified(record.verified);
+  if (reported === PresentationExchangeState.Verified && !verified) {
     throw new ValidationError([
       'Verified presentation has no successful verification',
     ]);
   }
-  return { state, verified };
+  return reported !== PresentationExchangeState.Done
+    ? reported
+    : verified
+      ? PresentationExchangeState.Verified
+      : PresentationExchangeState.Abandoned;
 }
 
 function mapVerifiedProof(
   record: TractionPresentationRecord,
-): Pick<PresentationExchange, 'revealedAttributes' | 'predicates'> {
+): Pick<VerifiedPresentation, 'revealedAttributes' | 'predicates'> {
   const request = record.by_format?.pres_request?.anoncreds;
   const proof = record.by_format?.pres?.anoncreds?.requested_proof;
   if (
@@ -254,47 +244,45 @@ function mapVerifiedProof(
 function mapRevealedAttributes(
   request: AnonCredsProofRequest,
   proof: AnonCredsRequestedProof,
-): NonNullable<PresentationExchange['revealedAttributes']> {
-  const revealedAttributes: NonNullable<
-    PresentationExchange['revealedAttributes']
-  >[number][] = [];
-  for (const [referent, attribute] of Object.entries(
-    proof.revealed_attrs ?? {},
-  )) {
-    const name = request.requested_attributes[referent]?.name;
-    if (
-      typeof name !== 'string' ||
-      !name ||
-      typeof attribute?.raw !== 'string'
-    ) {
-      throw new ValidationError(['Invalid revealed attribute']);
-    }
-    revealedAttributes.push({ referent, name, value: attribute.raw });
-  }
-  for (const [referent, group] of Object.entries(
-    proof.revealed_attr_groups ?? {},
-  )) {
-    if (!isRecord(group?.values)) {
-      throw new ValidationError(['Invalid revealed attribute group']);
-    }
-    for (const [name, attribute] of Object.entries(group.values)) {
+): VerifiedPresentation['revealedAttributes'] {
+  const singles = Object.entries(proof.revealed_attrs ?? {}).map(
+    ([referent, attribute]) => {
+      const name = request.requested_attributes[referent]?.name;
       if (
-        !Array.isArray(request.requested_attributes[referent]?.names) ||
-        !request.requested_attributes[referent].names?.includes(name) ||
+        typeof name !== 'string' ||
+        !name ||
         typeof attribute?.raw !== 'string'
       ) {
+        throw new ValidationError(['Invalid revealed attribute']);
+      }
+      return { referent, name, value: attribute.raw };
+    },
+  );
+  const grouped = Object.entries(proof.revealed_attr_groups ?? {}).flatMap(
+    ([referent, group]) => {
+      if (!isRecord(group?.values)) {
         throw new ValidationError(['Invalid revealed attribute group']);
       }
-      revealedAttributes.push({ referent, name, value: attribute.raw });
-    }
-  }
-  return revealedAttributes;
+      const names = request.requested_attributes[referent]?.names;
+      return Object.entries(group.values).map(([name, attribute]) => {
+        if (
+          !Array.isArray(names) ||
+          !names.includes(name) ||
+          typeof attribute?.raw !== 'string'
+        ) {
+          throw new ValidationError(['Invalid revealed attribute group']);
+        }
+        return { referent, name, value: attribute.raw };
+      });
+    },
+  );
+  return [...singles, ...grouped];
 }
 
 function mapVerifiedPredicates(
   request: AnonCredsProofRequest,
   proof: AnonCredsRequestedProof,
-): NonNullable<PresentationExchange['predicates']> {
+): VerifiedPresentation['predicates'] {
   return Object.entries(request.requested_predicates).map(
     ([referent, predicate]) => {
       const predicateProof = proof.predicates?.[referent];
