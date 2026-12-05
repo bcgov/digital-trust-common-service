@@ -91,7 +91,7 @@ export class TractionTokenManager {
         ? entry
         : undefined;
 
-    if (cached && cached.expiresAtMs > Date.now() + EXPIRY_SAFETY_MARGIN_MS) {
+    if (cached && isFresh(cached, Date.now())) {
       // Debug rather than info: a hit happens on every outbound Traction call,
       // so emitting it at info would roughly double the access log for no new
       // signal — the hit count is the call count minus the acquisitions below.
@@ -235,9 +235,13 @@ export class TractionTokenManager {
 
       // Fail closed to "already expired" instead of caching a token forever
       // under a guessed TTL: the next call just re-fetches.
-      return Date.now();
+      return 0;
     }
   }
+}
+
+function isFresh(token: CachedToken, nowMs: number): boolean {
+  return token.expiresAtMs > nowMs + EXPIRY_SAFETY_MARGIN_MS;
 }
 
 /**
