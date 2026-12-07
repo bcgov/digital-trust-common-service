@@ -13,6 +13,8 @@ import { StaticTag } from '@/components/common/static-tag';
 import type { CredentialDefinition } from '@/lib/api/resources/credential-definitions';
 import type { IssuanceProfile } from '@/lib/api/resources/issuance-profiles';
 
+import { IssuanceProfileIdentifier } from './issuance-profile-identifier';
+
 export function IssuanceProfileDetailsDrawer({
   profile,
   definition,
@@ -38,11 +40,19 @@ export function IssuanceProfileDetailsDrawer({
           <dl className="divide-y divide-(--surface-color-border-default) border-y border-(--surface-color-border-default) text-small-body [&>div]:space-y-1.5 [&>div]:py-4 [&_dd]:min-w-0 [&_dd]:break-words [&_dd]:text-(--typography-color-secondary) [&_dt]:font-bold [&_dt]:text-(--typography-color-primary)">
             <div>
               <dt>{t('credentialDefinitions.table.name')}</dt>
-              <dd>{profile.name ?? t('issuanceProfiles.unavailable')}</dd>
+              <dd className="font-bold">
+                {profile.name ?? t('issuanceProfiles.unavailable')}
+              </dd>
             </div>
             <div>
               <dt>{t('credentialDefinitions.table.version')}</dt>
               <dd>{profile.version ?? t('issuanceProfiles.unavailable')}</dd>
+            </div>
+            <div>
+              <dt>{t('issuanceProfiles.identifier')}</dt>
+              <dd>
+                <IssuanceProfileIdentifier profile={profile} />
+              </dd>
             </div>
             {profile.description && (
               <div>

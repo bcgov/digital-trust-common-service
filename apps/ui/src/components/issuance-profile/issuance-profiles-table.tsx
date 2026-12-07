@@ -14,6 +14,7 @@ import {
 import type { CredentialDefinition } from '@/lib/api/resources/credential-definitions';
 import type { IssuanceProfile } from '@/lib/api/resources/issuance-profiles';
 
+import { IssuanceProfileIdentifier } from './issuance-profile-identifier';
 import { IssuanceProfileRowActions } from './issuance-profile-row-actions';
 
 export function IssuanceProfilesTable({
@@ -33,7 +34,7 @@ export function IssuanceProfilesTable({
       <Table
         aria-label={t('issuanceProfiles.title')}
         variant="record"
-        className="min-w-[48rem] table-fixed"
+        className="min-w-[64rem] table-fixed"
       >
         <TableHeader>
           <TableRow>
@@ -42,6 +43,9 @@ export function IssuanceProfilesTable({
             </TableHead>
             <TableHead scope="col" className="w-24">
               {t('credentialDefinitions.table.version')}
+            </TableHead>
+            <TableHead scope="col">
+              {t('issuanceProfiles.identifier')}
             </TableHead>
             <TableHead scope="col" className="w-28">
               {t('issuanceProfiles.protocol')}
@@ -70,8 +74,9 @@ export function IssuanceProfilesTable({
                 <TableCell className="font-bold break-words whitespace-normal">
                   {profile.name}
                 </TableCell>
+                <TableCell>{profile.version}</TableCell>
                 <TableCell className="break-words whitespace-normal">
-                  {profile.version}
+                  <IssuanceProfileIdentifier profile={profile} />
                 </TableCell>
                 <TableCell>
                   {profile.delivery?.protocol

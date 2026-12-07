@@ -23,6 +23,8 @@ import {
   CredentialReadScopeGuard,
 } from './credential-read.controller';
 import { CredentialReadService } from './credential-read.service';
+import { CredentialRevocationPublishController } from './credential-revocation-publish.controller';
+import { CredentialRevocationPublishService } from './credential-revocation-publish.service';
 import { CredentialRevokeController } from './credential-revoke.controller';
 import { CredentialRevokeService } from './credential-revoke.service';
 import { CredentialModule } from './credential.module';
@@ -59,6 +61,7 @@ import { CredentialModule } from './credential.module';
     CredentialOfferController,
     CredentialReadController,
     CredentialRevokeController,
+    CredentialRevocationPublishController,
     CredentialExchangeController,
   ],
   providers: [
@@ -67,6 +70,7 @@ import { CredentialModule } from './credential.module';
     CredentialReadService,
     CredentialReadScopeGuard,
     CredentialRevokeService,
+    CredentialRevocationPublishService,
     CredentialExchangeService,
   ],
 })

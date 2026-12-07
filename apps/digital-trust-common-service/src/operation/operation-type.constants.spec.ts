@@ -15,6 +15,7 @@ describe('operation type constants', () => {
       'credential.reject',
       'credential.revoke',
       'credential.revoke-batch',
+      'credential.revocation-publish',
       'presentation.request',
       'connection.create',
     ]);
@@ -28,6 +29,7 @@ describe('operation type constants', () => {
     [OPERATION_TYPE.CREDENTIAL_REJECT, false],
     [OPERATION_TYPE.CREDENTIAL_REVOKE, false],
     [OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH, true],
+    [OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH, false],
     [OPERATION_TYPE.PRESENTATION_REQUEST, false],
     [OPERATION_TYPE.CONNECTION_CREATE, false],
   ])('isBatchOperationType(%s) is %s', (type, expected) => {
