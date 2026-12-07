@@ -230,6 +230,7 @@ describe('ProtocolStateChange worker (integration)', () => {
       { id: credential.id, tenantId: tenant.id },
       {
         state: CredentialState.ISSUED,
+        issuedAt: new Date(),
         exchangeId: exchange.id,
         metadata: { retained: true },
       },
