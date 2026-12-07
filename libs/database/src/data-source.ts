@@ -50,7 +50,7 @@ import { RestoreIssuanceDeliveryDefault1795099078637 } from './migrations/000046
 import { CreateEmailSendQuotaTable1795195920000 } from './migrations/000047_create-email-send-quota-table';
 import { AddCredentialTenantCreatedIndex1796152524112 } from './migrations/000048_add-credential-tenant-created-index';
 import { AddCredentialStateTimestampsCheck1796416335422 } from './migrations/000049_add-credential-state-timestamps-check';
-import { AddConnectorName1796318684205 } from './migrations/000049_add-connector-name';
+import { AddConnectorName1796318684205 } from './migrations/000050_add-connector-name';
 import { buildSslConfig } from './ssl.util';
 
 export const AppDataSource = new DataSource({
