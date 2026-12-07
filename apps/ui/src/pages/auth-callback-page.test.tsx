@@ -14,6 +14,8 @@ function renderCallback(auth: Partial<AuthContextValue>) {
     status: 'loading',
     isAuthenticated: false,
     isLoading: true,
+    getAccessToken: vi.fn(),
+    refreshAccessToken: vi.fn(),
     login: vi.fn(),
     logout: vi.fn(),
     completeLogin: vi.fn().mockResolvedValue(null),

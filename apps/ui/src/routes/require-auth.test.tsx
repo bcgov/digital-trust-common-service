@@ -14,6 +14,8 @@ function renderGuardedAt(status: AuthStatus, path = '/dashboard') {
     status,
     isAuthenticated: status === 'authenticated',
     isLoading: status === 'loading',
+    getAccessToken: vi.fn(),
+    refreshAccessToken: vi.fn(),
     login: vi.fn(),
     logout: vi.fn(),
     completeLogin: vi.fn(),
