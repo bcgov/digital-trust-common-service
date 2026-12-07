@@ -102,7 +102,7 @@ describe('Credential definition details drawer', () => {
     expect(router.state.location.pathname).toBe('/issuance-profiles');
     await user.click(details.getByText('Close', { selector: 'button' }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
-    expect(screen.getByText('Employee onboarding')).toBeVisible();
+    expect(screen.getByText('Employee onboarding/1.0')).toBeVisible();
   });
 
   it('shows attribute types as badges while retaining other schema details', async () => {
