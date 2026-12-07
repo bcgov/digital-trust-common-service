@@ -12,6 +12,7 @@ import { DomainAuditService } from '../audit-log/domain-audit.service';
 import { transitionConnectionState } from '../connection/connection-state-transition';
 import { ConnectionState } from '../connection/connection.entity';
 import { ConnectionService } from '../connection/connection.service';
+import { CredentialState } from '../credential/credential.entity';
 import { CredentialRepository } from '../credential/credential.repository';
 import {
   CredentialExchangeRepository,
