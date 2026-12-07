@@ -27,6 +27,73 @@ const anonCredsOptions = {
 };
 
 describe('CredentialDefinitionsPage', () => {
+  it('shows connector names instead of types in the table', async () => {
+    server.use(
+      http.get(`${API_BASE_PATH}/tenants/:id/credential-definitions`, () =>
+        HttpResponse.json([
+          {
+            id: 'named',
+            name: 'Named definition',
+            connector_id: connector.id,
+            connector_type: 'traction',
+          },
+          {
+            id: 'unnamed',
+            name: 'Unnamed definition',
+            connector_id: 'unnamed-connector',
+            connector_type: 'traction',
+          },
+          {
+            id: 'missing',
+            name: 'Missing definition',
+            connector_id: 'missing-connector',
+            connector_type: 'traction',
+          },
+        ]),
+      ),
+      http.get(`${API_BASE_PATH}/tenants/:id/connectors`, () =>
+        HttpResponse.json({
+          data: [
+            { ...connector, name: 'primary issuer' },
+            { ...connector, id: 'unnamed-connector', name: null },
+          ],
+        }),
+      ),
+    );
+    const client = createMockAuthClient();
+    await client.login();
+    renderWithAuth(
+      [
+        {
+          path: `/tenants/${tenantId}/credential-definitions`,
+          element: <CredentialDefinitionsPage />,
+        },
+      ],
+      {
+        client,
+        initialEntries: [`/tenants/${tenantId}/credential-definitions`],
+      },
+    );
+
+    const namedRow = (await screen.findByText('Named definition')).closest(
+      'tr',
+    );
+    expect(namedRow).not.toBeNull();
+    const connectorName = await within(namedRow!).findByText('primary issuer');
+    expect(connectorName).toHaveClass('capitalize');
+    expect(within(namedRow!).getByText(connector.endpoint_url)).toBeVisible();
+    expect(within(namedRow!).queryByText('traction')).not.toBeInTheDocument();
+
+    const unnamedRow = screen.getByText('Unnamed definition').closest('tr');
+    expect(unnamedRow).not.toBeNull();
+    expect(within(unnamedRow!).getByText('Unnamed')).toBeVisible();
+    const missingRow = screen.getByText('Missing definition').closest('tr');
+    expect(missingRow).not.toBeNull();
+    expect(
+      within(missingRow!).getByText('Unknown', { selector: 'div' }),
+    ).toBeVisible();
+  });
+
   it('shows access denied and skips draft queries without the admin scope', async () => {
     const client = createMockAuthClient();
     await client.login();
