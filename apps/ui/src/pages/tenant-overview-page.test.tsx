@@ -235,6 +235,130 @@ describe('TenantOverviewPage', () => {
     );
   });
 
+  it('displays and copies the current access token with its expiry', async () => {
+    const user = userEvent.setup();
+    const client = await signedIn();
+    const expiresAt = Math.floor(Date.now() / 1000) + 300;
+    const token = `header.${btoa(JSON.stringify({ exp: expiresAt }))}.signature`;
+    vi.spyOn(client, 'getAccessToken').mockReturnValue(token);
+    vi.spyOn(notify, 'success').mockReturnValue(0);
+    renderOverview(client);
+
+    const button = await screen.findByRole('button', {
+      name: 'Get auth token',
+    });
+    const details = screen
+      .getByRole('heading', { name: 'Details' })
+      .closest('section');
+    expect(details?.querySelector('dl')?.compareDocumentPosition(button)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    await user.click(button);
+    expect(screen.getByRole('dialog', { name: 'Auth token' })).toBeVisible();
+    expect(screen.getByText(token)).toBeVisible();
+    const formattedExpiry = new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium',
+      timeStyle: 'long',
+    }).format(new Date(expiresAt * 1000));
+    expect(screen.getByText(`Expires at ${formattedExpiry}.`)).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Copy token' }));
+    await expect(navigator.clipboard.readText()).resolves.toBe(token);
+    await user.click(screen.getByText('Close', { selector: 'button' }));
+    expect(screen.queryByText(token)).not.toBeInTheDocument();
+  });
+
+  it('warns when the token is expired and belongs to a different tenant', async () => {
+    const user = userEvent.setup();
+    const client = await signedIn();
+    const state = client.getState();
+    client.getState = () => ({
+      ...state,
+      user: state.user && { ...state.user, tenantId: 'other-tenant' },
+    });
+    const token = `header.${btoa(JSON.stringify({ exp: 1 }))}.signature`;
+    vi.spyOn(client, 'getAccessToken').mockReturnValue(token);
+    renderOverview(client);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Get auth token' }),
+    );
+    expect(screen.getByText(/This token has expired/)).toBeVisible();
+    expect(screen.getByText(/active tenant \(other-tenant\)/)).toBeVisible();
+  });
+
+  it('refreshes the session token and updates the expiry and copied value', async () => {
+    const user = userEvent.setup();
+    const client = await signedIn();
+    const oldToken = `header.${btoa(JSON.stringify({ exp: 1 }))}.signature`;
+    const expiresAt = Math.floor(Date.now() / 1000) + 300;
+    const freshToken = `header.${btoa(JSON.stringify({ exp: expiresAt }))}.signature`;
+    vi.spyOn(client, 'getAccessToken').mockReturnValue(oldToken);
+    const refresh = vi.spyOn(client, 'refresh').mockResolvedValue(freshToken);
+    vi.spyOn(notify, 'success').mockReturnValue(0);
+    renderOverview(client);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Get auth token' }),
+    );
+    expect(screen.getByText(/This token has expired/)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Refresh token' }));
+
+    expect(await screen.findByText(freshToken)).toBeVisible();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(oldToken)).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/This token has expired/),
+    ).not.toBeInTheDocument();
+    const formattedExpiry = new Intl.DateTimeFormat('en', {
+      dateStyle: 'medium',
+      timeStyle: 'long',
+    }).format(new Date(expiresAt * 1000));
+    expect(screen.getByText(`Expires at ${formattedExpiry}.`)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Copy token' }));
+    await expect(navigator.clipboard.readText()).resolves.toBe(freshToken);
+  });
+
+  it('reports refresh failure and keeps the existing token visible', async () => {
+    const user = userEvent.setup();
+    const client = await signedIn();
+    vi.spyOn(client, 'getAccessToken').mockReturnValue('existing-token');
+    vi.spyOn(client, 'refresh').mockResolvedValue(null);
+    renderOverview(client);
+
+    await user.click(
+      await screen.findByRole('button', { name: 'Get auth token' }),
+    );
+    await user.click(screen.getByRole('button', { name: 'Refresh token' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Could not refresh the access token. Please sign in again.',
+    );
+    expect(screen.getByText('existing-token')).toBeVisible();
+  });
+
+  it('reports an unavailable token and an unknown expiry', async () => {
+    const user = userEvent.setup();
+    const client = await signedIn();
+    const getToken = vi.spyOn(client, 'getAccessToken').mockReturnValue(null);
+    const errorToast = vi.spyOn(notify, 'danger').mockReturnValue(0);
+    renderOverview(client);
+
+    const button = await screen.findByRole('button', {
+      name: 'Get auth token',
+    });
+    await user.click(button);
+    expect(errorToast).toHaveBeenCalledWith(
+      'Your session token is unavailable. Sign in again and try again.',
+    );
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+    getToken.mockReturnValue('invalid-token');
+    await user.click(button);
+    expect(
+      screen.getByText('The expiration time is unavailable.'),
+    ).toBeVisible();
+  });
+
   it('updates the displayed and copied ID after switching tenants', async () => {
     const agency = mockTenants[1];
     if (!agency?.id) throw new Error('Expected the second mock tenant ID');

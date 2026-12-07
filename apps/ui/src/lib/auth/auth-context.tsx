@@ -98,6 +98,8 @@ function AuthProviderInner({
       status: state.status,
       isAuthenticated: state.status === 'authenticated',
       isLoading: state.status === 'loading',
+      getAccessToken: () => client.getAccessToken(),
+      refreshAccessToken: () => client.refresh(),
       login: (returnTo?: string) => client.login(returnTo),
       logout: () => client.logout(),
       completeLogin: () => client.completeLogin(),
