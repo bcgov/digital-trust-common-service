@@ -206,7 +206,7 @@ export class CredentialRevokeService {
 
       const result = await adapter.revoke(context, externalId);
 
-      // RevocationPort exposes only a final boolean, with no intermediate
+      // RevocationPort exposes only a final revoked/failed status, with no intermediate
       // "pending ledger write" signal, so every resolved call is treated as
       // synchronous/completed. This is a documented limitation until the
       // port grows a pending state (see PR description).
@@ -224,7 +224,7 @@ export class CredentialRevokeService {
       // worker itself uses, so only the caller that actually wins applies
       // its outcome — a loss reports the operation's actual current state
       // instead.
-      if (!result.revoked) {
+      if (result.status === 'failed') {
         const current = await this.dataSource.transaction(async (manager) => {
           const failed = await this.operationService.transitionStateIfForward(
             operation.id,
@@ -268,9 +268,7 @@ export class CredentialRevokeService {
         return current;
       }
 
-      const revokedAt = result.revokedAt
-        ? new Date(result.revokedAt)
-        : new Date();
+      const revokedAt = new Date(result.revokedAt);
 
       // Guarded and dispatched together in one transaction, same rationale
       // as the accept/reject path in CredentialActionService: only the
@@ -293,7 +291,11 @@ export class CredentialRevokeService {
             operation.id,
             OperationState.COMPLETED,
             operationStatesBelow(OperationState.COMPLETED),
-            { ...result },
+            {
+              credentialId: result.credentialId,
+              revoked: true,
+              revokedAt: result.revokedAt,
+            },
             manager,
           );
 
@@ -321,7 +323,7 @@ export class CredentialRevokeService {
               tenantId,
               CredentialState.REVOKED,
               credentialStatesBelow(CredentialState.REVOKED),
-              { revokedAt },
+              { at: revokedAt },
               manager,
             );
 

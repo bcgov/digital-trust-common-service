@@ -17,15 +17,20 @@ export interface DefinitionOptions {
   };
 }
 
-export interface RegistrationSubmission {
-  readonly state: 'finished' | 'wait' | 'action' | 'failed';
+export type RegistrationSubmission = {
   readonly id?: string;
   readonly jobId?: string;
   readonly transactionId?: string;
-  readonly detail?: string;
-  readonly status?: number;
-  readonly backendCode?: string;
-}
+} & (
+  | { readonly state: 'finished'; readonly id: string }
+  | { readonly state: 'wait' | 'action' }
+  | {
+      readonly state: 'failed';
+      readonly detail?: string;
+      readonly status?: number;
+      readonly backendCode?: string;
+    }
+);
 
 /** AnonCreds artifact registration, separate from credential exchanges. */
 export interface AnonCredsRegistrationPort {

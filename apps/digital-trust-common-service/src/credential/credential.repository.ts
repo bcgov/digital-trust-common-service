@@ -134,24 +134,8 @@ export class CredentialRepository {
     });
   }
 
-  public async updateState(
-    id: string,
-    state: CredentialState,
-    timestamps?: { issuedAt?: Date; revokedAt?: Date },
-  ): Promise<void> {
-    await this.repository.update(id, {
-      state,
-      ...(timestamps?.issuedAt !== undefined
-        ? { issuedAt: timestamps.issuedAt }
-        : {}),
-      ...(timestamps?.revokedAt !== undefined
-        ? { revokedAt: timestamps.revokedAt }
-        : {}),
-    });
-  }
-
   /**
-   * Guarded counterpart to updateState for callers where the same logical
+   * Guarded state write for callers where the same logical
    * transition can be delivered more than once concurrently (the
    * protocol.state-change worker, given pg-boss's at-least-once delivery).
    * `fromStates` — the full set of states a forward move into `state` could
@@ -166,6 +150,10 @@ export class CredentialRepository {
    * (or a cross-tenant id) gets `false` and must not repeat any side
    * effects.
    *
+   * `at` is when the transition happened. It is stamped onto `issuedAt` or
+   * `revokedAt` when moving into ISSUED or REVOKED, so neither state can be
+   * written without its timestamp.
+   *
    * `externalId`, when provided, is written atomically with the state in
    * the same guarded UPDATE — see `setExternalId` below for the case where
    * the target state is `OFFERED` itself (never a valid transition target,
@@ -176,11 +164,7 @@ export class CredentialRepository {
     tenantId: string,
     state: CredentialState,
     fromStates: CredentialState[],
-    timestamps?: {
-      issuedAt?: Date;
-      revokedAt?: Date;
-      externalId?: string | null;
-    },
+    changes: { at: Date; externalId?: string | null },
     manager?: EntityManager,
   ): Promise<boolean> {
     const result = await (manager ?? this.repository.manager).update(
@@ -188,14 +172,10 @@ export class CredentialRepository {
       { id, tenantId, state: In(fromStates) },
       {
         state,
-        ...(timestamps?.issuedAt !== undefined
-          ? { issuedAt: timestamps.issuedAt }
-          : {}),
-        ...(timestamps?.revokedAt !== undefined
-          ? { revokedAt: timestamps.revokedAt }
-          : {}),
-        ...(timestamps?.externalId !== undefined
-          ? { externalId: timestamps.externalId }
+        ...(state === CredentialState.ISSUED ? { issuedAt: changes.at } : {}),
+        ...(state === CredentialState.REVOKED ? { revokedAt: changes.at } : {}),
+        ...(changes.externalId !== undefined
+          ? { externalId: changes.externalId }
           : {}),
       },
     );

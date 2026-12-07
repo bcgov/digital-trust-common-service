@@ -86,17 +86,13 @@ export class TractionConnector extends AbstractConnector {
         };
       }
 
-      const result: ConnectorHealthCheckResult = {
-        status: 'healthy',
-        latencyMs,
-      };
       const walletId = await this.readWalletId(response);
 
-      if (walletId !== undefined) {
-        result.agentLogId = walletId;
-      }
-
-      return result;
+      return {
+        status: 'healthy',
+        latencyMs,
+        ...(walletId !== undefined ? { agentLogId: walletId } : {}),
+      };
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
 

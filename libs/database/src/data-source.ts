@@ -49,6 +49,7 @@ import { PersistOperationSteps1794928308442 } from './migrations/000045_persist-
 import { RestoreIssuanceDeliveryDefault1795099078637 } from './migrations/000046_restore-issuance-delivery-default';
 import { CreateEmailSendQuotaTable1795195920000 } from './migrations/000047_create-email-send-quota-table';
 import { AddCredentialTenantCreatedIndex1796152524112 } from './migrations/000048_add-credential-tenant-created-index';
+import { AddCredentialStateTimestampsCheck1796416335422 } from './migrations/000049_add-credential-state-timestamps-check';
 import { buildSslConfig } from './ssl.util';
 
 export const AppDataSource = new DataSource({
@@ -112,6 +113,7 @@ export const AppDataSource = new DataSource({
     DropRedundantExchangeIssueIndex1793375254070,
     CreateEmailSendQuotaTable1795195920000,
     AddCredentialTenantCreatedIndex1796152524112,
+    AddCredentialStateTimestampsCheck1796416335422,
   ],
   ssl: buildSslConfig(
     process.env.DB_SSL,

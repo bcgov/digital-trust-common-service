@@ -35,13 +35,14 @@ export class ConnectorHealthCheckService {
       const result = await manager.check(endpointUrl, { ...credentials });
 
       if (
+        result.status === 'healthy' &&
         result.agentLogId !== undefined &&
         !isValidAgentLogId(result.agentLogId)
       ) {
         this.logger.warn(
           'Connector manager returned an unusable agent log identifier; discarding it.',
         );
-        delete result.agentLogId;
+        return { status: 'healthy', latencyMs: result.latencyMs };
       }
 
       return result;

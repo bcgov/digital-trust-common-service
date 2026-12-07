@@ -5,6 +5,10 @@ export { CredentialFormat } from './enums/credential-format.enum';
 export {
   ConnectionState,
   CredentialExchangeState,
+  hasIssuedCredential,
+  normalizeAgentState,
+  parseAgentState,
+  parseAgentVerified,
   PresentationExchangeState,
 } from './enums/exchange-state.enum';
 

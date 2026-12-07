@@ -366,23 +366,9 @@ export class MockAdapter implements AgentAdapter {
     context: ConnectorContext,
     credentialId: string,
   ): Promise<RevocationResult> {
-    return this.execute('revoke', [context, credentialId], () => {
-      const existingResult = this.revocations.get(credentialId);
-
-      if (existingResult) {
-        return existingResult;
-      }
-
-      const result: RevocationResult = {
-        credentialId,
-        revoked: true,
-        revokedAt: this.createTimestamp(),
-      };
-
-      this.revocations.set(credentialId, result);
-
-      return result;
-    });
+    return this.execute('revoke', [context, credentialId], () =>
+      this.createOrGetRevocationResult(credentialId),
+    );
   }
 
   public async batchRevoke(
@@ -435,8 +421,8 @@ export class MockAdapter implements AgentAdapter {
     }
 
     const result: RevocationResult = {
+      status: 'revoked',
       credentialId,
-      revoked: true,
       revokedAt: this.createTimestamp(),
     };
 

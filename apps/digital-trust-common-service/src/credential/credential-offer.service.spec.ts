@@ -1157,7 +1157,7 @@ describe('CredentialOfferService', () => {
         tenantId,
         CredentialState.FAILED,
         credentialStatesBelow(CredentialState.FAILED),
-        {},
+        { at: expect.any(Date) },
         mockManager,
       );
       expect(mockSendInTransaction).toHaveBeenCalledWith(
