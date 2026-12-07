@@ -1,7 +1,49 @@
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 
+import { ConnectorType } from '../../connection/connection.entity';
+
+import { CreateConnectorCredentialDto } from './create-connector.dto';
 import { UpdateConnectorCredentialDto } from './update-connector.dto';
+
+describe.each([
+  {
+    operation: 'create',
+    build: (name: unknown) =>
+      plainToInstance(CreateConnectorCredentialDto, {
+        name,
+        connector_type: ConnectorType.TRACTION,
+        endpoint_url: 'https://traction.example.com',
+        credentials: { api_key: 'test-placeholder' },
+      }),
+  },
+  {
+    operation: 'update',
+    build: (name: unknown) =>
+      plainToInstance(UpdateConnectorCredentialDto, { name }),
+  },
+])('$operation connector friendly name', ({ build }) => {
+  it.each([undefined, null, 'Primary issuer', 'a'.repeat(255)])(
+    'accepts an optional name of valid length (%p)',
+    async (name) => {
+      await expect(
+        validate(build(name), {
+          whitelist: true,
+          forbidNonWhitelisted: true,
+        }),
+      ).resolves.toHaveLength(0);
+    },
+  );
+
+  it.each(['', 'a'.repeat(256), 42])(
+    'rejects an invalid name (%p)',
+    async (name) => {
+      const errors = await validate(build(name));
+
+      expect(errors).toEqual([expect.objectContaining({ property: 'name' })]);
+    },
+  );
+});
 
 describe('UpdateConnectorDto', () => {
   it('accepts a webhook-secret-only credential update', async () => {

@@ -4,6 +4,18 @@ API client lifecycle, rate limits, errors, CORS and health endpoints.
 
 Back to the [developer guide](../DEVELOPER.md).
 
+## Connector names
+
+Connector create and update requests accept an optional `name` of 1–255
+characters. Existing connectors remain unnamed (`name: null`), and new connectors
+may omit the name. On update, omitting `name` preserves it; sending `name: null`
+clears it. Connector responses include the name or null. A name-only update does
+not contact the connector agent.
+The connector creation drawer and tenant onboarding form accept an optional name.
+The connectors page displays it in the list, details, and delete confirmation.
+Its edit drawer can rename or clear it; name-only edits do not run a connectivity
+test.
+
 ## API client management
 
 The UI's **API integrations** sidebar entry manages the signed-in user's active

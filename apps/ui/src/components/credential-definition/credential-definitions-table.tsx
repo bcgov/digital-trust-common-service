@@ -117,10 +117,10 @@ export function CredentialDefinitionsTable({
               typeof definition.metadata?.description === 'string'
                 ? definition.metadata.description.trim()
                 : '';
-            const connectorUrl = definition.connector_id
+            const connector = definition.connector_id
               ? connectors.find(
                   (connector) => connector.id === definition.connector_id,
-                )?.endpoint_url
+                )
               : undefined;
             const currentStatus = displayStatus(definition);
 
@@ -172,15 +172,16 @@ export function CredentialDefinitionsTable({
                 </TableCell>
                 <TableCell className="whitespace-normal">
                   <div className="capitalize">
-                    {definition.connector_type ??
-                      t('credentialDefinitions.table.unknown')}
+                    {connector
+                      ? (connector.name ?? t('connectors.unnamed'))
+                      : t('credentialDefinitions.table.unknown')}
                   </div>
-                  {connectorUrl && (
+                  {connector?.endpoint_url && (
                     <p
                       className="mt-1 truncate text-label text-(--typography-color-secondary)"
-                      title={connectorUrl}
+                      title={connector.endpoint_url}
                     >
-                      {connectorUrl}
+                      {connector.endpoint_url}
                     </p>
                   )}
                 </TableCell>

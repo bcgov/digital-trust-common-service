@@ -32,10 +32,13 @@ export function ConnectorsTable({
       <Table
         aria-label={t('connectors.title')}
         variant="record"
-        className="min-w-[38rem] table-fixed"
+        className="min-w-[46rem] table-fixed"
       >
         <TableHeader>
           <TableRow>
+            <TableHead scope="col" className="w-40">
+              {t('connectors.name')}
+            </TableHead>
             <TableHead scope="col" className="w-32">
               {t('common.type')}
             </TableHead>
@@ -54,15 +57,20 @@ export function ConnectorsTable({
               key={connector.id}
               className="border-(--surface-color-border-default)"
             >
-              <TableCell>
+              <TableCell className="whitespace-normal break-words font-bold">
                 <div className="flex flex-col items-start gap-2">
-                  <span className="font-bold text-(--typography-color-primary) capitalize">
-                    {connector.connector_type}
+                  <span className="capitalize">
+                    {connector.name ?? t('connectors.unnamed')}
                   </span>
                   {connector.id === defaultConnectorId && (
                     <StaticTag color="blue" label={t('common.default')} />
                   )}
                 </div>
+              </TableCell>
+              <TableCell>
+                <span className="font-bold text-(--typography-color-primary) capitalize">
+                  {connector.connector_type}
+                </span>
               </TableCell>
               <TableCell className="whitespace-normal break-all font-mono text-label leading-6 text-(--typography-color-secondary)">
                 {connector.endpoint_url}
