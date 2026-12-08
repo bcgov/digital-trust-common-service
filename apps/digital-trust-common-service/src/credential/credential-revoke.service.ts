@@ -74,81 +74,39 @@ export class CredentialRevokeService {
           }
         }
 
-        const batch = await this.operationService.createOperation(
-          {
-            tenantId,
-            type: OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH,
-            request: {
-              method: 'POST',
-              path: `${API_BASE_PATH}/tenants/${tenantId}/credentials/revoke`,
-              body: requestBody,
-            },
-          },
-          manager,
-        );
-        const credentials = new Map<string, Credential | null>();
-        for (const credentialId of [...ids].sort()) {
-          credentials.set(
-            credentialId,
-            await this.credentialRepository.findByIdForTenant(
-              credentialId,
-              tenantId,
-              manager,
-            ),
-          );
-        }
-
-        const results: RevokeCredentialResultData[] = [];
-        for (const credentialId of ids) {
-          results.push(
-            await this.markForRevocation(
-              tenantId,
-              credentialId,
-              credentials.get(credentialId) ?? null,
-              now,
-              batch.id,
-              manager,
-            ),
-          );
-        }
-
-        const failed = results.filter((result) => result.status === 'failed');
-        const operation = await this.operationService.transitionState(
-          batch.id,
-          failed.length ? OperationState.FAILED : OperationState.COMPLETED,
-          {
-            total: results.length,
-            completed: results.length - failed.length,
-            failed: failed.length,
-            errors: failed.slice(0, 100).map((result) => ({
-              id: result.operation_id,
-              ...result.error,
-            })),
-            results,
-          },
-          manager,
+        const batchId = await this.createBatch(tenantId, requestBody, manager);
+        const credentials = await this.lockCredentials(tenantId, ids, manager);
+        const results = await this.markBatch(
           tenantId,
+          ids,
+          credentials,
+          now,
+          batchId,
+          manager,
         );
-        const body = OperationResponseDto.fromEntity(operation);
-        const statusCode = HttpStatus.OK;
+        const body = await this.completeBatch(
+          tenantId,
+          batchId,
+          results,
+          manager,
+        );
+        const submission: RevokeCredentialsSubmission = {
+          statusCode: HttpStatus.OK,
+          body,
+        };
 
         if (idempotencyKey !== undefined) {
-          const record = this.idempotencyRepository.create({
+          await this.saveIdempotencyResponse(
             tenantId,
             idempotencyKey,
             requestHash,
-            responseStatus: statusCode,
-            responseBody: {
-              ...body,
-              createdAt: body.createdAt.toISOString(),
-              updatedAt: body.updatedAt.toISOString(),
-            },
-            expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
-          });
-          await this.idempotencyRepository.save(record, manager);
+            submission,
+            now,
+            manager,
+          );
         }
 
-        return { statusCode, body };
+        return submission;
       });
     } catch (error) {
       if (
@@ -169,6 +127,119 @@ export class CredentialRevokeService {
 
       throw error;
     }
+  }
+
+  private async createBatch(
+    tenantId: string,
+    requestBody: { ids: string[]; publish?: boolean },
+    manager: EntityManager,
+  ): Promise<string> {
+    const batch = await this.operationService.createOperation(
+      {
+        tenantId,
+        type: OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH,
+        request: {
+          method: 'POST',
+          path: `${API_BASE_PATH}/tenants/${tenantId}/credentials/revoke`,
+          body: requestBody,
+        },
+      },
+      manager,
+    );
+    return batch.id;
+  }
+
+  private async lockCredentials(
+    tenantId: string,
+    ids: string[],
+    manager: EntityManager,
+  ): Promise<Map<string, Credential | null>> {
+    const credentials = new Map<string, Credential | null>();
+    for (const credentialId of [...ids].sort()) {
+      credentials.set(
+        credentialId,
+        await this.credentialRepository.findByIdForTenant(
+          credentialId,
+          tenantId,
+          manager,
+        ),
+      );
+    }
+    return credentials;
+  }
+
+  private async markBatch(
+    tenantId: string,
+    ids: string[],
+    credentials: Map<string, Credential | null>,
+    now: Date,
+    batchId: string,
+    manager: EntityManager,
+  ): Promise<RevokeCredentialResultData[]> {
+    const results: RevokeCredentialResultData[] = [];
+    for (const credentialId of ids) {
+      results.push(
+        await this.markForRevocation(
+          tenantId,
+          credentialId,
+          credentials.get(credentialId) ?? null,
+          now,
+          batchId,
+          manager,
+        ),
+      );
+    }
+    return results;
+  }
+
+  private async completeBatch(
+    tenantId: string,
+    batchId: string,
+    results: RevokeCredentialResultData[],
+    manager: EntityManager,
+  ): Promise<OperationResponseDto> {
+    const failed = results.filter((result) => result.status === 'failed');
+    const operation = await this.operationService.transitionState(
+      batchId,
+      failed.length ? OperationState.FAILED : OperationState.COMPLETED,
+      {
+        total: results.length,
+        completed: results.length - failed.length,
+        failed: failed.length,
+        errors: failed.slice(0, 100).map((result) => ({
+          id: result.operation_id,
+          ...result.error,
+        })),
+        results,
+      },
+      manager,
+      tenantId,
+    );
+    return OperationResponseDto.fromEntity(operation);
+  }
+
+  private async saveIdempotencyResponse(
+    tenantId: string,
+    idempotencyKey: string,
+    requestHash: string,
+    submission: RevokeCredentialsSubmission,
+    now: Date,
+    manager: EntityManager,
+  ): Promise<void> {
+    const { body, statusCode } = submission;
+    const record = this.idempotencyRepository.create({
+      tenantId,
+      idempotencyKey,
+      requestHash,
+      responseStatus: statusCode,
+      responseBody: {
+        ...body,
+        createdAt: body.createdAt.toISOString(),
+        updatedAt: body.updatedAt.toISOString(),
+      },
+      expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+    });
+    await this.idempotencyRepository.save(record, manager);
   }
 
   private async markForRevocation(
