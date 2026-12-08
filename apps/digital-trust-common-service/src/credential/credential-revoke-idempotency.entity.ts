@@ -7,7 +7,15 @@ import {
   PrimaryGeneratedColumn,
 } from 'typeorm';
 
-import type { RevokeCredentialsResponseData } from './dto/revoke-credentials-response.dto';
+import type { OperationResponseDto } from '../operation/dto/operation-response.dto';
+
+export type StoredRevokeOperation = Omit<
+  OperationResponseDto,
+  'createdAt' | 'updatedAt'
+> & {
+  createdAt: string;
+  updatedAt: string;
+};
 
 export const CREDENTIAL_REVOKE_IDEMPOTENCY_UNIQUE_INDEX =
   'uq_credential_revoke_idempotency_tenant_key';
@@ -36,10 +44,10 @@ export class CredentialRevokeIdempotency {
   public requestHash!: string;
 
   @Column({ name: 'response_status', type: 'smallint' })
-  public responseStatus!: HttpStatus.OK | HttpStatus.ACCEPTED;
+  public responseStatus!: HttpStatus.OK;
 
   @Column({ name: 'response_body', type: 'jsonb' })
-  public responseBody!: RevokeCredentialsResponseData;
+  public responseBody!: StoredRevokeOperation;
 
   @Column({ name: 'expires_at', type: 'timestamptz' })
   public expiresAt!: Date;

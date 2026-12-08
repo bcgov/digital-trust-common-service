@@ -997,6 +997,32 @@ describe('OperationService', () => {
       expect((await service.getForTenant('t1', 'op-1')).result).toEqual(result);
     });
 
+    it.each([OperationState.COMPLETED, OperationState.FAILED])(
+      'preserves revocation batch item outcomes when polling a %s batch',
+      async (state) => {
+        const result = {
+          total: 1,
+          completed: state === OperationState.COMPLETED ? 1 : 0,
+          failed: state === OperationState.FAILED ? 1 : 0,
+          results: [{ credential_id: 'credential-1', status: 'failed' }],
+        };
+        mockFindByIdForTenant.mockResolvedValue(
+          buildOperation({
+            type: OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH,
+            state,
+            viewedAt,
+            result,
+          }),
+        );
+
+        expect((await service.getForTenant('t1', 'op-1')).result).toEqual(
+          result,
+        );
+        expect(mockCountByBatch).not.toHaveBeenCalled();
+        expect(mockFindFailedBatchItems).not.toHaveBeenCalled();
+      },
+    );
+
     it('computes processing batch counters without saving the summary', async () => {
       mockFindByIdForTenant.mockResolvedValue(
         buildOperation({

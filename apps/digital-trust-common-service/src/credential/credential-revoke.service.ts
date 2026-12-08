@@ -7,7 +7,7 @@ import { AuditAction } from '../audit-log/audit-log.entity';
 import { DomainAuditService } from '../audit-log/domain-audit.service';
 import { API_BASE_PATH } from '../common/constants/api-version.constants';
 import { isUniqueConstraintViolation } from '../common/postgres-error';
-import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
+import { OperationResponseDto } from '../operation/dto/operation-response.dto';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
 import { OperationState } from '../operation/operation.entity';
 import { OperationService } from '../operation/operation.service';
@@ -17,23 +17,20 @@ import {
   CredentialRevokeIdempotency,
 } from './credential-revoke-idempotency.entity';
 import { CredentialRevokeIdempotencyRepository } from './credential-revoke-idempotency.repository';
-import { Credential, CredentialState } from './credential.entity';
+import {
+  classifyRevocation,
+  RevocationClassificationKind,
+  REVOCATION_MARK_STATUS,
+} from './credential-revoke.pure';
+import { Credential } from './credential.entity';
 import { CredentialRepository } from './credential.repository';
-import type {
-  RevokeCredentialResultData,
-  RevokeCredentialsResponseData,
-} from './dto/revoke-credentials-response.dto';
+import type { RevokeCredentialResultData } from './dto/revoke-credentials-response.dto';
 
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
-const REVOCATION_MARK_STATUS = 'marked_for_revocation';
-
-const REVOCABLE_FORMATS: ReadonlySet<CredentialDefinitionFormat> = new Set([
-  CredentialDefinitionFormat.ANONCREDS,
-]);
 
 export interface RevokeCredentialsSubmission {
-  statusCode: HttpStatus.OK | HttpStatus.ACCEPTED;
-  body: RevokeCredentialsResponseData;
+  statusCode: HttpStatus.OK;
+  body: OperationResponseDto;
 }
 
 @Injectable()
@@ -50,9 +47,11 @@ export class CredentialRevokeService {
     tenantId: string,
     ids: string[],
     idempotencyKey?: string,
+    publish?: boolean,
   ): Promise<RevokeCredentialsSubmission> {
+    const requestBody = { ids, ...(publish !== undefined ? { publish } : {}) };
     const requestHash = createHash('sha256')
-      .update(JSON.stringify({ ids }))
+      .update(JSON.stringify(requestBody))
       .digest('hex');
     const now = new Date();
 
@@ -75,6 +74,18 @@ export class CredentialRevokeService {
           }
         }
 
+        const batch = await this.operationService.createOperation(
+          {
+            tenantId,
+            type: OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH,
+            request: {
+              method: 'POST',
+              path: `${API_BASE_PATH}/tenants/${tenantId}/credentials/revoke`,
+              body: requestBody,
+            },
+          },
+          manager,
+        );
         const credentials = new Map<string, Credential | null>();
         for (const credentialId of [...ids].sort()) {
           credentials.set(
@@ -94,15 +105,32 @@ export class CredentialRevokeService {
               tenantId,
               credentialId,
               credentials.get(credentialId) ?? null,
+              now,
+              batch.id,
               manager,
             ),
           );
         }
 
-        const body = { results };
-        const statusCode = results.some((result) => result.status === 'pending')
-          ? HttpStatus.ACCEPTED
-          : HttpStatus.OK;
+        const failed = results.filter((result) => result.status === 'failed');
+        const operation = await this.operationService.transitionState(
+          batch.id,
+          failed.length ? OperationState.FAILED : OperationState.COMPLETED,
+          {
+            total: results.length,
+            completed: results.length - failed.length,
+            failed: failed.length,
+            errors: failed.slice(0, 100).map((result) => ({
+              id: result.operation_id,
+              ...result.error,
+            })),
+            results,
+          },
+          manager,
+          tenantId,
+        );
+        const body = OperationResponseDto.fromEntity(operation);
+        const statusCode = HttpStatus.OK;
 
         if (idempotencyKey !== undefined) {
           const record = this.idempotencyRepository.create({
@@ -110,8 +138,12 @@ export class CredentialRevokeService {
             idempotencyKey,
             requestHash,
             responseStatus: statusCode,
-            responseBody: body,
-            expiresAt: new Date(Date.now() + IDEMPOTENCY_TTL_MS),
+            responseBody: {
+              ...body,
+              createdAt: body.createdAt.toISOString(),
+              updatedAt: body.updatedAt.toISOString(),
+            },
+            expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
           });
           await this.idempotencyRepository.save(record, manager);
         }
@@ -130,9 +162,8 @@ export class CredentialRevokeService {
           tenantId,
           idempotencyKey,
         );
-        const replayTime = new Date();
-        if (existing && existing.expiresAt.getTime() > replayTime.getTime()) {
-          return this.replay(existing, requestHash, replayTime);
+        if (existing && existing.expiresAt.getTime() > now.getTime()) {
+          return this.replay(existing, requestHash, now);
         }
       }
 
@@ -144,76 +175,75 @@ export class CredentialRevokeService {
     tenantId: string,
     credentialId: string,
     credential: Credential | null,
+    now: Date,
+    batchId: string,
     manager: EntityManager,
   ): Promise<RevokeCredentialResultData> {
-    if (!credential) {
-      return this.failed(
-        credentialId,
-        'CREDENTIAL_NOT_FOUND',
-        'Credential not found',
+    const classification = classifyRevocation(credential);
+    const request = {
+      tenantId,
+      type: OPERATION_TYPE.CREDENTIAL_REVOKE,
+      batchId,
+      request: {
+        method: 'POST',
+        path: `${API_BASE_PATH}/tenants/${tenantId}/credentials/revoke`,
+        body: { ids: [credentialId] },
+      },
+    };
+    if (classification.kind === RevocationClassificationKind.FAILED) {
+      const operation = await this.operationService.createOperation(
+        request,
+        manager,
       );
-    }
-
-    if (
-      this.hasRevocationMark(credential.metadata) ||
-      credential.state === CredentialState.REVOKED
-    ) {
-      return { credential_id: credentialId, status: REVOCATION_MARK_STATUS };
-    }
-
-    if (credential.state !== CredentialState.ISSUED) {
-      return this.failed(
-        credentialId,
-        'CREDENTIAL_NOT_ISSUED',
-        'Credential is not in an issued state',
+      await this.operationService.transitionState(
+        operation.id,
+        OperationState.FAILED,
+        classification.error,
+        manager,
+        tenantId,
       );
+      return {
+        credential_id: credentialId,
+        status: 'failed',
+        error: classification.error,
+        operation_id: operation.id,
+      };
     }
-
-    if (!REVOCABLE_FORMATS.has(credential.format)) {
-      return this.failed(
-        credentialId,
-        'REVOCATION_NOT_SUPPORTED',
-        `Credential format '${credential.format}' does not support revocation`,
+    if (classification.kind === RevocationClassificationKind.ALREADY_MARKED) {
+      const result = {
+        credential_id: credentialId,
+        status: REVOCATION_MARK_STATUS,
+      } satisfies RevokeCredentialResultData;
+      const operation = await this.operationService.createCompleted(
+        request,
+        result,
+        manager,
       );
+      return { ...result, operation_id: operation.id };
     }
 
-    if (!credential.externalId) {
-      return this.failed(
-        credentialId,
-        'EXTERNAL_CREDENTIAL_ID_MISSING',
-        'Credential has no adapter-assigned identifier',
-      );
-    }
-
-    const requestedAt = new Date().toISOString();
     const result = {
       credential_id: credentialId,
       status: REVOCATION_MARK_STATUS,
     } satisfies RevokeCredentialResultData;
     const operation = await this.operationService.createCompleted(
       {
-        tenantId,
-        type: OPERATION_TYPE.CREDENTIAL_REVOKE,
-        request: {
-          method: 'POST',
-          path: `${API_BASE_PATH}/tenants/${tenantId}/credentials/revoke`,
-          body: { ids: [credentialId] },
-        },
-        externalId: credential.externalId,
+        ...request,
+        externalId: classification.externalId,
       },
       result,
       manager,
     );
 
-    credential.metadata = {
-      ...credential.metadata,
+    classification.credential.metadata = {
+      ...classification.credential.metadata,
       revocation_request: {
         status: REVOCATION_MARK_STATUS,
-        requested_at: requestedAt,
+        requested_at: now.toISOString(),
         operation_id: operation.id,
       },
     };
-    await this.credentialRepository.save(credential, manager);
+    await this.credentialRepository.save(classification.credential, manager);
     await this.domainAudit.emit(
       {
         tenantId,
@@ -228,29 +258,7 @@ export class CredentialRevokeService {
       manager,
     );
 
-    return result;
-  }
-
-  private hasRevocationMark(metadata: Record<string, unknown>): boolean {
-    const revocation = metadata.revocation_request;
-    return (
-      typeof revocation === 'object' &&
-      revocation !== null &&
-      'status' in revocation &&
-      revocation.status === REVOCATION_MARK_STATUS
-    );
-  }
-
-  private failed(
-    credentialId: string,
-    code: string,
-    message: string,
-  ): RevokeCredentialResultData {
-    return {
-      credential_id: credentialId,
-      status: 'failed',
-      error: { code, message },
-    };
+    return { ...result, operation_id: operation.id };
   }
 
   private replay(
@@ -269,9 +277,20 @@ export class CredentialRevokeService {
       });
     }
 
+    const stored = record.responseBody;
+    if (typeof stored.id !== 'string') {
+      throw new ConflictException({
+        code: 'IDEMPOTENCY_KEY_REUSED',
+        message: 'Idempotency-Key cannot be replayed; use a new key',
+      });
+    }
+    const body = Object.assign(new OperationResponseDto(), stored, {
+      createdAt: new Date(stored.createdAt),
+      updatedAt: new Date(stored.updatedAt),
+    });
     return {
       statusCode: record.responseStatus,
-      body: record.responseBody,
+      body,
     };
   }
 }

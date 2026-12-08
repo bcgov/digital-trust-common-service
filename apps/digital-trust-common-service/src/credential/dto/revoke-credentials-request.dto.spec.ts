@@ -21,6 +21,27 @@ describe('RevokeCredentialsRequestDto', () => {
     ).resolves.toHaveLength(0);
   });
 
+  it.each([true, false])('accepts publish: %s', async (publish) => {
+    await expect(
+      check({
+        ids: ['11111111-1111-4111-8111-111111111111'],
+        publish,
+      }),
+    ).resolves.toHaveLength(0);
+  });
+
+  it.each([null, 'true', 1])(
+    'rejects non-boolean publish: %s',
+    async (publish) => {
+      await expect(
+        check({
+          ids: ['11111111-1111-4111-8111-111111111111'],
+          publish,
+        }),
+      ).resolves.not.toHaveLength(0);
+    },
+  );
+
   it('rejects an empty ID list', async () => {
     await expect(check({ ids: [] })).resolves.not.toHaveLength(0);
   });

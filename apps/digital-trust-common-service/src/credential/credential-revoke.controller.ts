@@ -16,7 +16,6 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
-  ApiAcceptedResponse,
   ApiBadRequestResponse,
   ApiBody,
   ApiConflictResponse,
@@ -31,12 +30,12 @@ import type { Response } from 'express';
 
 import { SkipAutoAudit } from '../audit-log/skip-auto-audit.decorator';
 import { API_VERSION } from '../common/constants/api-version.constants';
+import { OperationResponseDto } from '../operation/dto/operation-response.dto';
 import { TenantTierRateLimitGuard } from '../rate-limit/tenant-tier-rate-limit.guard';
 import { TenantStatusGuard } from '../tenant/tenant-status.guard';
 
 import { CredentialRevokeService } from './credential-revoke.service';
 import { RevokeCredentialsRequestDto } from './dto/revoke-credentials-request.dto';
-import { RevokeCredentialsResponseDto } from './dto/revoke-credentials-response.dto';
 
 @SkipAutoAudit()
 @ApiTags('Credentials')
@@ -83,13 +82,8 @@ export class CredentialRevokeController {
     },
   })
   @ApiOkResponse({
-    description:
-      'All credential marking results are final; individual results may have failed',
-    type: RevokeCredentialsResponseDto,
-  })
-  @ApiAcceptedResponse({
-    description: 'At least one credential is pending marking for revocation',
-    type: RevokeCredentialsResponseDto,
+    description: 'Settled batch operation',
+    type: OperationResponseDto,
   })
   @ApiBadRequestResponse({
     description:
@@ -97,14 +91,14 @@ export class CredentialRevokeController {
   })
   @ApiConflictResponse({
     description:
-      'The Idempotency-Key was already used with a different request body',
+      'The Idempotency-Key was used with a different body or its response cannot be replayed',
   })
   public async revoke(
     @Param('tenantId', ParseUUIDPipe) tenantId: string,
     @Body() dto: RevokeCredentialsRequestDto,
     @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<RevokeCredentialsResponseDto> {
+  ): Promise<OperationResponseDto> {
     if (idempotencyKey !== undefined) {
       await new ParseUUIDPipe({ version: '4' }).transform(idempotencyKey, {
         type: 'custom',
@@ -116,10 +110,11 @@ export class CredentialRevokeController {
       tenantId,
       dto.ids,
       idempotencyKey,
+      dto.publish,
     );
 
     res.status(submission.statusCode);
 
-    return RevokeCredentialsResponseDto.from(submission.body);
+    return submission.body;
   }
 }

@@ -1,11 +1,13 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Expose } from 'class-transformer';
 import {
   ArrayMaxSize,
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsBoolean,
   IsUUID,
+  ValidateIf,
 } from 'class-validator';
 
 export class RevokeCredentialsRequestDto {
@@ -26,4 +28,15 @@ export class RevokeCredentialsRequestDto {
   @ArrayUnique((id: string) => id.toLowerCase())
   @IsUUID('4', { each: true })
   public ids!: string[];
+
+  @Expose({ name: 'publish' })
+  @ApiPropertyOptional({
+    name: 'publish',
+    description:
+      'Request immediate publication after marking. Defaults to false; publication is not yet implemented and this option is currently ignored.',
+    type: 'boolean',
+  })
+  @ValidateIf((_object: unknown, value: unknown) => value !== undefined)
+  @IsBoolean()
+  public publish?: boolean;
 }

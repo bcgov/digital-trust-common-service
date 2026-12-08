@@ -10,6 +10,9 @@ import type { Response } from 'express';
 import request from 'supertest';
 
 import { configureApp } from '../app.config';
+import { OperationResponseDto } from '../operation/dto/operation-response.dto';
+import { OPERATION_TYPE } from '../operation/operation-type.constants';
+import { Operation, OperationState } from '../operation/operation.entity';
 import { TenantTierRateLimitGuard } from '../rate-limit/tenant-tier-rate-limit.guard';
 import { TenantStatusGuard } from '../tenant/tenant-status.guard';
 
@@ -30,6 +33,20 @@ describe('CredentialRevokeController', () => {
 
   const tenantId = '123e4567-e89b-42d3-a456-426614174001';
   const credentialId = '123e4567-e89b-42d3-a456-426614174000';
+  const operation = Object.assign(new Operation(), {
+    id: '22222222-2222-4222-8222-222222222222',
+    batchId: null,
+    type: OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH,
+    state: OperationState.COMPLETED,
+    steps: [],
+    createdAt: new Date('2024-01-01T00:00:00.000Z'),
+    updatedAt: new Date('2024-01-01T00:00:00.000Z'),
+    result: {
+      results: [
+        { credential_id: credentialId, status: 'marked_for_revocation' },
+      ],
+    },
+  });
 
   beforeEach(async () => {
     mockRevoke = jest.fn();
@@ -71,11 +88,7 @@ describe('CredentialRevokeController', () => {
   it('passes the batch and idempotency key to the service and responds 200', async () => {
     mockRevoke.mockResolvedValue({
       statusCode: HttpStatus.OK,
-      body: {
-        results: [
-          { credential_id: credentialId, status: 'marked_for_revocation' },
-        ],
-      },
+      body: OperationResponseDto.fromEntity(operation),
     });
 
     const result = await controller.revoke(
@@ -89,51 +102,18 @@ describe('CredentialRevokeController', () => {
       tenantId,
       [credentialId],
       '11111111-1111-4111-8111-111111111111',
+      undefined,
     );
     expect(res.status).toHaveBeenCalledWith(HttpStatus.OK);
-    expect(result.results[0].status).toBe('marked_for_revocation');
-    expect(instanceToPlain(result)).toEqual({
-      results: [
-        {
-          credential_id: credentialId,
-          status: 'marked_for_revocation',
-        },
-      ],
-    });
-  });
-
-  it('responds 202 when at least one mark is pending', async () => {
-    mockRevoke.mockResolvedValue({
-      statusCode: HttpStatus.ACCEPTED,
-      body: {
-        results: [
-          {
-            credential_id: credentialId,
-            status: 'pending',
-            operation_id: '22222222-2222-4222-8222-222222222222',
-          },
-        ],
-      },
-    });
-
-    await controller.revoke(
-      tenantId,
-      { ids: [credentialId] },
-      undefined,
-      res as unknown as Response,
+    expect(instanceToPlain(result)).toEqual(
+      instanceToPlain(OperationResponseDto.fromEntity(operation)),
     );
-
-    expect(res.status).toHaveBeenCalledWith(HttpStatus.ACCEPTED);
   });
 
   it.each([undefined, '11111111-1111-4111-8111-111111111111'])(
     'accepts a request with idempotency key %s',
     async (idempotencyKey) => {
-      const body = {
-        results: [
-          { credential_id: credentialId, status: 'marked_for_revocation' },
-        ],
-      };
+      const body = OperationResponseDto.fromEntity(operation);
       mockRevoke.mockResolvedValue({ statusCode: HttpStatus.OK, body });
       const submission = request(app.getHttpServer())
         .post(`/api/v1/tenants/${tenantId}/credentials/revoke`)
@@ -142,12 +122,20 @@ describe('CredentialRevokeController', () => {
         submission.set('Idempotency-Key', idempotencyKey);
       }
 
-      await submission.expect(HttpStatus.OK, body);
+      const response = await submission.expect(HttpStatus.OK);
+      expect(response.body).toMatchObject({
+        id: operation.id,
+        batch_id: null,
+        type: OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH,
+        state: OperationState.COMPLETED,
+        result: operation.result,
+      });
 
       expect(mockRevoke).toHaveBeenCalledWith(
         tenantId,
         [credentialId],
         idempotencyKey,
+        undefined,
       );
     },
   );

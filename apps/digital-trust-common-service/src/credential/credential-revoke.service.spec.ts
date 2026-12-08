@@ -7,9 +7,13 @@ import { DataSource, EntityManager } from 'typeorm';
 import { AuditAction } from '../audit-log/audit-log.entity';
 import { DomainAuditService } from '../audit-log/domain-audit.service';
 import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
+import { OperationResponseDto } from '../operation/dto/operation-response.dto';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
 import { Operation, OperationState } from '../operation/operation.entity';
-import { OperationService } from '../operation/operation.service';
+import {
+  CreateOperationInput,
+  OperationService,
+} from '../operation/operation.service';
 
 import {
   CREDENTIAL_REVOKE_IDEMPOTENCY_UNIQUE_INDEX,
@@ -29,6 +33,8 @@ describe('CredentialRevokeService', () => {
   let mockDeleteExpired: jest.Mock;
   let mockIdempotencySave: jest.Mock;
   let mockCreateCompleted: jest.Mock;
+  let mockCreateOperation: jest.Mock;
+  let mockTransitionState: jest.Mock;
   let mockAuditEmit: jest.Mock;
   let mockTransaction: jest.Mock;
   const manager = {} as EntityManager;
@@ -55,7 +61,7 @@ describe('CredentialRevokeService', () => {
       ...overrides,
     }) as Credential;
 
-  const buildOperation = (): Operation =>
+  const buildOperation = (overrides: Partial<Operation> = {}): Operation =>
     ({
       id: 'revoke-op-1',
       tenantId,
@@ -69,6 +75,7 @@ describe('CredentialRevokeService', () => {
       expiresAt: new Date('2024-01-04T00:00:00.000Z'),
       createdAt,
       updatedAt: createdAt,
+      ...overrides,
     }) as Operation;
 
   const hashIds = (ids: string[]): string =>
@@ -85,10 +92,19 @@ describe('CredentialRevokeService', () => {
     requestHash,
     responseStatus: HttpStatus.OK,
     responseBody: {
-      results: ids.map((id) => ({
-        credential_id: id,
-        status: 'marked_for_revocation',
-      })),
+      id: 'batch-op-1',
+      batchId: null,
+      type: OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH,
+      state: OperationState.COMPLETED,
+      steps: [],
+      createdAt: createdAt.toISOString(),
+      updatedAt: createdAt.toISOString(),
+      result: {
+        results: ids.map((id) => ({
+          credential_id: id,
+          status: 'marked_for_revocation',
+        })),
+      },
     },
     expiresAt,
     createdAt,
@@ -114,6 +130,34 @@ describe('CredentialRevokeService', () => {
         Promise.resolve(record),
       );
     mockCreateCompleted = jest.fn().mockResolvedValue(buildOperation());
+    let childNumber = 0;
+    mockCreateOperation = jest
+      .fn()
+      .mockImplementation((input: CreateOperationInput) =>
+        Promise.resolve(
+          buildOperation({
+            ...input,
+            id:
+              input.type === OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH
+                ? 'batch-op-1'
+                : `failed-op-${++childNumber}`,
+            state: OperationState.PENDING,
+          }),
+        ),
+      );
+    mockTransitionState = jest.fn().mockImplementation((id, state, result) =>
+      Promise.resolve(
+        buildOperation({
+          id,
+          type:
+            id === 'batch-op-1'
+              ? OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH
+              : OPERATION_TYPE.CREDENTIAL_REVOKE,
+          state,
+          result,
+        }),
+      ),
+    );
     mockAuditEmit = jest.fn().mockResolvedValue(undefined);
     mockTransaction = jest.fn(
       async <T>(callback: (txManager: EntityManager) => Promise<T>) =>
@@ -141,7 +185,11 @@ describe('CredentialRevokeService', () => {
         },
         {
           provide: OperationService,
-          useValue: { createCompleted: mockCreateCompleted },
+          useValue: {
+            createCompleted: mockCreateCompleted,
+            createOperation: mockCreateOperation,
+            transitionState: mockTransitionState,
+          },
         },
         {
           provide: DomainAuditService,
@@ -168,12 +216,21 @@ describe('CredentialRevokeService', () => {
       tenantId,
       manager,
     );
-    expect(response).toEqual({
+    expect(response).toMatchObject({
       statusCode: HttpStatus.OK,
       body: {
-        results: [
-          { credential_id: credentialId, status: 'marked_for_revocation' },
-        ],
+        id: 'batch-op-1',
+        type: OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH,
+        state: OperationState.COMPLETED,
+        result: {
+          results: [
+            {
+              credential_id: credentialId,
+              status: 'marked_for_revocation',
+              operation_id: 'revoke-op-1',
+            },
+          ],
+        },
       },
     });
     expect(credential.state).toBe(CredentialState.ISSUED);
@@ -189,6 +246,7 @@ describe('CredentialRevokeService', () => {
       expect.objectContaining({
         tenantId,
         type: OPERATION_TYPE.CREDENTIAL_REVOKE,
+        batchId: 'batch-op-1',
         request: expect.objectContaining({
           path: '/api/v1/tenants/123e4567-e89b-42d3-a456-426614174001/credentials/revoke',
           body: { ids: [credentialId] },
@@ -209,6 +267,43 @@ describe('CredentialRevokeService', () => {
     );
   });
 
+  it('uses the request start time for every batch mark and idempotency expiry', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2024-01-01T00:00:00.000Z'));
+    try {
+      const first = buildCredential();
+      const second = buildCredential({ id: secondCredentialId });
+      mockFindByIdForTenantForUpdate.mockImplementation((id: string) => {
+        jest.advanceTimersByTime(1000);
+        return Promise.resolve(id === credentialId ? first : second);
+      });
+
+      await service.revoke(
+        tenantId,
+        [credentialId, secondCredentialId],
+        '11111111-1111-4111-8111-111111111111',
+      );
+
+      for (const value of [first, second]) {
+        expect(value.metadata.revocation_request).toMatchObject({
+          requested_at: '2024-01-01T00:00:00.000Z',
+        });
+      }
+      expect(mockDeleteExpired).toHaveBeenCalledWith(
+        tenantId,
+        new Date('2024-01-01T00:00:00.000Z'),
+        manager,
+      );
+      expect(mockIdempotencySave).toHaveBeenCalledWith(
+        expect.objectContaining({
+          expiresAt: new Date('2024-01-02T00:00:00.000Z'),
+        }),
+        manager,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('returns ordered per-item failures without stopping later IDs', async () => {
     const unsupported = buildCredential({
       id: secondCredentialId,
@@ -223,25 +318,114 @@ describe('CredentialRevokeService', () => {
       secondCredentialId,
     ]);
 
-    expect(response.body.results).toEqual([
-      {
-        credential_id: credentialId,
-        status: 'failed',
-        error: {
-          code: 'CREDENTIAL_NOT_FOUND',
-          message: 'Credential not found',
-        },
+    expect(response.body).toMatchObject({
+      state: OperationState.FAILED,
+      result: {
+        results: [
+          {
+            credential_id: credentialId,
+            status: 'failed',
+            operation_id: 'failed-op-1',
+            error: {
+              code: 'CREDENTIAL_NOT_FOUND',
+              message: 'Credential not found',
+            },
+          },
+          {
+            credential_id: secondCredentialId,
+            status: 'failed',
+            operation_id: 'failed-op-2',
+            error: {
+              code: 'REVOCATION_NOT_SUPPORTED',
+              message: "Credential format 'sd-jwt' does not support revocation",
+            },
+          },
+        ],
       },
-      {
-        credential_id: secondCredentialId,
-        status: 'failed',
-        error: {
-          code: 'REVOCATION_NOT_SUPPORTED',
-          message: "Credential format 'sd-jwt' does not support revocation",
-        },
-      },
-    ]);
+    });
     expect(mockFindByIdForTenantForUpdate).toHaveBeenCalledTimes(2);
+  });
+
+  it('links mixed outcomes to the batch while continuing after a failure', async () => {
+    mockFindByIdForTenantForUpdate.mockImplementation((id: string) =>
+      Promise.resolve(id === credentialId ? null : buildCredential({ id })),
+    );
+
+    const response = await service.revoke(tenantId, [
+      credentialId,
+      secondCredentialId,
+    ]);
+
+    expect(response.body).toMatchObject({
+      id: 'batch-op-1',
+      state: OperationState.FAILED,
+      result: {
+        total: 2,
+        completed: 1,
+        failed: 1,
+        errors: [{ id: 'failed-op-1', code: 'CREDENTIAL_NOT_FOUND' }],
+        results: [
+          {
+            credential_id: credentialId,
+            status: 'failed',
+            operation_id: 'failed-op-1',
+          },
+          {
+            credential_id: secondCredentialId,
+            status: 'marked_for_revocation',
+            operation_id: 'revoke-op-1',
+          },
+        ],
+      },
+    });
+    expect(mockCreateCompleted).toHaveBeenCalledWith(
+      expect.objectContaining({ batchId: 'batch-op-1' }),
+      expect.any(Object),
+      manager,
+    );
+    expect(mockTransitionState).toHaveBeenCalledWith(
+      'failed-op-1',
+      OperationState.FAILED,
+      expect.objectContaining({ code: 'CREDENTIAL_NOT_FOUND' }),
+      manager,
+      tenantId,
+    );
+  });
+
+  it('caps the batch error summary without truncating item outcomes', async () => {
+    mockFindByIdForTenantForUpdate.mockResolvedValue(null);
+    const ids = Array.from(
+      { length: 101 },
+      (_, index) => `credential-${index}`,
+    );
+
+    const response = await service.revoke(tenantId, ids);
+
+    expect(response.body).toMatchObject({
+      state: OperationState.FAILED,
+      result: {
+        total: 101,
+        failed: 101,
+        errors: expect.arrayContaining([
+          {
+            id: 'failed-op-1',
+            code: 'CREDENTIAL_NOT_FOUND',
+            message: 'Credential not found',
+          },
+        ]),
+        results: expect.any(Array),
+      },
+    });
+    if (
+      !(response.body instanceof OperationResponseDto) ||
+      !response.body.result ||
+      !('errors' in response.body.result) ||
+      !('results' in response.body.result)
+    ) {
+      throw new Error('Expected batch operation results');
+    }
+    expect(response.body.result.errors).toHaveLength(100);
+    expect(response.body.result.results).toHaveLength(101);
   });
 
   it('treats a previously marked credential as a successful no-op', async () => {
@@ -255,8 +439,14 @@ describe('CredentialRevokeService', () => {
 
     const response = await service.revoke(tenantId, [credentialId]);
 
-    expect(response.body.results[0].status).toBe('marked_for_revocation');
-    expect(mockCreateCompleted).not.toHaveBeenCalled();
+    expect(response.body).toMatchObject({
+      result: {
+        results: [
+          { credential_id: credentialId, status: 'marked_for_revocation' },
+        ],
+      },
+    });
+    expect(mockCreateCompleted).toHaveBeenCalledTimes(1);
     expect(mockCredentialSave).not.toHaveBeenCalled();
   });
 
@@ -282,7 +472,7 @@ describe('CredentialRevokeService', () => {
         idempotencyKey: '11111111-1111-4111-8111-111111111111',
         requestHash: hashIds(ids),
         responseStatus: HttpStatus.OK,
-        responseBody: response.body,
+        responseBody: expect.objectContaining({ id: 'batch-op-1' }),
         expiresAt: expect.any(Date),
       }),
       manager,
@@ -296,9 +486,7 @@ describe('CredentialRevokeService', () => {
 
     mockFindByIdForTenantForUpdate.mockClear();
     mockCreateCompleted.mockClear();
-    mockIdempotencyFind.mockResolvedValue(
-      buildIdempotencyRecord(hashIds(ids), ids),
-    );
+    mockIdempotencyFind.mockResolvedValue(savedRecord);
 
     const replay = await service.revoke(
       tenantId,
@@ -327,6 +515,42 @@ describe('CredentialRevokeService', () => {
     expect(mockFindByIdForTenantForUpdate).not.toHaveBeenCalled();
   });
 
+  it('records publish in the batch request and rejects a different publish value on replay', async () => {
+    mockFindByIdForTenantForUpdate.mockResolvedValue(buildCredential());
+    const key = '11111111-1111-4111-8111-111111111111';
+
+    await service.revoke(tenantId, [credentialId], key, true);
+
+    expect(mockCreateOperation).toHaveBeenCalledWith(
+      expect.objectContaining({
+        type: OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH,
+        request: expect.objectContaining({
+          body: { ids: [credentialId], publish: true },
+        }),
+      }),
+      manager,
+    );
+    mockIdempotencyFind.mockResolvedValue(mockIdempotencySave.mock.calls[0][0]);
+    await expect(
+      service.revoke(tenantId, [credentialId], key, false),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('rejects a stored response that is not an operation', async () => {
+    mockIdempotencyFind.mockResolvedValue({
+      ...buildIdempotencyRecord(hashIds([credentialId]), [credentialId]),
+      responseBody: {},
+    });
+
+    await expect(
+      service.revoke(
+        tenantId,
+        [credentialId],
+        '11111111-1111-4111-8111-111111111111',
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+  });
+
   it('replays the winner when concurrent requests claim the same key', async () => {
     const ids = [credentialId];
     const record = buildIdempotencyRecord(hashIds(ids), ids);
@@ -345,7 +569,10 @@ describe('CredentialRevokeService', () => {
       '11111111-1111-4111-8111-111111111111',
     );
 
-    expect(response.body).toEqual(record.responseBody);
+    expect(response.body).toMatchObject({
+      id: record.responseBody.id,
+      result: record.responseBody.result,
+    });
     expect(response.statusCode).toBe(record.responseStatus);
   });
 });

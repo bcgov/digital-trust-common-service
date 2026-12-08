@@ -423,6 +423,16 @@ export class OperationService {
       operation = await this.applyViewed(operation, signal);
     }
 
+    if (
+      operation.type === OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH &&
+      isTerminalOperationState(operation.state) &&
+      operation.result &&
+      'results' in operation.result &&
+      Array.isArray(operation.result.results)
+    ) {
+      return operation;
+    }
+
     const settled = operation.result;
     const settledCounts =
       isTerminalOperationState(operation.state) &&
