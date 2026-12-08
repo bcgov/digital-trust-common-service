@@ -1,6 +1,6 @@
 import type { RequestContextStore } from '@app/common/context/request-context.interface';
 import { RequestContextService } from '@app/common/context/request-context.service';
-import { PgBossService } from '@app/pg-boss';
+import { PgBossService, QUEUE_DEFINITIONS } from '@app/pg-boss';
 import { Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -154,6 +154,19 @@ describe('JobsService', () => {
       expect.objectContaining({
         retryLimit: 0,
         retryBackoff: false,
+        policy: 'stately',
+      }),
+    );
+  });
+
+  it('creates the issuance queue with credential-scoped stately singletons and retries', async () => {
+    await service.ensureQueues();
+
+    expect(createQueue).toHaveBeenCalledWith(
+      'credential.issuance',
+      expect.objectContaining({
+        retryLimit: 5,
+        retryBackoff: true,
         policy: 'stately',
       }),
     );
@@ -317,11 +330,10 @@ describe('JobsService', () => {
   it('should only create queues once under concurrent ensureQueues calls', async () => {
     await Promise.all([service.ensureQueues(), service.ensureQueues()]);
 
-    // 10 queues + 10 DLQs
-    expect(createQueue).toHaveBeenCalledTimes(20);
+    expect(createQueue).toHaveBeenCalledTimes(QUEUE_DEFINITIONS.length * 2);
 
     await service.ensureQueues();
-    expect(createQueue).toHaveBeenCalledTimes(20);
+    expect(createQueue).toHaveBeenCalledTimes(QUEUE_DEFINITIONS.length * 2);
   });
 
   it('should retry ensureQueues after a previous failure', async () => {
@@ -332,8 +344,7 @@ describe('JobsService', () => {
     await expect(service.ensureQueues()).rejects.toThrow('transient');
     await expect(service.ensureQueues()).resolves.toBeUndefined();
 
-    // First attempt fails mid-way after 1 call; second attempt creates 20.
-    expect(createQueue).toHaveBeenCalledTimes(21);
+    expect(createQueue).toHaveBeenCalledTimes(1 + QUEUE_DEFINITIONS.length * 2);
   });
 
   it('should propagate errors from pg-boss', async () => {

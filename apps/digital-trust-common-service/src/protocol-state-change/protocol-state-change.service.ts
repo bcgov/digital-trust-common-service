@@ -12,6 +12,7 @@ import { DomainAuditService } from '../audit-log/domain-audit.service';
 import { transitionConnectionState } from '../connection/connection-state-transition';
 import { ConnectionState } from '../connection/connection.entity';
 import { ConnectionService } from '../connection/connection.service';
+import { CredentialState } from '../credential/credential.entity';
 import { CredentialRepository } from '../credential/credential.repository';
 import {
   CredentialExchangeRepository,
@@ -191,6 +192,7 @@ export class ProtocolStateChangeService {
           data,
           outcome,
           manager,
+          exchangeTransition,
         );
 
         matched = credentialOutcome.matched || matched;
@@ -528,6 +530,7 @@ export class ProtocolStateChangeService {
     data: ProtocolStateChangeJobData,
     outcome: ProtocolOutcome,
     manager: EntityManager,
+    exchangeTransition: ExchangeTransition | null,
   ): Promise<ApplyOutcomeResult> {
     if (outcome.kind !== 'credential') {
       return { matched: false, transitioned: false };
@@ -550,6 +553,20 @@ export class ProtocolStateChangeService {
       { at: new Date() },
       manager,
     );
+
+    if (
+      outcome.credentialState === CredentialState.ISSUED &&
+      (won ||
+        (credential.state === CredentialState.ISSUED &&
+          exchangeTransition?.to === CredentialExchangeState.Done))
+    ) {
+      await this.jobsService.sendInTransaction(
+        manager,
+        JOB_QUEUES.CREDENTIAL_ISSUANCE,
+        { tenantId: data.tenantId, credentialId: credential.id },
+        { singletonKey: credential.id },
+      );
+    }
 
     if (!won) {
       return { matched: true, transitioned: false };

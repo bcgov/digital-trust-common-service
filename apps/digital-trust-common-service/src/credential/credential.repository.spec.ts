@@ -9,6 +9,7 @@ describe('CredentialRepository', () => {
   let repository: CredentialRepository;
   let mockRepo: jest.Mocked<Partial<Repository<Credential>>>;
   let mockManagerUpdate: jest.Mock;
+  let mockManagerSave: jest.Mock;
 
   beforeEach(async () => {
     mockRepo = {
@@ -20,6 +21,7 @@ describe('CredentialRepository', () => {
       count: jest.fn(),
       manager: {
         update: (mockManagerUpdate = jest.fn()),
+        save: (mockManagerSave = jest.fn()),
       } as unknown as Repository<Credential>['manager'],
     };
 
@@ -78,6 +80,48 @@ describe('CredentialRepository', () => {
     expect(mockRepo.findOne).toHaveBeenCalledWith({
       where: { id: 'cred-1', tenantId: 't1' },
     });
+  });
+
+  it('findByIdForTenant locks a tenant-scoped row with a transaction manager', async () => {
+    const txFindOne = jest.fn().mockResolvedValue(null);
+    const txGetRepository = jest.fn().mockReturnValue({ findOne: txFindOne });
+    const txManager = {
+      getRepository: txGetRepository,
+    } as unknown as EntityManager;
+
+    await expect(
+      repository.findByIdForTenant('cred-1', 't1', txManager),
+    ).resolves.toBeNull();
+
+    expect(txGetRepository).toHaveBeenCalledWith(Credential);
+    expect(txFindOne).toHaveBeenCalledWith({
+      where: { id: 'cred-1', tenantId: 't1' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(mockRepo.findOne).not.toHaveBeenCalled();
+  });
+
+  it('save persists through the given transaction manager', async () => {
+    const credential = { id: 'cred-1' } as Credential;
+    const txSave = jest.fn().mockResolvedValue(credential);
+    const txManager = {
+      save: txSave,
+    } as unknown as EntityManager;
+
+    await expect(repository.save(credential, txManager)).resolves.toBe(
+      credential,
+    );
+    expect(txSave).toHaveBeenCalledWith(credential);
+    expect(mockManagerSave).not.toHaveBeenCalled();
+    expect(mockRepo.save).not.toHaveBeenCalled();
+  });
+
+  it('save uses the repository manager when no transaction is supplied', async () => {
+    const credential = { id: 'cred-1' } as Credential;
+    mockManagerSave.mockResolvedValue(credential);
+
+    await expect(repository.save(credential)).resolves.toBe(credential);
+    expect(mockManagerSave).toHaveBeenCalledWith(credential);
   });
 
   it('findByProfile filters by issuance profile', async () => {

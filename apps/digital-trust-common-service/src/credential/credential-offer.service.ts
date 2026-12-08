@@ -586,6 +586,14 @@ export class CredentialOfferService {
                   `despite Operation '${operation.id}' winning its own guard`,
               );
             }
+            if (outcome.credentialState === CredentialState.ISSUED) {
+              await this.jobsService.sendInTransaction(
+                manager,
+                JOB_QUEUES.CREDENTIAL_ISSUANCE,
+                { tenantId, credentialId: credential.id },
+                { singletonKey: credential.id },
+              );
+            }
           } else {
             // OFFERED is never a valid guarded-transition target (see
             // credential.repository.ts's setExternalId doc comment), so the
