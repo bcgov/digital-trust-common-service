@@ -6,7 +6,6 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
-  IsUUID,
   ValidateIf,
 } from 'class-validator';
 
