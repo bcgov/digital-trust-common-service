@@ -112,10 +112,9 @@ export class CredentialRepository {
   }
 
   /**
-   * Tenant-scoped lookup backing the revoke endpoint. The tenant filter
-   * lives in the WHERE clause rather than a post-load comparison so another
-   * tenant's credential id is indistinguishable from a missing row, matching
-   * OperationRepository.findByIdForTenant.
+   * Tenant-scoped lookup. The tenant filter lives in the WHERE clause rather
+   * than a post-load comparison so another tenant's credential id is
+   * indistinguishable from a missing row.
    * A transaction manager enables a pessimistic write lock.
    */
   public async findByIdForTenant(
@@ -133,11 +132,55 @@ export class CredentialRepository {
     return await this.repository.findOne({ where: { id, tenantId } });
   }
 
+  public async findByIdsForTenantForUpdate(
+    ids: string[],
+    tenantId: string,
+    manager: EntityManager,
+  ): Promise<Credential[]> {
+    return await manager
+      .getRepository(Credential)
+      .createQueryBuilder('credential')
+      .where('credential.tenant_id = :tenantId', { tenantId })
+      .andWhere('credential.id IN (:...ids)', { ids })
+      .orderBy('credential.id', 'ASC')
+      .setLock('pessimistic_write')
+      .getMany();
+  }
+
   public async save(
     credential: Credential,
     manager?: EntityManager,
   ): Promise<Credential> {
     return await (manager ?? this.repository.manager).save(credential);
+  }
+
+  public async saveRevocationMarks(
+    tenantId: string,
+    credentials: Credential[],
+    manager: EntityManager,
+  ): Promise<void> {
+    if (credentials.length === 0) return;
+
+    const metadataById = Object.fromEntries(
+      credentials.map((credential) => [credential.id, credential.metadata]),
+    );
+    const result = await manager
+      .getRepository(Credential)
+      .createQueryBuilder()
+      .update(Credential)
+      .set({ metadata: () => 'CAST(:metadataById AS jsonb) -> "id"::text' })
+      .where('tenant_id = :tenantId', { tenantId })
+      .andWhere('id IN (:...ids)', {
+        ids: credentials.map((credential) => credential.id),
+      })
+      .setParameter('metadataById', JSON.stringify(metadataById))
+      .execute();
+
+    if (result.affected !== credentials.length) {
+      throw new Error(
+        'Failed to update all tenant credential revocation marks',
+      );
+    }
   }
 
   public async findByProfile(

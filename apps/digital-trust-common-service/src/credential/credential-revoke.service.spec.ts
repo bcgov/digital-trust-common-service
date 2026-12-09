@@ -12,6 +12,7 @@ import { OPERATION_TYPE } from '../operation/operation-type.constants';
 import { Operation, OperationState } from '../operation/operation.entity';
 import {
   CreateOperationInput,
+  CreateTerminalOperationInput,
   OperationService,
 } from '../operation/operation.service';
 
@@ -26,20 +27,22 @@ import { CredentialRepository } from './credential.repository';
 
 describe('CredentialRevokeService', () => {
   let service: CredentialRevokeService;
-  let mockFindByIdForTenantForUpdate: jest.Mock;
-  let mockCredentialSave: jest.Mock;
+  let mockFindByIdsForTenantForUpdate: jest.Mock;
+  let mockSaveRevocationMarks: jest.Mock;
   let mockIdempotencyCreate: jest.Mock;
   let mockIdempotencyFind: jest.Mock;
   let mockDeleteExpired: jest.Mock;
   let mockIdempotencySave: jest.Mock;
-  let mockCreateCompleted: jest.Mock;
+  let mockCreateTerminalOperations: jest.Mock;
   let mockCreateOperation: jest.Mock;
   let mockTransitionState: jest.Mock;
+  let mockGetTenantContext: jest.Mock;
   let mockAuditEmit: jest.Mock;
   let mockTransaction: jest.Mock;
   const manager = {} as EntityManager;
 
   const tenantId = '123e4567-e89b-42d3-a456-426614174001';
+  const context = { tenantId, config: {}, manager };
   const credentialId = '123e4567-e89b-42d3-a456-426614174000';
   const secondCredentialId = '123e4567-e89b-42d3-a456-426614174002';
   const createdAt = new Date('2024-01-01T00:00:00.000Z');
@@ -111,12 +114,8 @@ describe('CredentialRevokeService', () => {
   });
 
   beforeEach(async () => {
-    mockFindByIdForTenantForUpdate = jest.fn();
-    mockCredentialSave = jest
-      .fn()
-      .mockImplementation((credential: Credential) =>
-        Promise.resolve(credential),
-      );
+    mockFindByIdsForTenantForUpdate = jest.fn();
+    mockSaveRevocationMarks = jest.fn().mockResolvedValue(undefined);
     mockIdempotencyCreate = jest
       .fn()
       .mockImplementation(
@@ -129,18 +128,15 @@ describe('CredentialRevokeService', () => {
       .mockImplementation((record: CredentialRevokeIdempotency) =>
         Promise.resolve(record),
       );
-    mockCreateCompleted = jest.fn().mockResolvedValue(buildOperation());
-    let childNumber = 0;
+    mockCreateTerminalOperations = jest.fn().mockResolvedValue(undefined);
+    mockGetTenantContext = jest.fn().mockResolvedValue(context);
     mockCreateOperation = jest
       .fn()
       .mockImplementation((input: CreateOperationInput) =>
         Promise.resolve(
           buildOperation({
             ...input,
-            id:
-              input.type === OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH
-                ? 'batch-op-1'
-                : `failed-op-${++childNumber}`,
+            id: 'batch-op-1',
             state: OperationState.PENDING,
           }),
         ),
@@ -170,8 +166,8 @@ describe('CredentialRevokeService', () => {
         {
           provide: CredentialRepository,
           useValue: {
-            findByIdForTenant: mockFindByIdForTenantForUpdate,
-            save: mockCredentialSave,
+            findByIdsForTenantForUpdate: mockFindByIdsForTenantForUpdate,
+            saveRevocationMarks: mockSaveRevocationMarks,
           },
         },
         {
@@ -186,9 +182,10 @@ describe('CredentialRevokeService', () => {
         {
           provide: OperationService,
           useValue: {
-            createCompleted: mockCreateCompleted,
+            createTerminalOperations: mockCreateTerminalOperations,
             createOperation: mockCreateOperation,
             transitionState: mockTransitionState,
+            getTenantContext: mockGetTenantContext,
           },
         },
         {
@@ -207,12 +204,14 @@ describe('CredentialRevokeService', () => {
 
   it('marks a credential in metadata without publishing or changing its state', async () => {
     const credential = buildCredential({ metadata: { retained: true } });
-    mockFindByIdForTenantForUpdate.mockResolvedValue(credential);
+    mockFindByIdsForTenantForUpdate.mockResolvedValue([credential]);
 
     const response = await service.revoke(tenantId, [credentialId]);
+    const [operation] = mockCreateTerminalOperations.mock
+      .calls[0][0] as CreateTerminalOperationInput[];
 
-    expect(mockFindByIdForTenantForUpdate).toHaveBeenCalledWith(
-      credentialId,
+    expect(mockFindByIdsForTenantForUpdate).toHaveBeenCalledWith(
+      [credentialId],
       tenantId,
       manager,
     );
@@ -227,7 +226,7 @@ describe('CredentialRevokeService', () => {
             {
               credential_id: credentialId,
               status: 'marked_for_revocation',
-              operation_id: 'revoke-op-1',
+              operation_id: operation.id,
             },
           ],
         },
@@ -239,23 +238,25 @@ describe('CredentialRevokeService', () => {
       retained: true,
       revocation_request: {
         status: 'marked_for_revocation',
-        operation_id: 'revoke-op-1',
+        operation_id: operation.id,
       },
     });
-    expect(mockCreateCompleted).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tenantId,
-        type: OPERATION_TYPE.CREDENTIAL_REVOKE,
-        batchId: 'batch-op-1',
-        request: expect.objectContaining({
-          path: '/api/v1/tenants/123e4567-e89b-42d3-a456-426614174001/credentials/revoke',
-          body: { ids: [credentialId] },
-        }),
-      }),
-      { credential_id: credentialId, status: 'marked_for_revocation' },
+    expect(operation).toMatchObject({
+      tenantId,
+      type: OPERATION_TYPE.CREDENTIAL_REVOKE,
+      batchId: 'batch-op-1',
+      state: OperationState.COMPLETED,
+      result: { credential_id: credentialId, status: 'marked_for_revocation' },
+      request: {
+        path: '/api/v1/tenants/123e4567-e89b-42d3-a456-426614174001/credentials/revoke',
+        body: { ids: [credentialId] },
+      },
+    });
+    expect(mockSaveRevocationMarks).toHaveBeenCalledWith(
+      tenantId,
+      [credential],
       manager,
     );
-    expect(mockCredentialSave).toHaveBeenCalledWith(credential, manager);
     expect(mockAuditEmit).toHaveBeenCalledWith(
       expect.objectContaining({
         tenantId,
@@ -272,9 +273,9 @@ describe('CredentialRevokeService', () => {
     try {
       const first = buildCredential();
       const second = buildCredential({ id: secondCredentialId });
-      mockFindByIdForTenantForUpdate.mockImplementation((id: string) => {
-        jest.advanceTimersByTime(1000);
-        return Promise.resolve(id === credentialId ? first : second);
+      mockFindByIdsForTenantForUpdate.mockImplementation(() => {
+        jest.advanceTimersByTime(2000);
+        return Promise.resolve([first, second]);
       });
 
       await service.revoke(
@@ -309,14 +310,14 @@ describe('CredentialRevokeService', () => {
       id: secondCredentialId,
       format: CredentialDefinitionFormat.SD_JWT,
     });
-    mockFindByIdForTenantForUpdate.mockImplementation(async (id: string) =>
-      id === credentialId ? null : Promise.resolve(unsupported),
-    );
+    mockFindByIdsForTenantForUpdate.mockResolvedValue([unsupported]);
 
     const response = await service.revoke(tenantId, [
       credentialId,
       secondCredentialId,
     ]);
+    const operations = mockCreateTerminalOperations.mock
+      .calls[0][0] as CreateTerminalOperationInput[];
 
     expect(response.body).toMatchObject({
       state: OperationState.FAILED,
@@ -325,7 +326,7 @@ describe('CredentialRevokeService', () => {
           {
             credential_id: credentialId,
             status: 'failed',
-            operation_id: 'failed-op-1',
+            operation_id: operations[0].id,
             error: {
               code: 'CREDENTIAL_NOT_FOUND',
               message: 'Credential not found',
@@ -334,7 +335,7 @@ describe('CredentialRevokeService', () => {
           {
             credential_id: secondCredentialId,
             status: 'failed',
-            operation_id: 'failed-op-2',
+            operation_id: operations[1].id,
             error: {
               code: 'REVOCATION_NOT_SUPPORTED',
               message: "Credential format 'sd-jwt' does not support revocation",
@@ -343,18 +344,20 @@ describe('CredentialRevokeService', () => {
         ],
       },
     });
-    expect(mockFindByIdForTenantForUpdate).toHaveBeenCalledTimes(2);
+    expect(mockFindByIdsForTenantForUpdate).toHaveBeenCalledTimes(1);
   });
 
   it('links mixed outcomes to the batch while continuing after a failure', async () => {
-    mockFindByIdForTenantForUpdate.mockImplementation((id: string) =>
-      Promise.resolve(id === credentialId ? null : buildCredential({ id })),
-    );
+    mockFindByIdsForTenantForUpdate.mockResolvedValue([
+      buildCredential({ id: secondCredentialId }),
+    ]);
 
     const response = await service.revoke(tenantId, [
       credentialId,
       secondCredentialId,
     ]);
+    const operations = mockCreateTerminalOperations.mock
+      .calls[0][0] as CreateTerminalOperationInput[];
 
     expect(response.body).toMatchObject({
       id: 'batch-op-1',
@@ -363,43 +366,108 @@ describe('CredentialRevokeService', () => {
         total: 2,
         completed: 1,
         failed: 1,
-        errors: [{ id: 'failed-op-1', code: 'CREDENTIAL_NOT_FOUND' }],
+        errors: [{ id: operations[0].id, code: 'CREDENTIAL_NOT_FOUND' }],
         results: [
           {
             credential_id: credentialId,
             status: 'failed',
-            operation_id: 'failed-op-1',
+            operation_id: operations[0].id,
           },
           {
             credential_id: secondCredentialId,
             status: 'marked_for_revocation',
-            operation_id: 'revoke-op-1',
+            operation_id: operations[1].id,
           },
         ],
       },
     });
-    expect(mockCreateCompleted).toHaveBeenCalledWith(
-      expect.objectContaining({ batchId: 'batch-op-1' }),
-      expect.any(Object),
-      manager,
-    );
-    expect(mockTransitionState).toHaveBeenCalledWith(
-      'failed-op-1',
-      OperationState.FAILED,
-      expect.objectContaining({ code: 'CREDENTIAL_NOT_FOUND' }),
-      manager,
+    expect(operations).toMatchObject([
+      {
+        batchId: 'batch-op-1',
+        state: OperationState.FAILED,
+        result: { code: 'CREDENTIAL_NOT_FOUND' },
+      },
+      { batchId: 'batch-op-1', state: OperationState.COMPLETED },
+    ]);
+  });
+
+  it('locks 500 IDs once and preserves request order and UUID casing', async () => {
+    const ids = Array.from({ length: 500 }, (_, index) => {
+      const suffix = String(index + 1).padStart(12, '0');
+      return `123e4567-e89b-42d3-a456-${suffix}`.toUpperCase();
+    });
+    const first = buildCredential({ id: ids[0].toLowerCase() });
+    const last = buildCredential({ id: ids[499].toLowerCase() });
+    mockFindByIdsForTenantForUpdate.mockResolvedValue([last, first]);
+
+    const response = await service.revoke(tenantId, ids);
+
+    expect(mockFindByIdsForTenantForUpdate).toHaveBeenCalledTimes(1);
+    expect(mockGetTenantContext).toHaveBeenCalledTimes(1);
+    expect(mockGetTenantContext).toHaveBeenCalledWith(tenantId, manager);
+    expect(mockCreateOperation).toHaveBeenCalledTimes(1);
+    expect(mockCreateTerminalOperations).toHaveBeenCalledTimes(1);
+    const [operations, batchCreatedAt, operationContext] =
+      mockCreateTerminalOperations.mock.calls[0] as [
+        CreateTerminalOperationInput[],
+        Date,
+        typeof context,
+      ];
+    expect(operations).toHaveLength(500);
+    expect(batchCreatedAt).toEqual(createdAt);
+    expect(operationContext).toBe(context);
+    expect(mockSaveRevocationMarks).toHaveBeenCalledWith(
       tenantId,
+      [first, last],
+      manager,
     );
+    expect(mockTransitionState).toHaveBeenCalledTimes(1);
+    expect(mockFindByIdsForTenantForUpdate).toHaveBeenCalledWith(
+      ids,
+      tenantId,
+      manager,
+    );
+    expect(response.body.result).toMatchObject({
+      total: 500,
+      completed: 2,
+      failed: 498,
+    });
+    const results = response.body.result;
+    if (
+      !results ||
+      !('results' in results) ||
+      !Array.isArray(results.results)
+    ) {
+      throw new Error('Expected batch results');
+    }
+    expect(results.results).toHaveLength(500);
+    for (const [index, result] of results.results.entries()) {
+      expect(result).toMatchObject({ credential_id: ids[index] });
+    }
+    expect(results.results[0]).toMatchObject({
+      credential_id: ids[0],
+      status: 'marked_for_revocation',
+    });
+    expect(results.results[1]).toMatchObject({
+      credential_id: ids[1],
+      status: 'failed',
+    });
+    expect(results.results[499]).toMatchObject({
+      credential_id: ids[499],
+      status: 'marked_for_revocation',
+    });
   });
 
   it('caps the batch error summary without truncating item outcomes', async () => {
-    mockFindByIdForTenantForUpdate.mockResolvedValue(null);
+    mockFindByIdsForTenantForUpdate.mockResolvedValue([]);
     const ids = Array.from(
       { length: 101 },
       (_, index) => `credential-${index}`,
     );
 
     const response = await service.revoke(tenantId, ids);
+    const operations = mockCreateTerminalOperations.mock
+      .calls[0][0] as CreateTerminalOperationInput[];
 
     expect(response.body).toMatchObject({
       state: OperationState.FAILED,
@@ -408,7 +476,7 @@ describe('CredentialRevokeService', () => {
         failed: 101,
         errors: expect.arrayContaining([
           {
-            id: 'failed-op-1',
+            id: operations[0].id,
             code: 'CREDENTIAL_NOT_FOUND',
             message: 'Credential not found',
           },
@@ -429,13 +497,13 @@ describe('CredentialRevokeService', () => {
   });
 
   it('treats a previously marked credential as a successful no-op', async () => {
-    mockFindByIdForTenantForUpdate.mockResolvedValue(
+    mockFindByIdsForTenantForUpdate.mockResolvedValue([
       buildCredential({
         metadata: {
           revocation_request: { status: 'marked_for_revocation' },
         },
       }),
-    );
+    ]);
 
     const response = await service.revoke(tenantId, [credentialId]);
 
@@ -446,13 +514,46 @@ describe('CredentialRevokeService', () => {
         ],
       },
     });
-    expect(mockCreateCompleted).toHaveBeenCalledTimes(1);
-    expect(mockCredentialSave).not.toHaveBeenCalled();
+    expect(mockCreateTerminalOperations).toHaveBeenCalledTimes(1);
+    expect(mockSaveRevocationMarks).toHaveBeenCalledWith(tenantId, [], manager);
+    expect(mockAuditEmit).not.toHaveBeenCalled();
+  });
+
+  it('marks a repeated credential only once while returning an operation per item', async () => {
+    const credential = buildCredential();
+    mockFindByIdsForTenantForUpdate.mockResolvedValue([credential]);
+
+    const response = await service.revoke(tenantId, [
+      credentialId,
+      credentialId.toUpperCase(),
+    ]);
+    const operations = mockCreateTerminalOperations.mock
+      .calls[0][0] as CreateTerminalOperationInput[];
+
+    expect(operations).toHaveLength(2);
+    expect(operations[0].id).not.toBe(operations[1].id);
+    expect(operations[0].externalId).toBe(credential.externalId);
+    expect(operations[1].externalId).toBeUndefined();
+    expect(response.body.result).toMatchObject({
+      results: [
+        { credential_id: credentialId, operation_id: operations[0].id },
+        {
+          credential_id: credentialId.toUpperCase(),
+          operation_id: operations[1].id,
+        },
+      ],
+    });
+    expect(mockSaveRevocationMarks).toHaveBeenCalledWith(
+      tenantId,
+      [credential],
+      manager,
+    );
+    expect(mockAuditEmit).toHaveBeenCalledTimes(1);
   });
 
   it('persists and replays the original response for 24 hours', async () => {
     const ids = [credentialId];
-    mockFindByIdForTenantForUpdate.mockResolvedValue(buildCredential());
+    mockFindByIdsForTenantForUpdate.mockResolvedValue([buildCredential()]);
 
     const response = await service.revoke(
       tenantId,
@@ -484,8 +585,9 @@ describe('CredentialRevokeService', () => {
       Date.now() + 24 * 60 * 60 * 1000,
     );
 
-    mockFindByIdForTenantForUpdate.mockClear();
-    mockCreateCompleted.mockClear();
+    mockFindByIdsForTenantForUpdate.mockClear();
+    mockCreateTerminalOperations.mockClear();
+    mockGetTenantContext.mockClear();
     mockIdempotencyFind.mockResolvedValue(savedRecord);
 
     const replay = await service.revoke(
@@ -496,8 +598,9 @@ describe('CredentialRevokeService', () => {
 
     expect(replay.body).toEqual(response.body);
     expect(replay.statusCode).toBe(response.statusCode);
-    expect(mockFindByIdForTenantForUpdate).not.toHaveBeenCalled();
-    expect(mockCreateCompleted).not.toHaveBeenCalled();
+    expect(mockFindByIdsForTenantForUpdate).not.toHaveBeenCalled();
+    expect(mockCreateTerminalOperations).not.toHaveBeenCalled();
+    expect(mockGetTenantContext).not.toHaveBeenCalled();
   });
 
   it('rejects reusing a key with a different request body', async () => {
@@ -512,11 +615,11 @@ describe('CredentialRevokeService', () => {
         '11111111-1111-4111-8111-111111111111',
       ),
     ).rejects.toBeInstanceOf(ConflictException);
-    expect(mockFindByIdForTenantForUpdate).not.toHaveBeenCalled();
+    expect(mockFindByIdsForTenantForUpdate).not.toHaveBeenCalled();
   });
 
   it('records publish in the batch request and rejects a different publish value on replay', async () => {
-    mockFindByIdForTenantForUpdate.mockResolvedValue(buildCredential());
+    mockFindByIdsForTenantForUpdate.mockResolvedValue([buildCredential()]);
     const key = '11111111-1111-4111-8111-111111111111';
 
     await service.revoke(tenantId, [credentialId], key, true);
@@ -529,6 +632,7 @@ describe('CredentialRevokeService', () => {
         }),
       }),
       manager,
+      context,
     );
     mockIdempotencyFind.mockResolvedValue(mockIdempotencySave.mock.calls[0][0]);
     await expect(

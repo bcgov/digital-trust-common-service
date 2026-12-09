@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import { ConflictException, HttpStatus, Injectable } from '@nestjs/common';
 import { DataSource, EntityManager } from 'typeorm';
@@ -9,8 +9,12 @@ import { API_BASE_PATH } from '../common/constants/api-version.constants';
 import { isUniqueConstraintViolation } from '../common/postgres-error';
 import { OperationResponseDto } from '../operation/dto/operation-response.dto';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
-import { OperationState } from '../operation/operation.entity';
-import { OperationService } from '../operation/operation.service';
+import { Operation, OperationState } from '../operation/operation.entity';
+import {
+  CreateTerminalOperationInput,
+  OperationService,
+  OperationTenantContext,
+} from '../operation/operation.service';
 
 import {
   CREDENTIAL_REVOKE_IDEMPOTENCY_UNIQUE_INDEX,
@@ -31,6 +35,12 @@ const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 export interface RevokeCredentialsSubmission {
   statusCode: HttpStatus.OK;
   body: OperationResponseDto;
+}
+
+interface PlannedRevocation {
+  operation: CreateTerminalOperationInput;
+  result: RevokeCredentialResultData;
+  credential?: Credential;
 }
 
 @Injectable()
@@ -74,21 +84,25 @@ export class CredentialRevokeService {
           }
         }
 
-        const batchId = await this.createBatch(tenantId, requestBody, manager);
+        const context = await this.operationService.getTenantContext(
+          tenantId,
+          manager,
+        );
+        const batch = await this.createBatch(tenantId, requestBody, context);
         const credentials = await this.lockCredentials(tenantId, ids, manager);
         const results = await this.markBatch(
           tenantId,
           ids,
           credentials,
           now,
-          batchId,
-          manager,
+          batch,
+          context,
         );
         const body = await this.completeBatch(
           tenantId,
-          batchId,
+          batch.id,
           results,
-          manager,
+          context,
         );
         const submission: RevokeCredentialsSubmission = {
           statusCode: HttpStatus.OK,
@@ -132,9 +146,9 @@ export class CredentialRevokeService {
   private async createBatch(
     tenantId: string,
     requestBody: { ids: string[]; publish?: boolean },
-    manager: EntityManager,
-  ): Promise<string> {
-    const batch = await this.operationService.createOperation(
+    context: OperationTenantContext,
+  ): Promise<Operation> {
+    return this.operationService.createOperation(
       {
         tenantId,
         type: OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH,
@@ -144,9 +158,9 @@ export class CredentialRevokeService {
           body: requestBody,
         },
       },
-      manager,
+      context.manager,
+      context,
     );
-    return batch.id;
   }
 
   private async lockCredentials(
@@ -154,18 +168,18 @@ export class CredentialRevokeService {
     ids: string[],
     manager: EntityManager,
   ): Promise<Map<string, Credential | null>> {
-    const credentials = new Map<string, Credential | null>();
-    for (const credentialId of [...ids].sort()) {
-      credentials.set(
-        credentialId,
-        await this.credentialRepository.findByIdForTenant(
-          credentialId,
-          tenantId,
-          manager,
-        ),
+    const credentials =
+      await this.credentialRepository.findByIdsForTenantForUpdate(
+        ids,
+        tenantId,
+        manager,
       );
-    }
-    return credentials;
+    return new Map(
+      credentials.map((credential) => [
+        credential.id.toLowerCase(),
+        credential,
+      ]),
+    );
   }
 
   private async markBatch(
@@ -173,30 +187,55 @@ export class CredentialRevokeService {
     ids: string[],
     credentials: Map<string, Credential | null>,
     now: Date,
-    batchId: string,
-    manager: EntityManager,
+    batch: Operation,
+    context: OperationTenantContext,
   ): Promise<RevokeCredentialResultData[]> {
-    const results: RevokeCredentialResultData[] = [];
-    for (const credentialId of ids) {
-      results.push(
-        await this.markForRevocation(
+    const planned = ids.map((credentialId) =>
+      this.planRevocation(
+        tenantId,
+        credentialId,
+        credentials.get(credentialId.toLowerCase()) ?? null,
+        now,
+        batch.id,
+      ),
+    );
+    await this.operationService.createTerminalOperations(
+      planned.map((item) => item.operation),
+      batch.createdAt,
+      context,
+    );
+    const marked = planned.filter(
+      (item): item is PlannedRevocation & { credential: Credential } =>
+        item.credential !== undefined,
+    );
+    await this.credentialRepository.saveRevocationMarks(
+      tenantId,
+      marked.map((item) => item.credential),
+      context.manager,
+    );
+    for (const item of marked) {
+      await this.domainAudit.emit(
+        {
           tenantId,
-          credentialId,
-          credentials.get(credentialId) ?? null,
-          now,
-          batchId,
-          manager,
-        ),
+          action: AuditAction.REVOKE,
+          resourceType: 'credential',
+          resourceId: item.result.credential_id,
+          metadata: {
+            state: OperationState.COMPLETED,
+            status: REVOCATION_MARK_STATUS,
+          },
+        },
+        context.manager,
       );
     }
-    return results;
+    return planned.map((item) => item.result);
   }
 
   private async completeBatch(
     tenantId: string,
     batchId: string,
     results: RevokeCredentialResultData[],
-    manager: EntityManager,
+    context: OperationTenantContext,
   ): Promise<OperationResponseDto> {
     const failed = results.filter((result) => result.status === 'failed');
     const operation = await this.operationService.transitionState(
@@ -212,8 +251,10 @@ export class CredentialRevokeService {
         })),
         results,
       },
-      manager,
+      context.manager,
       tenantId,
+      undefined,
+      context,
     );
     return OperationResponseDto.fromEntity(operation);
   }
@@ -242,16 +283,17 @@ export class CredentialRevokeService {
     await this.idempotencyRepository.save(record, manager);
   }
 
-  private async markForRevocation(
+  private planRevocation(
     tenantId: string,
     credentialId: string,
     credential: Credential | null,
     now: Date,
     batchId: string,
-    manager: EntityManager,
-  ): Promise<RevokeCredentialResultData> {
+  ): PlannedRevocation {
     const classification = classifyRevocation(credential);
+    const operationId = randomUUID();
     const request = {
+      id: operationId,
       tenantId,
       type: OPERATION_TYPE.CREDENTIAL_REVOKE,
       batchId,
@@ -262,74 +304,52 @@ export class CredentialRevokeService {
       },
     };
     if (classification.kind === RevocationClassificationKind.FAILED) {
-      const operation = await this.operationService.createOperation(
-        request,
-        manager,
-      );
-      await this.operationService.transitionState(
-        operation.id,
-        OperationState.FAILED,
-        classification.error,
-        manager,
-        tenantId,
-      );
       return {
-        credential_id: credentialId,
-        status: 'failed',
-        error: classification.error,
-        operation_id: operation.id,
+        operation: {
+          ...request,
+          state: OperationState.FAILED,
+          result: classification.error,
+        },
+        result: {
+          credential_id: credentialId,
+          status: 'failed',
+          error: classification.error,
+          operation_id: operationId,
+        },
       };
     }
-    if (classification.kind === RevocationClassificationKind.ALREADY_MARKED) {
-      const result = {
-        credential_id: credentialId,
-        status: REVOCATION_MARK_STATUS,
-      } satisfies RevokeCredentialResultData;
-      const operation = await this.operationService.createCompleted(
-        request,
-        result,
-        manager,
-      );
-      return { ...result, operation_id: operation.id };
-    }
-
     const result = {
       credential_id: credentialId,
       status: REVOCATION_MARK_STATUS,
     } satisfies RevokeCredentialResultData;
-    const operation = await this.operationService.createCompleted(
-      {
-        ...request,
-        externalId: classification.externalId,
-      },
+    const operation: CreateTerminalOperationInput = {
+      ...request,
+      state: OperationState.COMPLETED,
       result,
-      manager,
-    );
+      ...(classification.kind === RevocationClassificationKind.MARKABLE
+        ? { externalId: classification.externalId }
+        : {}),
+    };
+    if (classification.kind === RevocationClassificationKind.ALREADY_MARKED) {
+      return {
+        operation,
+        result: { ...result, operation_id: operationId },
+      };
+    }
 
     classification.credential.metadata = {
       ...classification.credential.metadata,
       revocation_request: {
         status: REVOCATION_MARK_STATUS,
         requested_at: now.toISOString(),
-        operation_id: operation.id,
+        operation_id: operationId,
       },
     };
-    await this.credentialRepository.save(classification.credential, manager);
-    await this.domainAudit.emit(
-      {
-        tenantId,
-        action: AuditAction.REVOKE,
-        resourceType: 'credential',
-        resourceId: credentialId,
-        metadata: {
-          state: OperationState.COMPLETED,
-          status: REVOCATION_MARK_STATUS,
-        },
-      },
-      manager,
-    );
-
-    return { ...result, operation_id: operation.id };
+    return {
+      operation,
+      result: { ...result, operation_id: operationId },
+      credential: classification.credential,
+    };
   }
 
   private replay(

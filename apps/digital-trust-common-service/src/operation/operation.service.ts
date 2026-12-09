@@ -47,6 +47,18 @@ export interface CreateOperationInput {
   steps?: OperationStep[];
 }
 
+export interface CreateTerminalOperationInput extends CreateOperationInput {
+  id: string;
+  state: OperationState.COMPLETED | OperationState.FAILED;
+  result: OperationResult;
+}
+
+export interface OperationTenantContext {
+  readonly tenantId: string;
+  readonly config: Record<string, unknown>;
+  readonly manager: EntityManager;
+}
+
 export interface PaginatedOperations {
   data: Operation[];
   pagination: {
@@ -87,12 +99,48 @@ export class OperationService {
     return computeOperationExpiresAt(state, createdAt, viewedAt, tenantConfig);
   }
 
+  public async getTenantContext(
+    tenantId: string,
+    manager: EntityManager,
+  ): Promise<OperationTenantContext> {
+    if (!manager.queryRunner?.isTransactionActive) {
+      throw new Error(
+        'Operation tenant context requires an active transaction',
+      );
+    }
+    const tenant = await this.tenants.findById(tenantId, manager);
+    return { tenantId: tenant.id, config: tenant.config, manager };
+  }
+
+  private async getTenantConfig(
+    tenantId: string,
+    manager?: EntityManager,
+    context?: OperationTenantContext,
+  ): Promise<Record<string, unknown>> {
+    if (context) {
+      if (
+        context.manager !== manager ||
+        !manager.queryRunner?.isTransactionActive ||
+        context.tenantId.toLowerCase() !== tenantId.toLowerCase()
+      ) {
+        throw new Error('Operation tenant context does not match the request');
+      }
+      return context.config;
+    }
+    return (await this.tenants.findById(tenantId, manager)).config;
+  }
+
   public async createOperation(
     input: CreateOperationInput,
     manager?: EntityManager,
+    context?: OperationTenantContext,
   ): Promise<Operation> {
     const now = new Date();
-    const tenant = await this.tenants.findById(input.tenantId, manager);
+    const tenantConfig = await this.getTenantConfig(
+      input.tenantId,
+      manager,
+      context,
+    );
 
     // On create the operation is pending: expires_at = created_at +
     // tenant.config.operation_ttl.pending_stale (default 24h), resolved via
@@ -113,7 +161,7 @@ export class OperationService {
         OperationState.PENDING,
         now,
         null,
-        tenant.config,
+        tenantConfig,
       ),
     });
 
@@ -124,9 +172,14 @@ export class OperationService {
     input: CreateOperationInput,
     result: OperationResult,
     manager?: EntityManager,
+    context?: OperationTenantContext,
   ): Promise<Operation> {
     const now = new Date();
-    const tenant = await this.tenants.findById(input.tenantId, manager);
+    const tenantConfig = await this.getTenantConfig(
+      input.tenantId,
+      manager,
+      context,
+    );
     const operation = this.operations.create({
       tenantId: input.tenantId,
       type: input.type,
@@ -141,12 +194,58 @@ export class OperationService {
         OperationState.COMPLETED,
         now,
         null,
-        tenant.config,
+        tenantConfig,
       ),
     });
     const saved = await this.operations.save(operation, manager);
     this.recordTerminalOutcome(saved.type, saved.state, manager);
     return saved;
+  }
+
+  public async createTerminalOperations(
+    inputs: CreateTerminalOperationInput[],
+    // PostgreSQL uses one creation timestamp for all inserts in a transaction.
+    transactionCreatedAt: Date,
+    context: OperationTenantContext,
+  ): Promise<void> {
+    const tenantConfig = await this.getTenantConfig(
+      context.tenantId,
+      context.manager,
+      context,
+    );
+    const now = new Date();
+    const operations = inputs.map((input) => {
+      if (input.tenantId.toLowerCase() !== context.tenantId.toLowerCase()) {
+        throw new Error('Operation tenant context does not match the request');
+      }
+      return this.operations.create({
+        id: input.id,
+        tenantId: input.tenantId,
+        type: input.type,
+        request: input.request,
+        batchId: input.batchId ?? null,
+        externalId: input.externalId ?? null,
+        exchangeId: input.exchangeId ?? null,
+        state: input.state,
+        result: input.result,
+        steps: input.steps ?? [],
+        expiresAt: this.computeExpiresAt(
+          input.state,
+          input.state === OperationState.FAILED ? transactionCreatedAt : now,
+          null,
+          tenantConfig,
+        ),
+      });
+    });
+
+    await this.operations.insertMany(operations, context.manager);
+    for (const operation of operations) {
+      this.recordTerminalOutcome(
+        operation.type,
+        operation.state,
+        context.manager,
+      );
+    }
   }
 
   public updateStepsIfActive(
@@ -578,7 +677,11 @@ export class OperationService {
     manager?: EntityManager,
     tenantId?: string,
     steps?: OperationStep[],
+    context?: OperationTenantContext,
   ): Promise<Operation> {
+    if (context && (!manager || !tenantId)) {
+      throw new Error('Operation tenant context requires a tenant-scoped read');
+    }
     const operation =
       manager && tenantId
         ? await manager.findOne(Operation, { where: { id, tenantId } })
@@ -588,7 +691,11 @@ export class OperationService {
       throw new NotFoundException('Operation not found');
     }
 
-    const tenant = await this.tenants.findById(operation.tenantId, manager);
+    const tenantConfig = await this.getTenantConfig(
+      operation.tenantId,
+      manager,
+      context,
+    );
 
     operation.state = state;
 
@@ -603,7 +710,7 @@ export class OperationService {
       state,
       operation.createdAt,
       operation.viewedAt,
-      tenant.config,
+      tenantConfig,
     );
 
     const saved = await this.operations.save(operation, manager);
