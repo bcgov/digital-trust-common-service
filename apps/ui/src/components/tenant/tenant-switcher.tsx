@@ -194,7 +194,7 @@ export function TenantSwitcher() {
                   isDisabled={isDisabled}
                 >
                   <span
-                    className={`flex min-w-0 flex-1 flex-col items-start text-left ${inactiveStatus ? 'opacity-50' : ''}`}
+                    className={`flex min-w-0 flex-1 flex-col items-start text-left ${inactiveStatus && isDisabled ? 'opacity-50' : ''}`}
                   >
                     <span className="w-full truncate text-body leading-6 font-bold text-black">
                       {entry.name}
