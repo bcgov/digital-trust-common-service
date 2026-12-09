@@ -457,6 +457,7 @@
     "tenantId": "Identifiant du tenant",
     "tenantIdCopied": "Identifiant du tenant copié.",
     "tenantIdCopyFailed": "Impossible de copier l'identifiant du tenant. Sélectionnez-le et copiez-le manuellement.",
+    "viewTenantLogs": "Consulter les journaux du tenant",
     "verifyPresentation": "Verify presentation",
     "token": {
       "get": "Obtenir le jeton d'authentification",

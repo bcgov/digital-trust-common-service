@@ -36,6 +36,10 @@ describe('TenantLayout', () => {
     expect(
       await screen.findByRole('heading', { name: 'Acme Ministry' }),
     ).toBeInTheDocument();
+    const logsLink = screen.getByRole('link', { name: 'View tenant logs' });
+    expect(logsLink).toHaveAttribute('href', '#');
+    expect(logsLink).toHaveClass('bcds-react-aria-Link');
+    expect(logsLink.querySelector('svg')).toBeInTheDocument();
     expect(screen.getByText('overview content')).toBeInTheDocument();
     expect(
       screen.queryByRole('navigation', { name: 'Tenant sections' }),
@@ -62,6 +66,9 @@ describe('TenantLayout', () => {
     });
     expect(router.state.historyAction).toBe('REPLACE');
     expect(await screen.findByText('connections content')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'View tenant logs' }),
+    ).not.toBeInTheDocument();
   });
 
   it('omits the tenant heading on the users page', async () => {
