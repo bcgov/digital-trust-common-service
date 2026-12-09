@@ -134,7 +134,7 @@ describe('credential revocation request migration', () => {
     await migration.up(runner);
     await runner.query(
       `INSERT INTO credential (id, tenant_id, state, revocation_requested_at)
-       VALUES (1, $1, 'issued', $2)`,
+       VALUES (1, $1, 'issued', $2)
       [randomUUID(), requestedAt],
     );
     await expect(migration.down(runner)).rejects.toThrow(
