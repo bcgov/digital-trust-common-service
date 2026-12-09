@@ -101,6 +101,40 @@ describe('CredentialRepository', () => {
     expect(mockRepo.findOne).not.toHaveBeenCalled();
   });
 
+  it('locks the tenant-scoped ID set in database UUID order using one query', async () => {
+    const rows = [{ id: 'cred-1' }] as Credential[];
+    const query = {
+      where: jest.fn().mockReturnThis(),
+      andWhere: jest.fn().mockReturnThis(),
+      orderBy: jest.fn().mockReturnThis(),
+      setLock: jest.fn().mockReturnThis(),
+      getMany: jest.fn().mockResolvedValue(rows),
+    };
+    const createQueryBuilder = jest.fn().mockReturnValue(query);
+    const getRepository = jest.fn().mockReturnValue({ createQueryBuilder });
+    const manager = { getRepository } as unknown as EntityManager;
+    const ids = ['cred-2', 'cred-1'];
+
+    await expect(
+      repository.findByIdsForTenantForUpdate(ids, 't1', manager),
+    ).resolves.toBe(rows);
+
+    expect(getRepository).toHaveBeenCalledWith(Credential);
+    expect(createQueryBuilder).toHaveBeenCalledTimes(1);
+    expect(query.where).toHaveBeenCalledWith(
+      'credential.tenant_id = :tenantId',
+      {
+        tenantId: 't1',
+      },
+    );
+    expect(query.andWhere).toHaveBeenCalledWith('credential.id IN (:...ids)', {
+      ids,
+    });
+    expect(query.orderBy).toHaveBeenCalledWith('credential.id', 'ASC');
+    expect(query.setLock).toHaveBeenCalledWith('pessimistic_write');
+    expect(query.getMany).toHaveBeenCalledTimes(1);
+  });
+
   it('save persists through the given transaction manager', async () => {
     const credential = { id: 'cred-1' } as Credential;
     const txSave = jest.fn().mockResolvedValue(credential);

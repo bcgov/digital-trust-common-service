@@ -27,6 +27,7 @@ describe('OperationService', () => {
   let service: OperationService;
   let mockCreate: jest.Mock;
   let mockSave: jest.Mock;
+  let mockInsertMany: jest.Mock;
   let mockFindById: jest.Mock;
   let mockFindByIdForTenant: jest.Mock;
   let mockMarkFirstView: jest.Mock;
@@ -71,6 +72,7 @@ describe('OperationService', () => {
   beforeEach(async () => {
     mockCreate = jest.fn();
     mockSave = jest.fn();
+    mockInsertMany = jest.fn().mockResolvedValue(undefined);
     mockFindById = jest.fn();
     mockFindByIdForTenant = jest.fn();
     mockMarkFirstView = jest.fn();
@@ -88,6 +90,7 @@ describe('OperationService', () => {
     const mockRepository = {
       create: mockCreate,
       save: mockSave,
+      insertMany: mockInsertMany,
       findById: mockFindById,
       findByIdForTenant: mockFindByIdForTenant,
       markFirstView: mockMarkFirstView,
@@ -206,6 +209,267 @@ describe('OperationService', () => {
 
     expect(mockTenantFindById).toHaveBeenCalledWith('t1', manager);
     expect(mockSave).toHaveBeenCalledWith(expect.anything(), manager);
+  });
+
+  it('reuses one transaction-scoped tenant lookup for operation TTLs and metrics', async () => {
+    jest.useFakeTimers().setSystemTime(createdAt);
+    const findOne = jest.fn().mockResolvedValue(buildOperation());
+    const manager = {
+      queryRunner: { isTransactionActive: true },
+      findOne,
+    } as EntityManager;
+    mockTenantFindById.mockResolvedValue({
+      id: 't1',
+      config: {
+        operation_ttl: {
+          pending_stale: '2h',
+          completed_unviewed: '10h',
+          failed_unviewed: '3d',
+        },
+      },
+    });
+    mockCreate.mockImplementation((value: Operation) => value);
+    mockSave.mockImplementation((value: Operation) => Promise.resolve(value));
+    const input = {
+      tenantId: 't1',
+      type: OPERATION_TYPE.CREDENTIAL_REVOKE,
+      request: baseRequest,
+    };
+
+    const context = await service.getTenantContext('t1', manager);
+    const pending = await service.createOperation(input, manager, context);
+    const completed = await service.createCompleted(
+      input,
+      { status: 'marked' },
+      manager,
+      context,
+    );
+    const failed = await service.transitionState(
+      'op-1',
+      OperationState.FAILED,
+      { code: 'FAILED', message: 'Failed' },
+      manager,
+      't1',
+      undefined,
+      context,
+    );
+
+    expect(mockTenantFindById).toHaveBeenCalledTimes(1);
+    expect(mockTenantFindById).toHaveBeenCalledWith('t1', manager);
+    expect(pending.expiresAt).toEqual(
+      new Date(createdAt.getTime() + 2 * HOUR_MS),
+    );
+    expect(completed.expiresAt).toEqual(
+      new Date(createdAt.getTime() + 10 * HOUR_MS),
+    );
+    expect(failed.expiresAt).toEqual(
+      new Date(createdAt.getTime() + 3 * DAY_MS),
+    );
+    expect(findOne).toHaveBeenCalledWith(Operation, {
+      where: { id: 'op-1', tenantId: 't1' },
+    });
+    expect(mockSave).toHaveBeenCalledTimes(3);
+    for (const call of mockSave.mock.calls) {
+      expect(call[1]).toBe(manager);
+    }
+    expect(mockRecordCredentialOperation).toHaveBeenCalledWith(
+      OPERATION_TYPE.CREDENTIAL_REVOKE,
+      'completed',
+      manager,
+    );
+    expect(mockRecordCredentialOperation).toHaveBeenCalledWith(
+      OPERATION_TYPE.CREDENTIAL_OFFER,
+      'failed',
+      manager,
+    );
+  });
+
+  it('rejects tenant contexts used with a different tenant or transaction', async () => {
+    const manager = {
+      queryRunner: { isTransactionActive: true },
+      findOne: jest.fn().mockResolvedValue(buildOperation({ tenantId: 't2' })),
+    } as EntityManager;
+    const otherManager = {
+      queryRunner: { isTransactionActive: true },
+    } as EntityManager;
+    const context = await service.getTenantContext('t1', manager);
+    const input = {
+      tenantId: 't2',
+      type: OPERATION_TYPE.CREDENTIAL_REVOKE,
+      request: baseRequest,
+    };
+
+    await expect(
+      service.createOperation(input, manager, context),
+    ).rejects.toThrow('Operation tenant context does not match');
+    await expect(
+      service.createCompleted(input, {}, manager, context),
+    ).rejects.toThrow('Operation tenant context does not match');
+    await expect(
+      service.transitionState(
+        'op-1',
+        OperationState.FAILED,
+        {},
+        manager,
+        't2',
+        undefined,
+        context,
+      ),
+    ).rejects.toThrow('Operation tenant context does not match');
+    await expect(
+      service.createOperation(
+        { ...input, tenantId: 't1' },
+        otherManager,
+        context,
+      ),
+    ).rejects.toThrow('Operation tenant context does not match');
+    await expect(
+      service.transitionState(
+        'op-1',
+        OperationState.FAILED,
+        {},
+        manager,
+        undefined,
+        undefined,
+        context,
+      ),
+    ).rejects.toThrow('Operation tenant context requires a tenant-scoped read');
+    expect(mockSave).not.toHaveBeenCalled();
+  });
+
+  it('requires an active transaction and preserves missing tenant errors', async () => {
+    const inactive = {
+      queryRunner: { isTransactionActive: false },
+    } as EntityManager;
+    await expect(service.getTenantContext('t1', inactive)).rejects.toThrow(
+      'Operation tenant context requires an active transaction',
+    );
+
+    const runner = { isTransactionActive: true };
+    const manager = { queryRunner: runner } as EntityManager;
+    const context = await service.getTenantContext('t1', manager);
+    runner.isTransactionActive = false;
+    await expect(
+      service.createOperation(
+        {
+          tenantId: 't1',
+          type: OPERATION_TYPE.CREDENTIAL_REVOKE,
+          request: baseRequest,
+        },
+        manager,
+        context,
+      ),
+    ).rejects.toThrow('Operation tenant context does not match');
+
+    runner.isTransactionActive = true;
+    mockTenantFindById.mockRejectedValue(
+      new NotFoundException('Tenant not found'),
+    );
+    await expect(service.getTenantContext('missing', manager)).rejects.toThrow(
+      NotFoundException,
+    );
+  });
+
+  it('bulk inserts terminal operations with tenant TTLs and transaction-aware metrics', async () => {
+    jest.useFakeTimers().setSystemTime(new Date(createdAt.getTime() + HOUR_MS));
+    const manager = {
+      queryRunner: { isTransactionActive: true },
+    } as EntityManager;
+    mockTenantFindById.mockResolvedValue({
+      id: 't1',
+      config: {
+        operation_ttl: { completed_unviewed: '10h', failed_unviewed: '3d' },
+      },
+    });
+    mockCreate.mockImplementation((value: Operation) => value);
+    const context = await service.getTenantContext('t1', manager);
+    const input = {
+      tenantId: 't1',
+      type: OPERATION_TYPE.CREDENTIAL_REVOKE,
+      request: baseRequest,
+      batchId: 'batch-1',
+    };
+
+    await service.createTerminalOperations(
+      [
+        {
+          ...input,
+          id: 'completed-1',
+          state: OperationState.COMPLETED,
+          result: { status: 'marked' },
+        },
+        {
+          ...input,
+          id: 'failed-1',
+          state: OperationState.FAILED,
+          result: { code: 'FAILED', message: 'Failed' },
+        },
+      ],
+      createdAt,
+      context,
+    );
+
+    expect(mockTenantFindById).toHaveBeenCalledTimes(1);
+    expect(mockInsertMany).toHaveBeenCalledWith(
+      [
+        expect.objectContaining({
+          id: 'completed-1',
+          state: OperationState.COMPLETED,
+          expiresAt: new Date(createdAt.getTime() + 11 * HOUR_MS),
+        }),
+        expect.objectContaining({
+          id: 'failed-1',
+          state: OperationState.FAILED,
+          expiresAt: new Date(createdAt.getTime() + 3 * DAY_MS),
+        }),
+      ],
+      manager,
+    );
+    expect(mockRecordCredentialOperation).toHaveBeenCalledTimes(2);
+    expect(mockRecordCredentialOperation).toHaveBeenCalledWith(
+      OPERATION_TYPE.CREDENTIAL_REVOKE,
+      'completed',
+      manager,
+    );
+    expect(mockRecordCredentialOperation).toHaveBeenCalledWith(
+      OPERATION_TYPE.CREDENTIAL_REVOKE,
+      'failed',
+      manager,
+    );
+
+    await expect(
+      service.createTerminalOperations(
+        [
+          {
+            ...input,
+            tenantId: 't2',
+            id: 'other-tenant',
+            state: OperationState.FAILED,
+            result: {},
+          },
+        ],
+        createdAt,
+        context,
+      ),
+    ).rejects.toThrow('Operation tenant context does not match');
+    expect(mockInsertMany).toHaveBeenCalledTimes(1);
+
+    mockInsertMany.mockRejectedValueOnce(new Error('insert failed'));
+    await expect(
+      service.createTerminalOperations(
+        [
+          {
+            ...input,
+            id: 'failed-insert',
+            state: OperationState.COMPLETED,
+            result: {},
+          },
+        ],
+        createdAt,
+        context,
+      ),
+    ).rejects.toThrow('insert failed');
+    expect(mockRecordCredentialOperation).toHaveBeenCalledTimes(2);
   });
 
   describe('tenant read services', () => {
@@ -996,6 +1260,32 @@ describe('OperationService', () => {
       );
       expect((await service.getForTenant('t1', 'op-1')).result).toEqual(result);
     });
+
+    it.each([OperationState.COMPLETED, OperationState.FAILED])(
+      'preserves revocation batch item outcomes when polling a %s batch',
+      async (state) => {
+        const result = {
+          total: 1,
+          completed: state === OperationState.COMPLETED ? 1 : 0,
+          failed: state === OperationState.FAILED ? 1 : 0,
+          results: [{ credential_id: 'credential-1', status: 'failed' }],
+        };
+        mockFindByIdForTenant.mockResolvedValue(
+          buildOperation({
+            type: OPERATION_TYPE.CREDENTIAL_REVOKE_BATCH,
+            state,
+            viewedAt,
+            result,
+          }),
+        );
+
+        expect((await service.getForTenant('t1', 'op-1')).result).toEqual(
+          result,
+        );
+        expect(mockCountByBatch).not.toHaveBeenCalled();
+        expect(mockFindFailedBatchItems).not.toHaveBeenCalled();
+      },
+    );
 
     it('computes processing batch counters without saving the summary', async () => {
       mockFindByIdForTenant.mockResolvedValue(

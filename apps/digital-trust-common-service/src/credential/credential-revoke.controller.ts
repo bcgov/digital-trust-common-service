@@ -6,8 +6,9 @@ import {
   TenantGuard,
 } from '@app/auth';
 import {
+  Body,
   Controller,
-  HttpStatus,
+  Headers,
   Param,
   ParseUUIDPipe,
   Post,
@@ -15,10 +16,11 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import {
-  ApiAcceptedResponse,
   ApiBadRequestResponse,
+  ApiBody,
+  ApiConflictResponse,
   ApiForbiddenResponse,
-  ApiNotFoundResponse,
+  ApiHeader,
   ApiOkResponse,
   ApiParam,
   ApiTags,
@@ -29,17 +31,12 @@ import type { Response } from 'express';
 import { SkipAutoAudit } from '../audit-log/skip-auto-audit.decorator';
 import { API_VERSION } from '../common/constants/api-version.constants';
 import { OperationResponseDto } from '../operation/dto/operation-response.dto';
-import { OperationState } from '../operation/operation.entity';
 import { TenantTierRateLimitGuard } from '../rate-limit/tenant-tier-rate-limit.guard';
 import { TenantStatusGuard } from '../tenant/tenant-status.guard';
 
 import { CredentialRevokeService } from './credential-revoke.service';
+import { RevokeCredentialsRequestDto } from './dto/revoke-credentials-request.dto';
 
-/**
- * Issuer-side credential revocation. `:credentialId` is the persisted
- * Credential record id — see `docs/openapi.yaml`, not the Operation id used
- * by the accept/reject routes.
- */
 @SkipAutoAudit()
 @ApiTags('Credentials')
 @ApiJwtAuth()
@@ -61,48 +58,63 @@ export class CredentialRevokeController {
     private readonly credentialRevoke: CredentialRevokeService,
   ) {}
 
-  @Post(':credentialId/revoke')
+  @Post('revoke')
   @ApiParam({ name: 'tenantId', format: 'uuid' })
-  @ApiParam({ name: 'credentialId', format: 'uuid' })
-  @ApiOkResponse({
-    description: 'Revocation completed synchronously',
-    type: OperationResponseDto,
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    schema: { type: 'string', format: 'uuid' },
+    description:
+      'UUIDv4 idempotency key. Same-key/same-body retries replay the original response for 24 hours.',
   })
-  @ApiAcceptedResponse({
-    description: 'Revocation in progress (async ledger write)',
+  @ApiBody({
+    type: RevokeCredentialsRequestDto,
+    examples: {
+      mixedResults: {
+        summary: 'Mark multiple credentials for revocation',
+        value: {
+          ids: [
+            '11111111-1111-4111-8111-111111111111',
+            '22222222-2222-4222-8222-222222222222',
+          ],
+        },
+      },
+    },
+  })
+  @ApiOkResponse({
+    description: 'Settled batch operation',
     type: OperationResponseDto,
   })
   @ApiBadRequestResponse({
     description:
-      "Credential's format does not support revocation, or it has no " +
-      'adapter-assigned identifier to revoke',
+      'IDs must be distinct UUIDv4 values; the list must contain 1 to 500 IDs',
   })
-  @ApiNotFoundResponse({ description: 'Credential not found' })
+  @ApiConflictResponse({
+    description:
+      'The Idempotency-Key was used with a different body or its response cannot be replayed',
+  })
   public async revoke(
     @Param('tenantId', ParseUUIDPipe) tenantId: string,
-    @Param('credentialId', ParseUUIDPipe) credentialId: string,
+    @Body() dto: RevokeCredentialsRequestDto,
+    @Headers('idempotency-key') idempotencyKey: string | undefined,
     @Res({ passthrough: true }) res: Response,
   ): Promise<OperationResponseDto> {
-    const operation = await this.credentialRevoke.revoke(
+    if (idempotencyKey !== undefined) {
+      await new ParseUUIDPipe({ version: '4' }).transform(idempotencyKey, {
+        type: 'custom',
+        data: 'idempotency-key',
+      });
+    }
+
+    const submission = await this.credentialRevoke.revoke(
       tenantId,
-      credentialId,
+      dto.ids,
+      idempotencyKey,
+      dto.publish,
     );
 
-    res.status(this.resolveStatus(operation.state));
+    res.status(submission.statusCode);
 
-    return OperationResponseDto.fromEntity(operation);
-  }
-
-  /**
-   * Pending/processing means the revocation is still an in-flight async
-   * ledger write -> 202. Any terminal state (completed or failed) means the
-   * request resolved synchronously, so the caller gets the final envelope in
-   * this response.
-   */
-  private resolveStatus(state: OperationState): HttpStatus {
-    return state === OperationState.PENDING ||
-      state === OperationState.PROCESSING
-      ? HttpStatus.ACCEPTED
-      : HttpStatus.OK;
+    return submission.body;
   }
 }

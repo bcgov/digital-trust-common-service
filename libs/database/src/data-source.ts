@@ -51,6 +51,8 @@ import { CreateEmailSendQuotaTable1795195920000 } from './migrations/000047_crea
 import { AddCredentialTenantCreatedIndex1796152524112 } from './migrations/000048_add-credential-tenant-created-index';
 import { AddCredentialStateTimestampsCheck1796416335422 } from './migrations/000049_add-credential-state-timestamps-check';
 import { AddConnectorName1796318684205 } from './migrations/000050_add-connector-name';
+import { CreateCredentialRevokeIdempotency1795820001815 } from './migrations/000051_create-credential-revoke-idempotency';
+import { AddCredentialRevocationRequest1796840527471 } from './migrations/000052_add-credential-revocation-request';
 import { buildSslConfig } from './ssl.util';
 
 export const AppDataSource = new DataSource({
@@ -116,6 +118,8 @@ export const AppDataSource = new DataSource({
     AddCredentialTenantCreatedIndex1796152524112,
     AddCredentialStateTimestampsCheck1796416335422,
     AddConnectorName1796318684205,
+    CreateCredentialRevokeIdempotency1795820001815,
+    AddCredentialRevocationRequest1796840527471,
   ],
   ssl: buildSslConfig(
     process.env.DB_SSL,
