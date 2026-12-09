@@ -6,13 +6,13 @@ import {
   MenuSectionHeader,
   MenuTrigger,
 } from '@bcgov/design-system-react-components';
-import { Check, ChevronDown, Loader2 } from 'lucide-react';
+import { Check, Loader2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useMatch, useNavigate } from 'react-router';
 
 import { TenantStatusBadge } from './tenant-status-badge';
 import { Button as RetryButton } from '@/components/common/button';
-import { BuildingIcon } from '@/components/common/icons';
+import { BuildingIcon, ChevronDownIcon } from '@/components/common/icons';
 import { Skeleton } from '@/components/common/skeleton';
 import { useSwitcherTenants } from '@/lib/api/queries/tenants';
 import type { TenantStatus } from '@/lib/api/resources/tenants';
@@ -37,11 +37,11 @@ function ActiveTenantLabel({
   const { t } = useTranslation();
   return (
     <span className="flex min-w-0 flex-1 flex-col items-start text-left">
-      <span className="w-full truncate text-h5 font-bold text-(--typography-color-primary)">
+      <span className="w-full truncate text-body leading-6 font-bold text-black">
         {tenant?.name ?? t('nav.unknownTenant')}
       </span>
       {tenant && (
-        <span className="text-small-body text-(--typography-color-secondary)">
+        <span className="w-full truncate text-label text-(--typography-color-secondary)">
           {role}
         </span>
       )}
@@ -53,7 +53,7 @@ function ActiveTenantLabel({
 }
 
 const cardClassName =
-  'flex min-h-20 w-full min-w-0 items-center gap-3 rounded-(--layout-border-radius-large) border border-(--surface-color-border-default) bg-(--surface-color-background-white) p-4';
+  'flex w-full min-w-0 items-center gap-3 rounded-(--layout-border-radius-large) border border-(--surface-color-border-default) p-3';
 
 /**
  * Members switch their signed-in tenant; platform admins view tenants without
@@ -125,7 +125,7 @@ export function TenantSwitcher() {
     <div className="flex min-w-0 flex-col gap-2">
       <MenuTrigger>
         <Button
-          className={`${cardClassName} cursor-pointer hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50`}
+          className={`${cardClassName} cursor-pointer data-hovered:bg-(--surface-color-secondary-hover) data-pressed:bg-(--surface-color-secondary-pressed) disabled:cursor-not-allowed disabled:opacity-50`}
           isDisabled={isSwitching}
         >
           {isSwitching ? (
@@ -137,13 +137,13 @@ export function TenantSwitcher() {
             <BuildingIcon className="size-6 shrink-0" />
           )}
           <ActiveTenantLabel tenant={viewedTenant} role={viewedRole} />
-          <ChevronDown className="size-5 shrink-0" aria-hidden="true" />
+          <ChevronDownIcon className="size-5 shrink-0 text-(--icons-color-primary)" />
           <span className="sr-only">{t('switcher.title')}</span>
         </Button>
         <Menu
           aria-label={t('switcher.title')}
           placement="bottom start"
-          className="bcds-react-aria-Menu medium max-h-[60vh] w-87.5 max-w-[calc(100vw-2rem)] overflow-y-auto"
+          className="bcds-react-aria-Menu medium tenant-switcher-menu max-h-[60vh] w-62 max-w-[calc(100vw-2rem)] overflow-y-auto"
           onAction={(key) => {
             if (platformAdmin) {
               const selected = entries.find((entry) => entry.id === key);
@@ -174,11 +174,7 @@ export function TenantSwitcher() {
           }}
         >
           <MenuSection>
-            <MenuSectionHeader>
-              <span className="text-body font-normal">
-                {t('switcher.menuHeading')}
-              </span>
-            </MenuSectionHeader>
+            <MenuSectionHeader>{t('switcher.menuHeading')}</MenuSectionHeader>
             {entries.map((entry) => {
               const membership = memberships.find(
                 (item) => item.id === entry.id,
@@ -197,21 +193,21 @@ export function TenantSwitcher() {
                   textValue={entry.name}
                   isDisabled={isDisabled}
                 >
-                  <span className="flex min-w-0 flex-1 flex-col items-start text-left">
-                    <span
-                      className={`w-full truncate text-h5 font-bold ${isDisabled ? '' : 'text-(--typography-color-primary)'} ${inactiveStatus ? 'opacity-70' : ''}`}
-                    >
+                  <span
+                    className={`flex min-w-0 flex-1 flex-col items-start text-left ${inactiveStatus && isDisabled ? 'opacity-50' : ''}`}
+                  >
+                    <span className="w-full truncate text-body leading-6 font-bold text-black">
                       {entry.name}
                     </span>
                     {(platformAdmin || !inactiveStatus) && (
-                      <span className="text-body">
+                      <span className="w-full truncate text-label text-(--typography-color-secondary)">
                         {platformAdmin
                           ? t('switcher.platformAdmin')
                           : membership && roleLabel(membership.role)}
                       </span>
                     )}
                     {inactiveStatus && (
-                      <span className="text-small-body opacity-70">
+                      <span className="w-full truncate text-label text-(--typography-color-secondary)">
                         {inactiveStatus}
                       </span>
                     )}
