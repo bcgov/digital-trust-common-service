@@ -17,6 +17,8 @@ import {
   parseAgentState,
   PresentationExchange,
   PresentationRequest,
+  PublishRevocationsRequest,
+  PublishRevocationsResult,
   RevocationResult,
   SupportedFormats,
   SubmissionRejectedError,
@@ -510,6 +512,147 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
     _ids: readonly string[],
   ): Promise<RevocationResult[]> {
     return Promise.reject(this.notImplemented('batchRevoke'));
+  }
+
+  public async publishRevocations(
+    context: ConnectorContext,
+    request?: PublishRevocationsRequest,
+  ): Promise<PublishRevocationsResult> {
+    const token = await this.tokenManager.getToken(context);
+    const authorizationHeaders = { Authorization: `Bearer ${token}` };
+
+    try {
+      const scopedCredentialDefinitionId = request?.credentialDefinitionId;
+      const registryMap = scopedCredentialDefinitionId
+        ? await this.buildScopedRevocationRegistryMap(
+            context,
+            authorizationHeaders,
+            scopedCredentialDefinitionId,
+          )
+        : {};
+
+      const hasNoScopedRegistries =
+        scopedCredentialDefinitionId !== undefined &&
+        Object.keys(registryMap).length === 0;
+
+      if (hasNoScopedRegistries) {
+        return { status: 'published', published: {} };
+      }
+
+      const publishResponse = await this.httpClient.request<{
+        readonly rrid2crid?: unknown;
+      }>(
+        {
+          method: 'POST',
+          url: `${context.endpointUrl}/anoncreds/revocation/publish-revocations`,
+          headers: authorizationHeaders,
+          data: { rrid2crid: registryMap },
+          maxRedirects: 0,
+        },
+        false,
+      );
+
+      return this.parsePublishRevocationsResponse(publishResponse.data);
+    } catch (error) {
+      if (error instanceof AdapterError) {
+        throw error;
+      }
+
+      throw this.mapHttpError(error, context);
+    }
+  }
+
+  private async buildScopedRevocationRegistryMap(
+    context: ConnectorContext,
+    headers: Readonly<Record<string, string>>,
+    credentialDefinitionId: string,
+  ): Promise<Readonly<Record<string, readonly string[]>>> {
+    const registriesResponse = await this.httpClient.request<{
+      readonly rev_reg_ids?: unknown;
+    }>({
+      method: 'GET',
+      url: `${context.endpointUrl}/anoncreds/revocation/registries`,
+      headers,
+      params: { cred_def_id: credentialDefinitionId },
+      maxRedirects: 0,
+    });
+
+    const rawRegistryIds = registriesResponse.data?.rev_reg_ids;
+    if (rawRegistryIds === undefined) {
+      return {};
+    }
+
+    const isValidStringArray =
+      Array.isArray(rawRegistryIds) &&
+      rawRegistryIds.every(
+        (entry): entry is string => typeof entry === 'string',
+      );
+
+    if (!isValidStringArray) {
+      throw new ValidationError(
+        ['Expected rev_reg_ids to be an array of strings'],
+        'Invalid revocation registries response from Traction',
+      );
+    }
+
+    const uniqueRegistryIds = [...new Set(rawRegistryIds)];
+    return Object.fromEntries(uniqueRegistryIds.map((id) => [id, []]));
+  }
+
+  private parsePublishRevocationsResponse(
+    data: { readonly rrid2crid?: unknown } | undefined,
+  ): PublishRevocationsResult {
+    const rawPublishedMap = data?.rrid2crid;
+    const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+      typeof value === 'object' && value !== null && !Array.isArray(value);
+
+    if (!isPlainRecord(rawPublishedMap)) {
+      throw new ValidationError(
+        ['Expected rrid2crid to be an object mapping registry IDs to lists'],
+        'Invalid publish revocations response from Traction',
+      );
+    }
+
+    const invalidEntryError = (): ValidationError =>
+      new ValidationError(
+        [
+          'Expected every rrid2crid value to be an array of non-empty strings or non-negative safe integers',
+        ],
+        'Invalid publish revocations response from Traction',
+      );
+
+    const parseRevocationId = (entry: unknown): string => {
+      if (typeof entry === 'string' && entry.length > 0) {
+        return entry;
+      }
+
+      if (
+        typeof entry === 'number' &&
+        Number.isSafeInteger(entry) &&
+        entry >= 0
+      ) {
+        return String(entry);
+      }
+
+      throw invalidEntryError();
+    };
+
+    const parseRegistryEntry = ([registryId, rawIds]: readonly [
+      string,
+      unknown,
+    ]): readonly [string, readonly string[]] => {
+      if (!Array.isArray(rawIds)) {
+        throw invalidEntryError();
+      }
+
+      return [registryId, rawIds.map(parseRevocationId)];
+    };
+
+    const published = Object.fromEntries(
+      Object.entries(rawPublishedMap).map(parseRegistryEntry),
+    );
+
+    return { status: 'published', published };
   }
 
   private notImplemented(method: string): NotImplementedException {

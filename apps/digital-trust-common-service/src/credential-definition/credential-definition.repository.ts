@@ -32,6 +32,15 @@ export class CredentialDefinitionRepository {
     });
   }
 
+  public async findByIdForTenant(
+    tenantId: string,
+    id: string,
+  ): Promise<CredentialDefinition | null> {
+    return await this.repository.findOne({
+      where: { id, tenantId, isActive: true },
+    });
+  }
+
   public async findByTenantId(
     tenantId: string,
   ): Promise<CredentialDefinition[]> {

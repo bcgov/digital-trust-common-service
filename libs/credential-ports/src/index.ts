@@ -31,7 +31,11 @@ export type {
   Invitation,
   InvitationOptions,
 } from './dto/connection.dto';
-export type { RevocationResult } from './dto/revocation-result.dto';
+export type {
+  PublishRevocationsRequest,
+  PublishRevocationsResult,
+  RevocationResult,
+} from './dto/revocation-result.dto';
 export type { FormatValidationIssue } from './dto/format-validation-issue.dto';
 
 // Errors (runtime classes)

@@ -1,4 +1,8 @@
-import { RevocationResult } from '../dto/revocation-result.dto';
+import {
+  PublishRevocationsRequest,
+  PublishRevocationsResult,
+  RevocationResult,
+} from '../dto/revocation-result.dto';
 
 import { ConnectorContext } from './connector-context';
 
@@ -25,4 +29,9 @@ export abstract class RevocationPort {
     context: ConnectorContext,
     ids: readonly string[],
   ): Promise<RevocationResult[]>;
+
+  public abstract publishRevocations(
+    context: ConnectorContext,
+    request?: PublishRevocationsRequest,
+  ): Promise<PublishRevocationsResult>;
 }

@@ -1111,4 +1111,190 @@ describe('TractionAdapter', () => {
       ).resolves.toBeUndefined();
     });
   });
+
+  describe('publishRevocations', () => {
+    const context = {
+      connectorId: 'connector-1',
+      tenantId: 'tenant-1',
+      endpointUrl: 'https://traction.example.com',
+      credentials: { apiKey: 'key-1', tractionTenantId: 'traction-tenant-1' },
+    };
+
+    it('publishes all pending revocations when no credentialDefinitionId is provided', async () => {
+      mockRequest.mockResolvedValue({
+        data: {
+          rrid2crid: {
+            'rev-reg-1': ['1', '2'],
+            'rev-reg-2': ['3'],
+          },
+        },
+      });
+
+      const result = await adapter.publishRevocations(context);
+
+      expect(mockGetToken).toHaveBeenCalledWith(context);
+      expect(mockRequest).toHaveBeenCalledWith(
+        {
+          method: 'POST',
+          url: 'https://traction.example.com/anoncreds/revocation/publish-revocations',
+          headers: { Authorization: 'Bearer token-1' },
+          data: { rrid2crid: {} },
+          maxRedirects: 0,
+        },
+        false,
+      );
+      expect(result).toEqual({
+        status: 'published',
+        published: {
+          'rev-reg-1': ['1', '2'],
+          'rev-reg-2': ['3'],
+        },
+      });
+    });
+
+    it('resolves registries for a credentialDefinitionId and publishes only those registries', async () => {
+      mockRequest
+        .mockResolvedValueOnce({
+          data: {
+            rev_reg_ids: ['rev-reg-1', 'rev-reg-1', 'rev-reg-2'],
+          },
+        })
+        .mockResolvedValueOnce({
+          data: {
+            rrid2crid: {
+              'rev-reg-1': ['1'],
+              'rev-reg-2': [],
+            },
+          },
+        });
+
+      const result = await adapter.publishRevocations(context, {
+        credentialDefinitionId: 'cred-def-1',
+      });
+
+      expect(mockRequest).toHaveBeenNthCalledWith(1, {
+        method: 'GET',
+        url: 'https://traction.example.com/anoncreds/revocation/registries',
+        headers: { Authorization: 'Bearer token-1' },
+        params: { cred_def_id: 'cred-def-1' },
+        maxRedirects: 0,
+      });
+      expect(mockRequest).toHaveBeenNthCalledWith(
+        2,
+        {
+          method: 'POST',
+          url: 'https://traction.example.com/anoncreds/revocation/publish-revocations',
+          headers: { Authorization: 'Bearer token-1' },
+          data: {
+            rrid2crid: {
+              'rev-reg-1': [],
+              'rev-reg-2': [],
+            },
+          },
+          maxRedirects: 0,
+        },
+        false,
+      );
+      expect(result).toEqual({
+        status: 'published',
+        published: {
+          'rev-reg-1': ['1'],
+          'rev-reg-2': [],
+        },
+      });
+    });
+
+    it('returns an empty result without calling publish when no registries exist for the credentialDefinitionId', async () => {
+      mockRequest.mockResolvedValueOnce({
+        data: { rev_reg_ids: [] },
+      });
+
+      const result = await adapter.publishRevocations(context, {
+        credentialDefinitionId: 'cred-def-1',
+      });
+
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+      expect(result).toEqual({ status: 'published', published: {} });
+    });
+
+    it('normalizes numeric rrid2crid entries returned by ACA-Py into strings', async () => {
+      mockRequest.mockResolvedValue({
+        data: {
+          rrid2crid: {
+            'rev-reg-1': [1, 2],
+            'rev-reg-2': [0],
+          },
+        },
+      });
+
+      const result = await adapter.publishRevocations(context);
+
+      expect(result).toEqual({
+        status: 'published',
+        published: {
+          'rev-reg-1': ['1', '2'],
+          'rev-reg-2': ['0'],
+        },
+      });
+    });
+
+    it('throws ValidationError when Traction returns a malformed publish response', async () => {
+      mockRequest.mockResolvedValueOnce({
+        data: { rrid2crid: 'invalid' },
+      });
+
+      await expect(adapter.publishRevocations(context)).rejects.toBeInstanceOf(
+        ValidationError,
+      );
+    });
+
+    it.each([
+      ['empty string', ['']],
+      ['negative integer', [-1]],
+      ['non-integer number', [1.5]],
+      ['unsafe integer', [Number.MAX_SAFE_INTEGER + 1]],
+    ])(
+      'throws ValidationError when rrid2crid contains an invalid %s entry',
+      async (_label, invalidEntries) => {
+        mockRequest.mockResolvedValueOnce({
+          data: { rrid2crid: { 'rev-reg-1': invalidEntries } },
+        });
+
+        await expect(
+          adapter.publishRevocations(context),
+        ).rejects.toBeInstanceOf(ValidationError);
+      },
+    );
+
+    it('throws ValidationError when Traction returns a malformed registries response', async () => {
+      mockRequest.mockResolvedValueOnce({
+        data: { rev_reg_ids: [123] },
+      });
+
+      await expect(
+        adapter.publishRevocations(context, {
+          credentialDefinitionId: 'cred-def-1',
+        }),
+      ).rejects.toBeInstanceOf(ValidationError);
+    });
+
+    it.each([
+      [400, ValidationError],
+      [404, BackendNotFoundError],
+      [503, ConnectorUnavailableError],
+    ])(
+      'maps HTTP %s errors from Traction to %p',
+      async (status, expectedError) => {
+        mockRequest.mockRejectedValueOnce({
+          isAxiosError: true,
+          message: 'Traction error',
+          response: { status },
+        });
+
+        await expect(
+          adapter.publishRevocations(context),
+        ).rejects.toBeInstanceOf(expectedError);
+      },
+    );
+  });
 });

@@ -1,5 +1,9 @@
 import { JwtGuard, ScopeGuard, TenantGuard } from '@app/auth';
-import { CanActivate, NotImplementedException } from '@nestjs/common';
+import {
+  CanActivate,
+  NotFoundException,
+  NotImplementedException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import type { Response } from 'express';
 
@@ -109,6 +113,19 @@ describe('CredentialRevocationPublishController', () => {
     ).rejects.toBeInstanceOf(NotImplementedException);
   });
 
-  it.todo('returns 404 when the issuance profile is not found');
+  it('returns 404 when the issuance profile is not found', async () => {
+    mockPublish.mockRejectedValue(
+      new NotFoundException(`Issuance profile '${profileId}' not found`),
+    );
+
+    await expect(
+      controller.publish(
+        tenantId,
+        { issuanceProfileId: profileId },
+        res as unknown as Response,
+      ),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+
   it.todo('replays the original response for a repeated Idempotency-Key');
 });
