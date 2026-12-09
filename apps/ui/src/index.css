@@ -298,6 +298,29 @@ span.bcds-react-aria-Tag.static-tag {
   margin: var(--layout-margin-hair) calc(-1 * var(--layout-padding-xsmall));
 }
 
+/* Tenant switcher menu (Figma "Menu", 248px): borderless, narrower than its
+   trigger, 2px item gap, a regular secondary 32px section title, and
+   medium-radius items with an 8px gap. (0,2,0)+ vs (0,1,0)/(0,2,0). */
+.bcds-react-aria-Popover:has(> .tenant-switcher-menu) {
+  border: none;
+  min-width: 0;
+}
+.bcds-react-aria-Menu.tenant-switcher-menu .react-aria-MenuSection {
+  gap: var(--layout-margin-hair);
+}
+.bcds-react-aria-Menu.tenant-switcher-menu .react-aria-Header {
+  display: flex;
+  align-items: center;
+  height: 2rem;
+  padding: 0 var(--layout-padding-small);
+  font: var(--typography-regular-small-body);
+  color: var(--typography-color-secondary);
+}
+.bcds-react-aria-Menu.tenant-switcher-menu .bcds-react-aria-MenuItem {
+  gap: var(--layout-margin-small);
+  border-radius: var(--layout-border-radius-medium);
+}
+
 /* The toast's close button is a BCDS tertiary icon button on a dark
    surface, so its glyph takes the invert icon colour. */
 .toast .bcds-react-aria-Button.tertiary.icon {
