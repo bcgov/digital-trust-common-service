@@ -2,6 +2,7 @@ import { TenantAccessDeniedException } from '@app/auth';
 import {
   BackendNotFoundError,
   ConnectorUnavailableError,
+  CredentialFormat,
   TimeoutError,
 } from '@app/credential-ports';
 import {
@@ -590,7 +591,6 @@ describe('ConnectionService', () => {
 
   describe('create', () => {
     const dto: CreateConnectionDto = {
-      protocol: mockConnection.protocol,
       metadata: { key: 'value', alias: 'acme-partner', label: 'Acme Corp' },
     };
 
@@ -627,14 +627,14 @@ describe('ConnectionService', () => {
 
       expect(mockResolve).toHaveBeenCalledWith(
         mockConnection.tenantId,
-        undefined,
+        CredentialFormat.AnonCreds,
         { connectorId: undefined, callerSelectedConnector: true },
       );
       expect(mockCreate).toHaveBeenCalledWith({
         tenantId: mockConnection.tenantId,
         connectorType: mockConnector.connectorType,
         connectorId: mockConnector.id,
-        protocol: dto.protocol,
+        protocol: ConnectionProtocol.DIDCOMM_V1,
         state: ConnectionState.INVITED,
         metadata: dto.metadata,
       });
@@ -704,7 +704,7 @@ describe('ConnectionService', () => {
 
         expect(mockResolve).toHaveBeenCalledWith(
           mockConnection.tenantId,
-          undefined,
+          CredentialFormat.AnonCreds,
           { connectorId: undefined, callerSelectedConnector: true },
         );
         expect(mockCreate).toHaveBeenCalledWith(
@@ -750,7 +750,7 @@ describe('ConnectionService', () => {
 
         expect(mockResolve).toHaveBeenCalledWith(
           mockConnection.tenantId,
-          undefined,
+          CredentialFormat.AnonCreds,
           { connectorId: selectedConnector.id, callerSelectedConnector: true },
         );
         expect(mockCreate).toHaveBeenCalledWith(
@@ -815,7 +815,6 @@ describe('ConnectionService', () => {
 
     it('accepts an invitation, adopts the remote connection state, and returns the completed operation', async () => {
       const acceptDto: CreateConnectionDto = {
-        protocol: mockConnection.protocol,
         invitationUrl: 'https://example.com/invitations/abc123',
       };
       const remote = {
@@ -837,7 +836,7 @@ describe('ConnectionService', () => {
         tenantId: mockConnection.tenantId,
         connectorType: mockConnector.connectorType,
         connectorId: mockConnector.id,
-        protocol: acceptDto.protocol,
+        protocol: ConnectionProtocol.DIDCOMM_V1,
         state: ConnectionState.REQUESTED,
         metadata: {},
       });

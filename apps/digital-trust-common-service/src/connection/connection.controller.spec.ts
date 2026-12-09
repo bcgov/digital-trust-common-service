@@ -196,7 +196,6 @@ describe('Connection connector selection over HTTP', () => {
           const response = await request(app.getHttpServer())
             .post(`/api/v1/tenants/${tenantId}/connections`)
             .send({
-              protocol: ConnectionProtocol.DIDCOMM_V2,
               connector_id: connectorId,
               invitation_url: invitationUrl,
             })
@@ -230,7 +229,6 @@ describe('Connection connector selection over HTTP', () => {
       await request(app.getHttpServer())
         .post(`/api/v1/tenants/${tenantId}/connections`)
         .send({
-          protocol: ConnectionProtocol.DIDCOMM_V2,
           connector_id: connectorId,
         })
         .expect(500);
@@ -252,7 +250,6 @@ describe('Connection connector selection over HTTP', () => {
       const response = await request(app.getHttpServer())
         .post(`/api/v1/tenants/${tenantId}/connections`)
         .send({
-          protocol: ConnectionProtocol.DIDCOMM_V2,
           connector_id: activeId,
         })
         .expect(500);
@@ -260,6 +257,21 @@ describe('Connection connector selection over HTTP', () => {
       expect(response.body.error.code).toBe('INTERNAL_SERVER_ERROR');
     },
   );
+
+  it('does not create a connection when the connector lacks AnonCreds support', async () => {
+    registry.reset();
+    registry.register(
+      new MockAdapter({
+        connectorType: PortConnectorType.Traction,
+        supportedFormats: [CredentialFormat.SdJwtVc],
+      }),
+    );
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/tenants/${tenantId}/connections`)
+      .send({ connector_id: activeId })
+      .expect(500);
+  });
 });
 
 describe('ConnectionController', () => {
@@ -408,8 +420,10 @@ describe('ConnectionController', () => {
             ],
           },
         },
-        required: ['protocol'],
       });
+      expect(
+        document.components?.schemas?.CreateConnectionDto,
+      ).not.toHaveProperty('properties.protocol');
       expect(document.paths[path]?.post?.requestBody).toMatchObject({
         content: {
           'application/json': {
@@ -435,7 +449,6 @@ describe('ConnectionController', () => {
         await request(app.getHttpServer())
           .post(`/api/v1/tenants/${mockConnection.tenantId}/connections`)
           .send({
-            protocol: mockConnection.protocol,
             ...(connectorId === undefined ? {} : { connector_id: connectorId }),
           })
           .expect(201);
@@ -443,7 +456,6 @@ describe('ConnectionController', () => {
         expect(mockCreate).toHaveBeenCalledWith(
           mockConnection.tenantId,
           expect.objectContaining({
-            protocol: mockConnection.protocol,
             connectorId,
           }),
           auth,
@@ -457,7 +469,6 @@ describe('ConnectionController', () => {
         await request(app.getHttpServer())
           .post(`/api/v1/tenants/${mockConnection.tenantId}/connections`)
           .send({
-            protocol: mockConnection.protocol,
             connector_id: connectorId,
           })
           .expect(400);
@@ -466,9 +477,17 @@ describe('ConnectionController', () => {
       },
     );
 
+    it('rejects a protocol in the create payload', async () => {
+      await request(app.getHttpServer())
+        .post(`/api/v1/tenants/${mockConnection.tenantId}/connections`)
+        .send({ protocol: 'didcomm-v1' })
+        .expect(400);
+
+      expect(mockCreate).not.toHaveBeenCalled();
+    });
+
     it('should create a connection and return the completed operation', async () => {
       const dto: CreateConnectionDto = {
-        protocol: mockConnection.protocol,
         metadata: { ...mockConnection.metadata, alias: 'acme-partner' },
       };
 

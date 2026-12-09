@@ -1162,7 +1162,8 @@ export interface paths {
         put?: never;
         /**
          * Create or accept a connection
-         * @description Two modes based on request body:
+         * @description Connections use AnonCreds and DIDComm v1; the protocol is not supplied in the request.
+         *     Two modes based on request body:
          *     - **Create invitation** (no `invitation_url`): generates a new invitation URL.
          *     - **Accept invitation** (`invitation_url` provided): accepts an existing invitation from another party.
          *
@@ -2650,7 +2651,6 @@ export interface components {
              * @description URL of an existing invitation to accept. If provided, creates a connection by accepting this invitation rather than generating a new one.
              */
             invitation_url?: string;
-            protocol: components["schemas"]["ConnectionProtocol"];
             /**
              * @description Free-form metadata to associate with the connection. When creating a new
              *     invitation (no `invitation_url`), these well-known keys are also read to

@@ -5,6 +5,7 @@ import {
   ConnectionState as AdapterConnectionState,
   type Connection as AdapterConnection,
   type ConnectorContext,
+  CredentialFormat,
   type Invitation,
 } from '@app/credential-ports';
 import { JOB_QUEUES } from '@app/pg-boss';
@@ -150,7 +151,7 @@ export class ConnectionService {
         : dto.connectorId?.toLowerCase();
     const { adapter, connector, context } = await this.adapterRegistry.resolve(
       tenantId,
-      undefined,
+      CredentialFormat.AnonCreds,
       { connectorId, callerSelectedConnector: true },
     );
 
@@ -158,7 +159,7 @@ export class ConnectionService {
       tenantId,
       connectorType: connector.connectorType,
       connectorId: connector.id,
-      protocol: dto.protocol,
+      protocol: ConnectionProtocol.DIDCOMM_V1,
       state: dto.invitationUrl
         ? ConnectionState.REQUESTED
         : ConnectionState.INVITED,
