@@ -202,7 +202,7 @@ describe('CredentialRevokeService', () => {
     service = module.get(CredentialRevokeService);
   });
 
-  it('marks a credential in metadata without publishing or changing its state', async () => {
+  it('marks a credential without publishing or changing its state', async () => {
     const credential = buildCredential({ metadata: { retained: true } });
     mockFindByIdsForTenantForUpdate.mockResolvedValue([credential]);
 
@@ -234,13 +234,11 @@ describe('CredentialRevokeService', () => {
     });
     expect(credential.state).toBe(CredentialState.ISSUED);
     expect(credential.revokedAt).toBeNull();
-    expect(credential.metadata).toMatchObject({
+    expect(credential.metadata).toEqual({
       retained: true,
-      revocation_request: {
-        status: 'marked_for_revocation',
-        operation_id: operation.id,
-      },
+      revocation_request: { operation_id: operation.id },
     });
+    expect(credential.revocationRequestedAt).toEqual(expect.any(Date));
     expect(operation).toMatchObject({
       tenantId,
       type: OPERATION_TYPE.CREDENTIAL_REVOKE,
@@ -255,6 +253,7 @@ describe('CredentialRevokeService', () => {
     expect(mockSaveRevocationMarks).toHaveBeenCalledWith(
       tenantId,
       [credential],
+      credential.revocationRequestedAt,
       manager,
     );
     expect(mockAuditEmit).toHaveBeenCalledWith(
@@ -285,9 +284,9 @@ describe('CredentialRevokeService', () => {
       );
 
       for (const value of [first, second]) {
-        expect(value.metadata.revocation_request).toMatchObject({
-          requested_at: '2024-01-01T00:00:00.000Z',
-        });
+        expect(value.revocationRequestedAt).toEqual(
+          new Date('2024-01-01T00:00:00.000Z'),
+        );
       }
       expect(mockDeleteExpired).toHaveBeenCalledWith(
         tenantId,
@@ -419,6 +418,7 @@ describe('CredentialRevokeService', () => {
     expect(mockSaveRevocationMarks).toHaveBeenCalledWith(
       tenantId,
       [first, last],
+      expect.any(Date),
       manager,
     );
     expect(mockTransitionState).toHaveBeenCalledTimes(1);
@@ -499,9 +499,7 @@ describe('CredentialRevokeService', () => {
   it('treats a previously marked credential as a successful no-op', async () => {
     mockFindByIdsForTenantForUpdate.mockResolvedValue([
       buildCredential({
-        metadata: {
-          revocation_request: { status: 'marked_for_revocation' },
-        },
+        revocationRequestedAt: createdAt,
       }),
     ]);
 
@@ -515,7 +513,12 @@ describe('CredentialRevokeService', () => {
       },
     });
     expect(mockCreateTerminalOperations).toHaveBeenCalledTimes(1);
-    expect(mockSaveRevocationMarks).toHaveBeenCalledWith(tenantId, [], manager);
+    expect(mockSaveRevocationMarks).toHaveBeenCalledWith(
+      tenantId,
+      [],
+      expect.any(Date),
+      manager,
+    );
     expect(mockAuditEmit).not.toHaveBeenCalled();
   });
 
@@ -546,6 +549,7 @@ describe('CredentialRevokeService', () => {
     expect(mockSaveRevocationMarks).toHaveBeenCalledWith(
       tenantId,
       [credential],
+      expect.any(Date),
       manager,
     );
     expect(mockAuditEmit).toHaveBeenCalledTimes(1);

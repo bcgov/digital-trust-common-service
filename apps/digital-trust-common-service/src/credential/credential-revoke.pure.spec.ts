@@ -26,9 +26,8 @@ describe('classifyRevocation', () => {
   it('prioritizes an existing mark or revoked state over other eligibility checks', () => {
     for (const value of [
       credential({
-        state: CredentialState.OFFERED,
         format: CredentialDefinitionFormat.SD_JWT,
-        metadata: { revocation_request: { status: 'marked_for_revocation' } },
+        revocationRequestedAt: new Date('2024-01-01T00:00:00.000Z'),
       }),
       credential({
         state: CredentialState.REVOKED,
@@ -86,18 +85,21 @@ describe('classifyRevocation', () => {
     });
   });
 
-  it.each([null, 'marked_for_revocation', {}, { status: 'other' }])(
-    'classifies an eligible credential with a non-mark metadata value as markable',
-    (revocationRequest) => {
-      const value = credential({
-        metadata: { revocation_request: revocationRequest },
-      });
+  it.each([
+    null,
+    'marked_for_revocation',
+    {},
+    { status: 'other' },
+    { status: 'marked_for_revocation' },
+  ])('does not use metadata as a revocation marker', (revocationRequest) => {
+    const value = credential({
+      metadata: { revocation_request: revocationRequest },
+    });
 
-      expect(classifyRevocation(value)).toEqual({
-        kind: RevocationClassificationKind.MARKABLE,
-        credential: value,
-        externalId: 'external-id',
-      });
-    },
-  );
+    expect(classifyRevocation(value)).toEqual({
+      kind: RevocationClassificationKind.MARKABLE,
+      credential: value,
+      externalId: 'external-id',
+    });
+  });
 });

@@ -157,6 +157,7 @@ export class CredentialRepository {
   public async saveRevocationMarks(
     tenantId: string,
     credentials: Credential[],
+    requestedAt: Date,
     manager: EntityManager,
   ): Promise<void> {
     if (credentials.length === 0) return;
@@ -168,7 +169,10 @@ export class CredentialRepository {
       .getRepository(Credential)
       .createQueryBuilder()
       .update(Credential)
-      .set({ metadata: () => 'CAST(:metadataById AS jsonb) -> "id"::text' })
+      .set({
+        revocationRequestedAt: requestedAt,
+        metadata: () => 'CAST(:metadataById AS jsonb) -> "id"::text',
+      })
       .where('tenant_id = :tenantId', { tenantId })
       .andWhere('id IN (:...ids)', {
         ids: credentials.map((credential) => credential.id),

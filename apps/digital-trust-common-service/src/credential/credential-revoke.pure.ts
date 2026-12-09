@@ -37,12 +37,8 @@ export function classifyRevocation(
     };
   }
 
-  const revocation = credential.metadata.revocation_request;
   if (
-    (typeof revocation === 'object' &&
-      revocation !== null &&
-      'status' in revocation &&
-      revocation.status === REVOCATION_MARK_STATUS) ||
+    credential.revocationRequestedAt != null ||
     credential.state === CredentialState.REVOKED
   ) {
     return { kind: RevocationClassificationKind.ALREADY_MARKED };

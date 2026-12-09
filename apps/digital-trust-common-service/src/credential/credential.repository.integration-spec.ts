@@ -276,31 +276,47 @@ describe('Credential revocation batching (integration)', () => {
   });
 
   it('rejects bulk marks containing another tenant and rolls back matching rows', async () => {
+    const rows = dataSource.getRepository(Credential);
     const own = {
       ...credentialsA[0],
-      metadata: { revocation_request: { status: 'marked_for_revocation' } },
+      metadata: { revocation_request: { operation_id: randomUUID() } },
     } as Credential;
     const other = {
       ...credentialB,
-      metadata: { revocation_request: { status: 'marked_for_revocation' } },
+      metadata: { revocation_request: { operation_id: randomUUID() } },
     } as Credential;
-
-    await expect(
-      dataSource.transaction((manager) =>
-        repository.saveRevocationMarks(tenantA.id, [own, other], manager),
-      ),
-    ).rejects.toThrow(
-      'Failed to update all tenant credential revocation marks',
+    await rows.update(
+      { id: credentialsA[0].id, tenantId: tenantA.id },
+      { state: CredentialState.ISSUED, issuedAt: new Date() },
     );
-    const rows = dataSource.getRepository(Credential);
-    expect(
-      (await rows.findOneByOrFail({ id: own.id, tenantId: tenantA.id }))
-        .metadata,
-    ).toEqual(credentialsA[0].metadata);
-    expect(
-      (await rows.findOneByOrFail({ id: other.id, tenantId: tenantB.id }))
-        .metadata,
-    ).toEqual(credentialB.metadata);
+    try {
+      await expect(
+        dataSource.transaction((manager) =>
+          repository.saveRevocationMarks(
+            tenantA.id,
+            [own, other],
+            new Date(),
+            manager,
+          ),
+        ),
+      ).rejects.toThrow(
+        'Failed to update all tenant credential revocation marks',
+      );
+      for (const [id, tenantId] of [
+        [credentialsA[0].id, tenantA.id],
+        [credentialB.id, tenantB.id],
+      ]) {
+        expect(await rows.findOneByOrFail({ id, tenantId })).toMatchObject({
+          revocationRequestedAt: null,
+          metadata: {},
+        });
+      }
+    } finally {
+      await rows.update(
+        { id: credentialsA[0].id, tenantId: tenantA.id },
+        { state: CredentialState.OFFERED, issuedAt: null },
+      );
+    }
   });
 
   it('never overwrites an existing operation during bulk insertion', async () => {
@@ -508,15 +524,10 @@ describe('Credential revocation batching (integration)', () => {
           state: CredentialState.ISSUED,
           metadata: {
             retained: { index },
-            revocation_request: {
-              status: 'marked_for_revocation',
-              operation_id: item.operation_id,
-            },
+            revocation_request: { operation_id: item.operation_id },
           },
         });
-        expect(credential?.metadata.revocation_request).toHaveProperty(
-          'requested_at',
-        );
+        expect(credential?.revocationRequestedAt).toBeInstanceOf(Date);
         expect(operation).toMatchObject({
           tenantId: tenantA.id,
           state: OperationState.COMPLETED,
@@ -575,7 +586,10 @@ describe('Credential revocation batching (integration)', () => {
           id: credentialsA[1].id,
           tenantId: tenantA.id,
         }),
-      ).toMatchObject({ metadata: { retained: true } });
+      ).toMatchObject({
+        metadata: { retained: true },
+        revocationRequestedAt: null,
+      });
       expect(
         await dataSource.getRepository(CredentialRevokeIdempotency).findOneBy({
           tenantId: tenantA.id,
@@ -624,9 +638,10 @@ describe('Credential revocation batching (integration)', () => {
       const updated = await rows.findBy({ tenantId: tenantA.id, id: In(ids) });
       expect(updated).toHaveLength(2);
       for (const credential of updated) {
-        expect(credential.metadata).toMatchObject({
-          revocation_request: { status: 'marked_for_revocation' },
-        });
+        expect(credential.revocationRequestedAt).toBeInstanceOf(Date);
+        expect(credential.metadata.revocation_request).toHaveProperty(
+          'operation_id',
+        );
       }
     } finally {
       await module.close();

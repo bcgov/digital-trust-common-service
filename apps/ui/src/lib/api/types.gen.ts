@@ -2958,6 +2958,11 @@ export interface components {
             metadata?: Record<string, never> | null;
             /** Format: date-time */
             issued_at?: string | null;
+            /**
+             * Format: date-time
+             * @description When revocation was requested.
+             */
+            revocation_requested_at?: string | null;
             /** Format: date-time */
             revoked_at?: string | null;
             /** Format: date-time */

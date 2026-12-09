@@ -56,6 +56,15 @@ export class CredentialResponseDto {
   @ApiProperty({ name: 'issued_at', type: Date, nullable: true })
   public issuedAt!: Date | null;
 
+  @Expose({ name: 'revocation_requested_at' })
+  @ApiProperty({
+    name: 'revocation_requested_at',
+    type: Date,
+    nullable: true,
+    description: 'When revocation was requested',
+  })
+  public revocationRequestedAt!: Date | null;
+
   @Expose({ name: 'revoked_at' })
   @ApiProperty({ name: 'revoked_at', type: Date, nullable: true })
   public revokedAt!: Date | null;
@@ -85,6 +94,7 @@ export class CredentialResponseDto {
       delete dto.metadata[CREDENTIAL_ISSUANCE_METADATA_KEY];
     }
     dto.issuedAt = credential.issuedAt ?? null;
+    dto.revocationRequestedAt = credential.revocationRequestedAt ?? null;
     dto.revokedAt = credential.revokedAt ?? null;
     dto.createdAt = credential.createdAt;
     dto.updatedAt = credential.updatedAt;

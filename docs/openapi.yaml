@@ -5348,6 +5348,11 @@ components:
           type: string
           format: date-time
           nullable: true
+        revocation_requested_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When revocation was requested.
         revoked_at:
           type: string
           format: date-time

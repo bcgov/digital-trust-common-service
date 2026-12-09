@@ -211,6 +211,7 @@ export class CredentialRevokeService {
     await this.credentialRepository.saveRevocationMarks(
       tenantId,
       marked.map((item) => item.credential),
+      now,
       context.manager,
     );
     for (const item of marked) {
@@ -337,13 +338,10 @@ export class CredentialRevokeService {
       };
     }
 
+    classification.credential.revocationRequestedAt = now;
     classification.credential.metadata = {
       ...classification.credential.metadata,
-      revocation_request: {
-        status: REVOCATION_MARK_STATUS,
-        requested_at: now.toISOString(),
-        operation_id: operationId,
-      },
+      revocation_request: { operation_id: operationId },
     };
     return {
       operation,
