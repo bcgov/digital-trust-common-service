@@ -6,6 +6,7 @@ import {
   ArrayUnique,
   IsArray,
   IsBoolean,
+  IsUUID,
   ValidateIf,
 } from 'class-validator';
 
@@ -27,6 +28,7 @@ export class RevokeCredentialsRequestDto {
   @ArrayUnique((id: unknown) =>
     typeof id === 'string' ? id.toLowerCase() : id,
   )
+  @IsUUID('4', { each: true })
   public ids!: string[];
 
   @Expose({ name: 'publish' })

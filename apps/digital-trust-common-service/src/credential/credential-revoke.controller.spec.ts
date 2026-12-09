@@ -152,4 +152,22 @@ describe('CredentialRevokeController', () => {
       expect(mockRevoke).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    { ids: ['invalid'] },
+    { ids: [credentialId, 'invalid'] },
+    { ids: [null] },
+    { ids: [123] },
+    { ids: ['11111111-1111-5111-8111-111111111111'] },
+  ])(
+    'rejects invalid credential IDs $ids before calling the service',
+    async ({ ids }) => {
+      await request(app.getHttpServer())
+        .post(`/api/v1/tenants/${tenantId}/credentials/revoke`)
+        .send({ ids })
+        .expect(HttpStatus.BAD_REQUEST);
+
+      expect(mockRevoke).not.toHaveBeenCalled();
+    },
+  );
 });

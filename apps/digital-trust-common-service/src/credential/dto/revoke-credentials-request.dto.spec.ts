@@ -46,8 +46,21 @@ describe('RevokeCredentialsRequestDto', () => {
     await expect(check({ ids: [] })).resolves.not.toHaveLength(0);
   });
 
-  it('rejects non-UUID IDs', async () => {
-    await expect(check({ ids: ['invalid'] })).resolves.not.toHaveLength(0);
+  it.each([
+    { ids: ['invalid'] },
+    { ids: ['11111111-1111-4111-8111-111111111111', 'invalid'] },
+    { ids: [null] },
+    { ids: [123] },
+    { ids: ['11111111-1111-5111-8111-111111111111'] },
+  ])('rejects invalid credential IDs: $ids', async ({ ids }) => {
+    await expect(check({ ids })).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          property: 'ids',
+          constraints: expect.objectContaining({ isUuid: expect.any(String) }),
+        }),
+      ]),
+    );
   });
 
   it('rejects duplicate IDs', async () => {
@@ -56,6 +69,17 @@ describe('RevokeCredentialsRequestDto', () => {
         ids: [
           '11111111-1111-4111-8111-111111111111',
           '11111111-1111-4111-8111-111111111111',
+        ],
+      }),
+    ).resolves.not.toHaveLength(0);
+  });
+
+  it('rejects UUIDs that differ only by case', async () => {
+    await expect(
+      check({
+        ids: [
+          '123e4567-e89b-42d3-a456-426614174000',
+          '123E4567-E89B-42D3-A456-426614174000',
         ],
       }),
     ).resolves.not.toHaveLength(0);
