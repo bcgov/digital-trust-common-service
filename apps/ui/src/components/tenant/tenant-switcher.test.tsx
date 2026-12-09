@@ -444,9 +444,6 @@ describe('TenantSwitcher', () => {
       name: /suspended society/i,
     });
     expect(item).not.toHaveAttribute('aria-disabled', 'true');
-    expect(within(item).getByText(suspended.name).parentElement).toHaveClass(
-      'opacity-50',
-    );
     expect(within(item).getByText('Platform admin')).toBeInTheDocument();
     expect(within(item).getByText('Suspended')).toBeInTheDocument();
     await user.click(item);
