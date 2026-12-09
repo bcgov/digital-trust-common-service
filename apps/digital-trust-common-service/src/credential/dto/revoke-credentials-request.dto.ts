@@ -25,8 +25,9 @@ export class RevokeCredentialsRequestDto {
   @IsArray()
   @ArrayMinSize(1)
   @ArrayMaxSize(500)
-  @ArrayUnique((id: string) => id.toLowerCase())
-  @IsUUID('4', { each: true })
+  @ArrayUnique((id: unknown) =>
+    typeof id === 'string' ? id.toLowerCase() : id,
+  )
   public ids!: string[];
 
   @Expose({ name: 'publish' })
