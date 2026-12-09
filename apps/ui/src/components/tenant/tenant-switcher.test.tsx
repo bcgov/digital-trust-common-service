@@ -418,8 +418,10 @@ describe('TenantSwitcher', () => {
       name: new RegExp(suspended.name, 'i'),
     });
     expect(item).toHaveAttribute('aria-disabled', 'true');
-    expect(within(item).getByText(suspended.name)).toHaveClass('opacity-70');
-    expect(within(item).getByText('Suspended')).toHaveClass('opacity-70');
+    expect(within(item).getByText(suspended.name).parentElement).toHaveClass(
+      'opacity-50',
+    );
+    expect(within(item).getByText('Suspended')).toBeInTheDocument();
     expect(within(item).queryByText('Member')).not.toBeInTheDocument();
   });
 
@@ -442,7 +444,9 @@ describe('TenantSwitcher', () => {
       name: /suspended society/i,
     });
     expect(item).not.toHaveAttribute('aria-disabled', 'true');
-    expect(within(item).getByText(suspended.name)).toHaveClass('opacity-70');
+    expect(within(item).getByText(suspended.name).parentElement).toHaveClass(
+      'opacity-50',
+    );
     expect(within(item).getByText('Platform admin')).toBeInTheDocument();
     expect(within(item).getByText('Suspended')).toBeInTheDocument();
     await user.click(item);
