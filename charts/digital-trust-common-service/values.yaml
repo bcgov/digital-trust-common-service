@@ -703,6 +703,9 @@ config:
   # demotes nobody). pr-deploy.yml sets it from the PR_ENV_OPERATOR_EMAILS
   # variable.
   SEED_PLATFORM_OPERATOR_EMAILS: ""
+  # -- Public https URL of the tenant Grafana. When set, the development seed
+  # registers its sign-in client (`dtsc-grafana`). pr-deploy.yml sets it per PR.
+  SEED_GRAFANA_URL: ""
 
 # -- Extra plain environment variables appended to every container (name/value list)
 extraEnv: []

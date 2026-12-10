@@ -252,6 +252,9 @@ and run `docker compose up seed` again:
 DELETE FROM tenant_user WHERE external_user_id LIKE 'dev-acme-corp-%';
 ```
 
+`SEED_GRAFANA_URL` (a public https URL) makes the seed also register
+Grafana's `dtsc-grafana` client; PR environments set it to their Grafana route.
+
 A PR environment signs in through the shared dev loginproxy, where none of the
 realm accounts above exist, so a first sign-in would land in `acme-corp` as
 `readonly`. `SEED_PLATFORM_OPERATOR_EMAILS` (comma- or newline-separated;
