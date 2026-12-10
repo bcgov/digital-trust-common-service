@@ -237,11 +237,27 @@ export class ConnectionRepository {
     state: ConnectionState,
     fromStates: ConnectionState[],
     manager?: EntityManager,
+    updates: Pick<
+      Connection,
+      'externalConnectionId' | 'theirDid' | 'theirLabel'
+    > & {
+      clearInvitationMetadata?: boolean;
+    } = {},
   ): Promise<boolean> {
+    const { clearInvitationMetadata, ...details } = updates;
     const result = await (manager ?? this.repository.manager).update(
       Connection,
       { id, tenantId, state: In(fromStates) },
-      { state },
+      {
+        ...details,
+        state,
+        ...(clearInvitationMetadata
+          ? {
+              metadata: () =>
+                `"metadata" - 'invitationId' - 'invitationUrl' - 'multiUse'`,
+            }
+          : {}),
+      },
     );
 
     return (result.affected ?? 0) > 0;

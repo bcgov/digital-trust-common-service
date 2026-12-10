@@ -293,6 +293,45 @@ describe('ConnectionRepository', () => {
   });
 
   describe('updateStateIfForward', () => {
+    it('writes peer details and metadata atomically with the tenant-scoped state transition', async () => {
+      mockManagerUpdate.mockResolvedValue({ affected: 1 });
+      const updates = {
+        externalConnectionId: 'peer-1',
+        theirDid: 'did:example:peer',
+        theirLabel: 'Peer',
+        clearInvitationMetadata: true,
+      };
+      await repository.updateStateIfForward(
+        'conn-1',
+        't1',
+        ConnectionState.ACTIVE,
+        [ConnectionState.RESPONDED],
+        undefined,
+        updates,
+      );
+      expect(mockManagerUpdate).toHaveBeenCalledWith(
+        Connection,
+        {
+          id: 'conn-1',
+          tenantId: 't1',
+          state: In([ConnectionState.RESPONDED]),
+        },
+        {
+          externalConnectionId: updates.externalConnectionId,
+          theirDid: updates.theirDid,
+          theirLabel: updates.theirLabel,
+          state: ConnectionState.ACTIVE,
+          metadata: expect.any(Function),
+        },
+      );
+      const patch = mockManagerUpdate.mock.calls[0][2] as {
+        metadata: () => string;
+      };
+      expect(patch.metadata()).toBe(
+        `"metadata" - 'invitationId' - 'invitationUrl' - 'multiUse'`,
+      );
+    });
+
     it('updates via a guarded write scoped to the given tenant and prior states', async () => {
       mockManagerUpdate.mockResolvedValue({ affected: 1 });
 

@@ -594,6 +594,11 @@ export class ProtocolStateChangeService {
       return { matched: false, transitioned: false };
     }
 
+    const theirLabel =
+      typeof data.payload.their_label === 'string' &&
+      data.payload.their_label.trim()
+        ? data.payload.their_label
+        : undefined;
     let connection =
       await this.connectionService.findByExternalConnectionIdForTenant(
         data.tenantId,
@@ -630,6 +635,7 @@ export class ProtocolStateChangeService {
           outcome.connectionState,
           data.payload.their_did as string | undefined,
           manager,
+          theirLabel,
         );
         createdFromTemplate = true;
       } else if (!invitationTemplate?.metadata?.multiUse) {
@@ -671,6 +677,14 @@ export class ProtocolStateChangeService {
           state,
           fromStates,
           manager,
+          {
+            externalConnectionId: data.externalId,
+            ...(theirLabel ? { theirLabel } : {}),
+            ...(typeof data.payload.their_did === 'string' &&
+            data.payload.their_did.trim()
+              ? { theirDid: data.payload.their_did }
+              : {}),
+          },
         ),
     );
 

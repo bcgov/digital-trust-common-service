@@ -710,6 +710,7 @@ export class ConnectionService {
     state: ConnectionState,
     theirDid: string | undefined,
     manager: EntityManager,
+    theirLabel?: string,
   ): Promise<Connection> {
     // invitationUrl/invitationId only mean anything for the row that owns
     // the invitation (the template itself); the per-party row this spins
@@ -727,6 +728,7 @@ export class ConnectionService {
         state,
         externalConnectionId: externalId,
         theirDid,
+        theirLabel,
         metadata,
       },
       manager,
@@ -766,20 +768,35 @@ export class ConnectionService {
     state: ConnectionState,
     fromStates: ConnectionState[],
     manager?: EntityManager,
+    details?: Pick<
+      Connection,
+      'externalConnectionId' | 'theirDid' | 'theirLabel'
+    >,
   ): Promise<Connection | null> {
+    const clearInvitationMetadata =
+      details !== undefined &&
+      !connection.metadata?.multiUse &&
+      [ConnectionState.ACTIVE, ConnectionState.COMPLETED].includes(state);
     const won = await this.connectionRepository.updateStateIfForward(
       connection.id,
       connection.tenantId,
       state,
       fromStates,
       manager,
+      {
+        ...details,
+        ...(clearInvitationMetadata ? { clearInvitationMetadata: true } : {}),
+      },
     );
 
     if (!won) {
       return null;
     }
 
-    connection.state = state;
+    Object.assign(connection, details, { state });
+    if (clearInvitationMetadata) {
+      connection.metadata = sanitizeCallerMetadata(connection.metadata ?? {});
+    }
 
     await this.domainAudit.emit(
       {
