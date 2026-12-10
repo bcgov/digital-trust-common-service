@@ -4,6 +4,7 @@ import { EntityManager, In, Not, Raw, Repository } from 'typeorm';
 
 import { Cursor } from '../common/cursor-pagination';
 
+import { stripInvitationMetadata } from './connection-metadata';
 import { transitionConnectionState } from './connection-state-transition';
 import {
   Connection,
@@ -80,6 +81,19 @@ export class ConnectionRepository {
       connection.theirLabel = remote.theirLabel;
       connection.theirDid = remote.theirDid;
       connection.protocol = ConnectionProtocol.DIDCOMM_V1;
+      const targetState = forwardStates.includes(connection.state)
+        ? remote.state
+        : connection.state;
+      if (
+        !connection.metadata?.multiUse &&
+        [ConnectionState.ACTIVE, ConnectionState.COMPLETED].includes(
+          targetState,
+        )
+      ) {
+        connection.metadata = stripInvitationMetadata(
+          connection.metadata ?? {},
+        );
+      }
       const saved = await manager.save(connection);
       const { established } = forwardStates.includes(saved.state)
         ? await transitionConnectionState(
@@ -254,7 +268,7 @@ export class ConnectionRepository {
         ...(clearInvitationMetadata
           ? {
               metadata: () =>
-                `"metadata" - 'invitationId' - 'invitationUrl' - 'multiUse'`,
+                `COALESCE("metadata", '{}'::jsonb) - 'invitationId' - 'invitationUrl' - 'multiUse'`,
             }
           : {}),
       },

@@ -1276,6 +1276,7 @@ describe('ConnectionService', () => {
         mockUpdateStateIfForward.mockResolvedValue(true);
         const connection = {
           ...mockConnection,
+          connectorId: mockConnector.id,
           state: ConnectionState.RESPONDED,
           metadata: {
             invitationId: 'invitation-1',
@@ -1314,10 +1315,105 @@ describe('ConnectionService', () => {
       },
     );
 
+    it.each([
+      { metadata: { invitationId: 'invitation-1' }, details: undefined },
+      {
+        metadata: { invitationUrl: 'https://example.test/invite' },
+        details: {},
+      },
+    ])(
+      'clears single-use invitation metadata independently of details: %p',
+      async ({ metadata, details }) => {
+        mockUpdateStateIfForward.mockResolvedValue(true);
+        const connection = {
+          ...mockConnection,
+          connectorId: mockConnector.id,
+          state: ConnectionState.RESPONDED,
+          metadata: { ...metadata, multiUse: false, label: 'Issuer' },
+        };
+
+        const result = await service.applyProtocolStateIfForward(
+          connection,
+          ConnectionState.ACTIVE,
+          [ConnectionState.RESPONDED],
+          undefined,
+          details,
+        );
+
+        expect(mockUpdateStateIfForward).toHaveBeenCalledWith(
+          connection.id,
+          connection.tenantId,
+          ConnectionState.ACTIVE,
+          [ConnectionState.RESPONDED],
+          undefined,
+          { clearInvitationMetadata: true },
+        );
+        expect(result?.metadata).toEqual({ label: 'Issuer' });
+      },
+    );
+
+    it.each([ConnectionState.ACTIVE, ConnectionState.COMPLETED])(
+      'retains legacy invitation correlation until the connector is verified on %s',
+      async (state) => {
+        mockUpdateStateIfForward.mockResolvedValue(true);
+        const metadata = { invitationId: 'invitation-1', multiUse: false };
+        const connection = { ...mockConnection, connectorId: null, metadata };
+        const details = { externalConnectionId: 'peer-1' };
+
+        const result = await service.applyProtocolStateIfForward(
+          connection,
+          state,
+          [ConnectionState.RESPONDED],
+          undefined,
+          details,
+        );
+
+        expect(mockUpdateStateIfForward).toHaveBeenCalledWith(
+          connection.id,
+          connection.tenantId,
+          state,
+          [ConnectionState.RESPONDED],
+          undefined,
+          details,
+        );
+        expect(result?.metadata).toEqual(metadata);
+      },
+    );
+
+    it('does not request metadata cleanup without invitation keys even with details', async () => {
+      mockUpdateStateIfForward.mockResolvedValue(true);
+      const metadata = { label: 'Issuer', multiUse: false };
+      const connection = {
+        ...mockConnection,
+        connectorId: mockConnector.id,
+        metadata,
+      };
+      const details = { theirLabel: 'Peer' };
+
+      const result = await service.applyProtocolStateIfForward(
+        connection,
+        ConnectionState.ACTIVE,
+        [ConnectionState.RESPONDED],
+        undefined,
+        details,
+      );
+
+      expect(mockUpdateStateIfForward).toHaveBeenCalledWith(
+        connection.id,
+        connection.tenantId,
+        ConnectionState.ACTIVE,
+        [ConnectionState.RESPONDED],
+        undefined,
+        details,
+      );
+      expect(result?.metadata).toEqual(metadata);
+    });
+
     it('preserves known peer details and invitation metadata before establishment', async () => {
       mockUpdateStateIfForward.mockResolvedValue(true);
       const connection = {
         ...mockConnection,
+        connectorId: mockConnector.id,
         theirDid: 'did:example:known',
         theirLabel: 'Known peer',
         metadata: { invitationId: 'invitation-1', multiUse: false },
@@ -1348,7 +1444,11 @@ describe('ConnectionService', () => {
     it('preserves multi-use template metadata', async () => {
       mockUpdateStateIfForward.mockResolvedValue(true);
       const metadata = { invitationId: 'invitation-1', multiUse: true };
-      const connection = { ...mockConnection, metadata };
+      const connection = {
+        ...mockConnection,
+        connectorId: mockConnector.id,
+        metadata,
+      };
       await service.applyProtocolStateIfForward(
         connection,
         ConnectionState.ACTIVE,

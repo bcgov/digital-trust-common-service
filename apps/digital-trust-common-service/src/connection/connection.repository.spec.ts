@@ -136,6 +136,35 @@ describe('ConnectionRepository', () => {
       });
     });
 
+    it.each([
+      ConnectionState.INVITED,
+      ConnectionState.ACTIVE,
+      ConnectionState.COMPLETED,
+    ])(
+      'clears invitation metadata after verified binding from %s',
+      async (state) => {
+        Object.assign(row!, {
+          state,
+          metadata: {
+            invitationId: 'invitation-1',
+            invitationUrl: 'https://example.test/invite',
+            multiUse: false,
+            label: 'Issuer',
+          },
+        });
+
+        expect(await reconcile()).toMatchObject({
+          connection: {
+            connectorId: 'wallet-1',
+            externalConnectionId: remote.id,
+            state: ConnectionState.COMPLETED,
+            metadata: { label: 'Issuer' },
+          },
+        });
+        expect(row!.metadata).toEqual({ label: 'Issuer' });
+      },
+    );
+
     it('preserves abandoned local state after a late successful handshake', async () => {
       row!.state = ConnectionState.ABANDONED;
       expect(await reconcile()).toMatchObject({
@@ -328,7 +357,7 @@ describe('ConnectionRepository', () => {
         metadata: () => string;
       };
       expect(patch.metadata()).toBe(
-        `"metadata" - 'invitationId' - 'invitationUrl' - 'multiUse'`,
+        `COALESCE("metadata", '{}'::jsonb) - 'invitationId' - 'invitationUrl' - 'multiUse'`,
       );
     });
 

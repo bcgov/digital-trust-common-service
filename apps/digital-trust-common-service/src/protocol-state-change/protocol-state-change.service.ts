@@ -595,9 +595,8 @@ export class ProtocolStateChangeService {
     }
 
     const theirLabel =
-      typeof data.payload.their_label === 'string' &&
-      data.payload.their_label.trim()
-        ? data.payload.their_label
+      typeof data.payload.their_label === 'string'
+        ? data.payload.their_label.trim() || undefined
         : undefined;
     let connection =
       await this.connectionService.findByExternalConnectionIdForTenant(
@@ -682,7 +681,7 @@ export class ProtocolStateChangeService {
             ...(theirLabel ? { theirLabel } : {}),
             ...(typeof data.payload.their_did === 'string' &&
             data.payload.their_did.trim()
-              ? { theirDid: data.payload.their_did }
+              ? { theirDid: data.payload.their_did.trim() }
               : {}),
           },
         ),

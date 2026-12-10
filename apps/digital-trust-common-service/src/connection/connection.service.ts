@@ -34,6 +34,7 @@ import { Operation, OperationState } from '../operation/operation.entity';
 import { OperationService } from '../operation/operation.service';
 import { connectionStatesBelow } from '../protocol-state-change/state-mapping';
 
+import { stripInvitationMetadata } from './connection-metadata';
 import {
   Connection,
   ConnectionProtocol,
@@ -65,24 +66,6 @@ function mapAdapterConnectionState(
     case AdapterConnectionState.Error:
       return ConnectionState.ABANDONED;
   }
-}
-
-/**
- * `invitationId`, `invitationUrl`, and `multiUse` are internal correlation
- * state the webhook worker trusts to decide whether to update or clone a
- * connection row (see applyConnectionOutcome) — a caller-supplied metadata
- * object must never be able to set them, or a crafted value could redirect
- * a later webhook onto (or clone from) an unrelated connection.
- */
-function sanitizeCallerMetadata(
-  metadata: Record<string, unknown>,
-): Record<string, unknown> {
-  const sanitized = { ...metadata };
-  delete sanitized.invitationId;
-  delete sanitized.invitationUrl;
-  delete sanitized.multiUse;
-
-  return sanitized;
 }
 
 type InvitationOptions = {
@@ -163,7 +146,7 @@ export class ConnectionService {
       state: dto.invitationUrl
         ? ConnectionState.REQUESTED
         : ConnectionState.INVITED,
-      metadata: sanitizeCallerMetadata(dto.metadata ?? {}),
+      metadata: stripInvitationMetadata(dto.metadata ?? {}),
     });
 
     await this.domainAudit.emit({
@@ -774,7 +757,10 @@ export class ConnectionService {
     >,
   ): Promise<Connection | null> {
     const clearInvitationMetadata =
-      details !== undefined &&
+      Boolean(connection.connectorId) &&
+      Boolean(
+        connection.metadata?.invitationId || connection.metadata?.invitationUrl,
+      ) &&
       !connection.metadata?.multiUse &&
       [ConnectionState.ACTIVE, ConnectionState.COMPLETED].includes(state);
     const won = await this.connectionRepository.updateStateIfForward(
@@ -793,9 +779,15 @@ export class ConnectionService {
       return null;
     }
 
-    Object.assign(connection, details, { state });
+    const safeDetails =
+      details === undefined
+        ? undefined
+        : (Object.fromEntries(
+            Object.entries(details).filter(([, value]) => value !== undefined),
+          ) as typeof details);
+    Object.assign(connection, safeDetails, { state });
     if (clearInvitationMetadata) {
-      connection.metadata = sanitizeCallerMetadata(connection.metadata ?? {});
+      connection.metadata = stripInvitationMetadata(connection.metadata ?? {});
     }
 
     await this.domainAudit.emit(
