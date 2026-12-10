@@ -82,7 +82,7 @@ export class ConnectionController {
   })
   @ApiBody({
     description:
-      'Create or accept an AnonCreds DIDComm v1 connection. Omit invitation_url to ' +
+      'Create or accept an DIDComm v1 connection. Omit invitation_url to ' +
       'create a new invitation, or provide it to accept an existing one. ' +
       'Set connector_id to a tenant-owned connector UUID, or omit it/use ' +
       '"default" for the tenant default connector.',
