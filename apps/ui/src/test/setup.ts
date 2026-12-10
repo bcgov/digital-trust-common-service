@@ -1,8 +1,10 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup, configure } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { afterAll, afterEach, beforeAll } from 'vitest';
 
 import { setAuthHandlers } from '@/lib/api/client';
+import { APP_CONFIG_PATH, loadAppConfig } from '@/lib/config';
 import i18n from '@/lib/i18n';
 
 import {
@@ -37,6 +39,18 @@ beforeAll(async () => {
   // Pin English so assertions on copy do not depend on the host's locale.
   await i18n.changeLanguage('en');
   server.listen({ onUnhandledRequest: 'error' });
+
+  // Components read the runtime config the app loads before it renders.
+  server.use(
+    http.get(APP_CONFIG_PATH, () =>
+      HttpResponse.json({
+        oidcClientId: 'dtsc-ui',
+        oidcScopes: 'openid profile email tenant offline_access',
+      }),
+    ),
+  );
+  await loadAppConfig();
+  server.resetHandlers();
 });
 
 afterEach(() => {

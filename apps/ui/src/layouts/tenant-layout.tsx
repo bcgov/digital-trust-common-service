@@ -12,6 +12,7 @@ import { AccessDenied } from '@/components/common/access-denied';
 import { ArrowUpRightFromSquareIcon } from '@/components/common/icons';
 import { TenantStatusTag } from '@/components/tenant/tenant-status-badge';
 import { Skeleton } from '@/components/common/skeleton';
+import { getLogViewerSignInUrl } from '@/lib/config';
 import { ApiError } from '@/lib/api/errors';
 import { useTenant } from '@/lib/api/queries/tenants';
 import { useAuth } from '@/lib/auth/context';
@@ -23,6 +24,7 @@ export function TenantLayout() {
   const { t } = useTranslation();
   const { tenantId } = useParams();
   const location = useLocation();
+  const logViewerUrl = getLogViewerSignInUrl();
   const isTenantDashboard = useMatch('/tenants/:tenantId') !== null;
   const isUsersPage = useMatch('/tenants/:tenantId/users') !== null;
   const isResourcePage = [
@@ -108,10 +110,11 @@ export function TenantLayout() {
                 </>
               )}
             </div>
-            {isTenantDashboard && !isLoading && (
+            {isTenantDashboard && !isLoading && logViewerUrl && (
               <div className="shrink-0">
                 <Link
-                  href="#"
+                  href={logViewerUrl}
+                  target="_blank"
                   iconRight={<ArrowUpRightFromSquareIcon className="size-5" />}
                 >
                   {t('overview.viewTenantLogs')}
