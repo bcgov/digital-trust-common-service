@@ -54,6 +54,26 @@ describe('TenantLayout', () => {
     ).not.toBeInTheDocument();
   });
 
+  // Grafana follows the token's tenant, so the link would open another one.
+  it('hides the logs link for a platform admin viewing another tenant', async () => {
+    const client = createMockAuthClient();
+    await client.login();
+    const state = client.getState();
+    client.getState = () => ({
+      ...state,
+      user: state.user && { ...state.user, roles: ['platform-admin'] },
+    });
+    renderWithAuth(routes, {
+      client,
+      initialEntries: [`/tenants/${otherTenantId}`],
+    });
+
+    await screen.findByRole('heading');
+    expect(
+      screen.queryByRole('link', { name: 'View tenant logs' }),
+    ).not.toBeInTheDocument();
+  });
+
   /**
    * The API answers for the token's tenant only, so a URL naming another one
    * would just 404. The user is sent to the same section of their actual

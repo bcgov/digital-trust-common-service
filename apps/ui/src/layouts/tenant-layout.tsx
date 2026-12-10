@@ -110,17 +110,22 @@ export function TenantLayout() {
                 </>
               )}
             </div>
-            {isTenantDashboard && !isLoading && logViewerUrl && (
-              <div className="shrink-0">
-                <Link
-                  href={logViewerUrl}
-                  target="_blank"
-                  iconRight={<ArrowUpRightFromSquareIcon className="size-5" />}
-                >
-                  {t('overview.viewTenantLogs')}
-                </Link>
-              </div>
-            )}
+            {isTenantDashboard &&
+              !isLoading &&
+              !viewingAnotherTenant &&
+              logViewerUrl && (
+                <div className="shrink-0">
+                  <Link
+                    href={logViewerUrl}
+                    target="_blank"
+                    iconRight={
+                      <ArrowUpRightFromSquareIcon className="size-5" />
+                    }
+                  >
+                    {t('overview.viewTenantLogs')}
+                  </Link>
+                </div>
+              )}
           </div>
         </>
       )}
