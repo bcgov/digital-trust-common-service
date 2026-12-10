@@ -1244,6 +1244,35 @@ describe('TractionAdapter', () => {
       });
     });
 
+    it('treats revoke auth failures as connector outages and does not publish', async () => {
+      mockRequest.mockImplementation((config: RequestConfig) => {
+        const data = config.data as { rev_reg_id?: string } | undefined;
+        if (config.url === revokeUrl && data?.rev_reg_id === 'auth-fail') {
+          return Promise.reject(axiosError(401));
+        }
+        return Promise.resolve({
+          data:
+            config.url === publishUrl
+              ? { rrid2crid: { 'rev-reg-1': ['1'] } }
+              : {},
+        });
+      });
+
+      await expect(
+        adapter.publishRevocations(context, {
+          entries: [
+            { statusListId: 'auth-fail', index: '9' },
+            { statusListId: 'rev-reg-1', index: '1' },
+          ],
+        }),
+      ).rejects.toBeInstanceOf(ConnectorUnavailableError);
+
+      expect(mockRequest).not.toHaveBeenCalledWith(
+        expect.objectContaining({ url: publishUrl }),
+        false,
+      );
+    });
+
     it('does not publish when Traction rejects every entry', async () => {
       mockRequest.mockRejectedValue(axiosError(400));
 
@@ -1326,6 +1355,8 @@ describe('TractionAdapter', () => {
 
     it.each([
       [400, ValidationError],
+      [401, ConnectorUnavailableError],
+      [403, ConnectorUnavailableError],
       [404, BackendNotFoundError],
       [503, ConnectorUnavailableError],
     ])(

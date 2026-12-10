@@ -569,7 +569,9 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
         ),
       };
     } catch (error) {
-      throw this.mapHttpError(error, context);
+      throw this.mapHttpError(error, context, {
+        treatAuthAsUnavailable: true,
+      });
     }
   }
 
@@ -608,7 +610,9 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
       });
       return true;
     } catch (error) {
-      const mapped = this.mapHttpError(error, context);
+      const mapped = this.mapHttpError(error, context, {
+        treatAuthAsUnavailable: true,
+      });
       if (
         mapped instanceof ValidationError ||
         mapped instanceof BackendNotFoundError
@@ -793,13 +797,15 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
   /**
    * Maps a raw HTTP-layer failure (an AxiosError, or a cockatiel
    * BrokenCircuitError once the circuit is open) to the AdapterError family
-   * the port contract documents. A 4xx other than 429 is a bad request we
-   * won't get anywhere by retrying, so it maps to ValidationError; anything
-   * else reaching here has already exhausted retries in TractionHttpClient.
+   * the port contract documents. A 4xx other than 429 is treated as a
+   * request validation error unless the caller opts into treating auth
+   * failures as connector-level outages. Anything else reaching here has
+   * already exhausted retries in TractionHttpClient.
    */
   private mapHttpError(
     error: unknown,
     context: ConnectorContext,
+    options: { treatAuthAsUnavailable?: boolean } = {},
   ): AdapterError {
     if (error instanceof AdapterError) {
       return error;
@@ -814,7 +820,18 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
         });
       }
 
-      if (status !== undefined && status !== 429 && status < 500) {
+      if (
+        status === 429 ||
+        (options.treatAuthAsUnavailable === true &&
+          (status === 401 || status === 403))
+      ) {
+        return new ConnectorUnavailableError(
+          `Traction request failed with status ${status}`,
+          { connectorId: context.connectorId },
+        );
+      }
+
+      if (status !== undefined && status < 500) {
         return new ValidationError(
           [error.message],
           'Traction rejected the request',
