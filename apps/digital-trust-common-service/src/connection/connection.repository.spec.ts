@@ -243,18 +243,6 @@ describe('ConnectionRepository', () => {
       );
     });
 
-    it('adds the protocol predicate only when a protocol is given', async () => {
-      await repository.findPageForTenant('t1', {
-        limit: 20,
-        protocol: ConnectionProtocol.DIDCOMM_V2,
-      });
-
-      expect(mockQb.andWhere).toHaveBeenCalledWith(
-        'connection.protocol = :protocol',
-        { protocol: ConnectionProtocol.DIDCOMM_V2 },
-      );
-    });
-
     it('adds the connector predicate while keeping the tenant predicate', async () => {
       await repository.findPageForTenant('t1', {
         limit: 20,

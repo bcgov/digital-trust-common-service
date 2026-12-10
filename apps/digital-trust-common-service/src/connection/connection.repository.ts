@@ -153,8 +153,8 @@ export class ConnectionRepository {
   }
 
   /**
-   * Cursor-paginated tenant listing, optionally filtered by state, protocol,
-   * or connector. Ordering, predicates, and the page size limit are pushed
+   * Cursor-paginated tenant listing, optionally filtered by state or connector.
+   * Ordering, predicates, and the page size limit are pushed
    * into the query rather than fetched-then-sliced in memory.
    */
   public async findPageForTenant(
@@ -163,7 +163,6 @@ export class ConnectionRepository {
       limit: number;
       cursor?: Cursor | null;
       state?: ConnectionState;
-      protocol?: ConnectionProtocol;
       connectorId?: string;
     },
   ): Promise<ConnectionPage> {
@@ -176,12 +175,6 @@ export class ConnectionRepository {
 
     if (options.state) {
       qb.andWhere('connection.state = :state', { state: options.state });
-    }
-
-    if (options.protocol) {
-      qb.andWhere('connection.protocol = :protocol', {
-        protocol: options.protocol,
-      });
     }
 
     if (options.connectorId) {

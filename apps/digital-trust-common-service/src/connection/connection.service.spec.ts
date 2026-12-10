@@ -980,7 +980,6 @@ describe('ConnectionService', () => {
           limit: 20,
           cursor: null,
           state: undefined,
-          protocol: undefined,
           connectorId: undefined,
         },
       );
@@ -1013,7 +1012,6 @@ describe('ConnectionService', () => {
           limit: 1,
           cursor: null,
           state: undefined,
-          protocol: undefined,
           connectorId: undefined,
         },
       );
@@ -1043,7 +1041,6 @@ describe('ConnectionService', () => {
           limit: 20,
           cursor,
           state: undefined,
-          protocol: undefined,
           connectorId: undefined,
         },
       );
@@ -1065,7 +1062,6 @@ describe('ConnectionService', () => {
           limit: 20,
           cursor: null,
           state: undefined,
-          protocol: undefined,
           connectorId,
         },
       );
@@ -1100,7 +1096,6 @@ describe('ConnectionService', () => {
           limit: 20,
           cursor: null,
           state: mockConnection.state,
-          protocol: undefined,
           connectorId: undefined,
         },
       );
@@ -1112,58 +1107,7 @@ describe('ConnectionService', () => {
       });
     });
 
-    it('passes the protocol filter as a direct parameter, not a nested option', async () => {
-      mockFindPageForTenant.mockResolvedValue({
-        items: [mockConnection],
-        nextCursor: null,
-        hasMore: false,
-      });
-
-      await service.findByTenantIdAndFilters(
-        mockConnection.tenantId,
-        mockConnection.state,
-        mockConnection.protocol,
-        { limit: 5 },
-      );
-
-      expect(mockFindPageForTenant).toHaveBeenCalledWith(
-        mockConnection.tenantId,
-        {
-          limit: 5,
-          cursor: null,
-          state: mockConnection.state,
-          protocol: mockConnection.protocol,
-          connectorId: undefined,
-        },
-      );
-    });
-
-    it('filters by protocol alone, with no state given', async () => {
-      mockFindPageForTenant.mockResolvedValue({
-        items: [mockConnection],
-        nextCursor: null,
-        hasMore: false,
-      });
-
-      await service.findByTenantIdAndFilters(
-        mockConnection.tenantId,
-        undefined,
-        mockConnection.protocol,
-      );
-
-      expect(mockFindPageForTenant).toHaveBeenCalledWith(
-        mockConnection.tenantId,
-        {
-          limit: 20,
-          cursor: null,
-          state: undefined,
-          protocol: mockConnection.protocol,
-          connectorId: undefined,
-        },
-      );
-    });
-
-    it('passes connectorId alongside state and protocol filters', async () => {
+    it('passes connectorId alongside the state filter', async () => {
       const connectorId = '123e4567-e89b-12d3-a456-426614174002';
       mockFindPageForTenant.mockResolvedValue({
         items: [],
@@ -1174,7 +1118,6 @@ describe('ConnectionService', () => {
       await service.findByTenantIdAndFilters(
         mockConnection.tenantId,
         mockConnection.state,
-        mockConnection.protocol,
         { connectorId },
       );
 
@@ -1184,7 +1127,6 @@ describe('ConnectionService', () => {
           limit: 20,
           cursor: null,
           state: mockConnection.state,
-          protocol: mockConnection.protocol,
           connectorId,
         },
       );

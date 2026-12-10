@@ -136,11 +136,6 @@ export class ConnectionController {
     description: 'Filter connections by state',
   })
   @ApiQuery({
-    name: 'protocol',
-    required: false,
-    description: 'Filter connections by protocol',
-  })
-  @ApiQuery({
     name: 'connector_id',
     required: false,
     description: 'Filter connections by connector UUID',
@@ -166,15 +161,13 @@ export class ConnectionController {
       cursor: query.cursor,
       connectorId: query.connectorId,
     };
-    const page =
-      query.state || query.protocol
-        ? await this.connectionService.findByTenantIdAndFilters(
-            tenantId,
-            query.state,
-            query.protocol,
-            options,
-          )
-        : await this.connectionService.findByTenantId(tenantId, options);
+    const page = query.state
+      ? await this.connectionService.findByTenantIdAndFilters(
+          tenantId,
+          query.state,
+          options,
+        )
+      : await this.connectionService.findByTenantId(tenantId, options);
 
     return {
       data: page.data.map((connection) =>

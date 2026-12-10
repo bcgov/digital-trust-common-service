@@ -574,14 +574,13 @@ export class ConnectionService {
   public async findByTenantIdAndFilters(
     tenantId: string,
     state: ConnectionState | undefined,
-    protocol?: ConnectionProtocol,
     options: {
       limit?: number;
       cursor?: string | null;
       connectorId?: string;
     } = {},
   ): Promise<PaginatedConnections> {
-    return this.findPage(tenantId, options, state, protocol);
+    return this.findPage(tenantId, options, state);
   }
 
   /**
@@ -596,7 +595,6 @@ export class ConnectionService {
       connectorId?: string;
     },
     state?: ConnectionState,
-    protocol?: ConnectionProtocol,
   ): Promise<PaginatedConnections> {
     const limit = options.limit ?? 20;
     const cursor = options.cursor ? decodeCursor(options.cursor) : null;
@@ -605,7 +603,6 @@ export class ConnectionService {
       limit,
       cursor,
       state,
-      protocol,
       connectorId: options.connectorId,
     });
 

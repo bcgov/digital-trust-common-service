@@ -405,6 +405,11 @@ describe('ConnectionController', () => {
           }),
         ]),
       );
+      expect(document.paths[path]?.get?.parameters).not.toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ name: 'protocol', in: 'query' }),
+        ]),
+      );
       expect(document.paths[`${path}/{id}`]?.get?.tags).toEqual([
         'Connections',
       ]);
@@ -565,32 +570,12 @@ describe('ConnectionController', () => {
       expect(mockFindByTenantIdAndFilters).toHaveBeenCalledWith(
         mockConnection.tenantId,
         ConnectionState.ACTIVE,
-        undefined,
         { limit: undefined, cursor: undefined, connectorId: undefined },
       );
       expect(result).toEqual({
         data: [ConnectionResponseDto.fromEntity(mockConnection)],
         pagination: { nextCursor: null, hasMore: false },
       });
-    });
-
-    it('passes state and protocol as direct params to findByTenantIdAndFilters', async () => {
-      mockFindByTenantIdAndFilters.mockResolvedValue({
-        data: [mockConnection],
-        pagination: { next_cursor: null, has_more: false },
-      });
-
-      await controller.findByTenantId(mockConnection.tenantId, {
-        state: ConnectionState.ACTIVE,
-        protocol: ConnectionProtocol.DIDCOMM_V2,
-      });
-
-      expect(mockFindByTenantIdAndFilters).toHaveBeenCalledWith(
-        mockConnection.tenantId,
-        ConnectionState.ACTIVE,
-        ConnectionProtocol.DIDCOMM_V2,
-        { limit: undefined, cursor: undefined, connectorId: undefined },
-      );
     });
 
     it('passes cursor and limit through to the service', async () => {
@@ -615,23 +600,14 @@ describe('ConnectionController', () => {
       });
     });
 
-    it('routes a protocol-only filter through findByTenantIdAndFilters with no state', async () => {
-      mockFindByTenantIdAndFilters.mockResolvedValue({
-        data: [],
-        pagination: { next_cursor: null, has_more: false },
-      });
+    it('rejects the removed protocol query parameter before querying connections', async () => {
+      await request(app.getHttpServer())
+        .get(`/api/v1/tenants/${mockConnection.tenantId}/connections`)
+        .query({ protocol: ConnectionProtocol.DIDCOMM_V1 })
+        .expect(400);
 
-      await controller.findByTenantId(mockConnection.tenantId, {
-        protocol: ConnectionProtocol.DIDCOMM_V2,
-      });
-
-      expect(mockFindByTenantIdAndFilters).toHaveBeenCalledWith(
-        mockConnection.tenantId,
-        undefined,
-        ConnectionProtocol.DIDCOMM_V2,
-        { limit: undefined, cursor: undefined, connectorId: undefined },
-      );
       expect(mockFindByTenantId).not.toHaveBeenCalled();
+      expect(mockFindByTenantIdAndFilters).not.toHaveBeenCalled();
     });
 
     it('passes connector_id to the tenant-scoped service filter', async () => {
