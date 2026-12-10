@@ -376,6 +376,8 @@ frontend:
     oidcClientId: dtsc-ui
     # -- Scopes the SPA requests at sign-in. Keep to the set every role holds: the provider rejects, rather than trims, a request for scopes the user's role lacks, and `readonly` carries no API scopes at all.
     oidcScopes: openid profile email tenant offline_access
+    # -- Origin of the tenant Grafana that the UI's "View tenant logs" link opens. Leave empty to use `https://<grafana.route.host>` when `grafana.enabled`; with Grafana off the link is hidden. Set it only when Grafana is reached at a different public URL.
+    logViewerUrl: ""
   # Caddy only preserves an inbound X-Forwarded-Proto when the immediate peer is
   # trusted; otherwise it rewrites the header with the scheme it saw itself. The
   # OpenShift router terminates TLS at the edge and forwards plain http, so

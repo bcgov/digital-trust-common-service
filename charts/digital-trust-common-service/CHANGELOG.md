@@ -9,6 +9,9 @@ and this chart adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.h
 
 ### Added
 
+- Add `frontend.config.logViewerUrl`, the origin the UI's "View tenant logs"
+  link opens. It defaults to `https://<grafana.route.host>`, Grafana's public
+  URL, when `grafana.enabled`, and the link is hidden otherwise.
 - Add `config.MAIL_DRIVER`, disabled by default, for development-only email logging.
 - Support SMTP invitation delivery through the shared API and worker environment.
 - Add opt-in SMTP egress for API and worker pods, restricted to configured relay

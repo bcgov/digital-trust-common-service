@@ -205,3 +205,47 @@ tests:
           path: data.Caddyfile
           pattern: 'header /config.json Cache-Control no-cache'
         template: templates/frontend/configmap.yaml
+
+  - it: defaults logViewerUrl to the public Grafana URL
+    values:
+      - ../ci/ci-values.yaml
+    set:
+      upstreamFederation:
+        existingSecret:
+          name: dtsc-ci-oidc-client
+    asserts:
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"logViewerUrl": "https://tenant-logs.example.com"'
+        template: templates/frontend/configmap.yaml
+
+  - it: lets frontend.config.logViewerUrl override the Grafana default
+    values:
+      - ../ci/ci-values.yaml
+    set:
+      frontend:
+        config:
+          logViewerUrl: https://logs.example.org
+      upstreamFederation:
+        existingSecret:
+          name: dtsc-ci-oidc-client
+    asserts:
+      - matchRegex:
+          path: data["config.json"]
+          pattern: '"logViewerUrl": "https://logs.example.org"'
+        template: templates/frontend/configmap.yaml
+
+  - it: omits logViewerUrl when Grafana is not enabled
+    values:
+      - ../ci/ci-values.yaml
+    set:
+      grafana:
+        enabled: false
+      upstreamFederation:
+        existingSecret:
+          name: dtsc-ci-oidc-client
+    asserts:
+      - notMatchRegex:
+          path: data["config.json"]
+          pattern: 'logViewerUrl'
+        template: templates/frontend/configmap.yaml
