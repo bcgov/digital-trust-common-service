@@ -76,6 +76,30 @@ networkPolicy:
     enabled: true
     # See the note in values-dev.yaml: empty selectors permit egress to any
     # destination on 4318 until the collector's labels are confirmed.
+  loki:
+    namespaceSelector:
+      kubernetes.io/metadata.name: ca7f8f-dev
+    podSelector:
+      app.kubernetes.io/component: gateway
+      app.kubernetes.io/instance: loki-dev
+      app.kubernetes.io/name: loki
+
+# Tenant log viewer against dev's Loki. A preview's gateway only reads the
+# partitions of tenants in its own database. Hosts, the gateway audience and
+# the Grafana client registration are injected per-PR by pr-deploy.yml.
+logAccess:
+  enabled: true
+logGateway:
+  enabled: true
+  route:
+    enabled: true
+  upstream:
+    host: loki-dev-gateway.ca7f8f-dev.svc.cluster.local
+    auth:
+      existingSecret:
+        name: dtsc-dev-loki-auth
+grafana:
+  enabled: true
 
 connectorEncryption:
   existingSecret: ""
