@@ -82,7 +82,7 @@ export class ConnectionController {
   })
   @ApiBody({
     description:
-      'Connection creation or acceptance request. Omit invitation_url to ' +
+      'Create or accept an DIDComm v1 connection. Omit invitation_url to ' +
       'create a new invitation, or provide it to accept an existing one. ' +
       'Set connector_id to a tenant-owned connector UUID, or omit it/use ' +
       '"default" for the tenant default connector.',
@@ -91,7 +91,6 @@ export class ConnectionController {
       create: {
         summary: 'Create a new invitation',
         value: {
-          protocol: 'didcomm-v2',
           connector_id: 'default',
           metadata: {
             alias: 'acme-partner',
@@ -104,7 +103,6 @@ export class ConnectionController {
       accept: {
         summary: 'Accept an existing invitation',
         value: {
-          protocol: 'didcomm-v2',
           connector_id: 'default',
           invitation_url: 'https://example.com/invitations/abc123',
         },
@@ -112,7 +110,6 @@ export class ConnectionController {
       selectedConnector: {
         summary: 'Create an invitation using a specific connector',
         value: {
-          protocol: 'didcomm-v2',
           connector_id: '123e4567-e89b-12d3-a456-426614174002',
         },
       },
@@ -137,11 +134,6 @@ export class ConnectionController {
     name: 'state',
     required: false,
     description: 'Filter connections by state',
-  })
-  @ApiQuery({
-    name: 'protocol',
-    required: false,
-    description: 'Filter connections by protocol',
   })
   @ApiQuery({
     name: 'connector_id',
@@ -169,15 +161,13 @@ export class ConnectionController {
       cursor: query.cursor,
       connectorId: query.connectorId,
     };
-    const page =
-      query.state || query.protocol
-        ? await this.connectionService.findByTenantIdAndFilters(
-            tenantId,
-            query.state,
-            query.protocol,
-            options,
-          )
-        : await this.connectionService.findByTenantId(tenantId, options);
+    const page = query.state
+      ? await this.connectionService.findByTenantIdAndFilters(
+          tenantId,
+          query.state,
+          options,
+        )
+      : await this.connectionService.findByTenantId(tenantId, options);
 
     return {
       data: page.data.map((connection) =>

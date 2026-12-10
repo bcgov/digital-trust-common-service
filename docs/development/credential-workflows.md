@@ -439,6 +439,8 @@ reads do not reconstruct steps from stage strings or live exchange rows.
 
 The delivery connection is a tenant-owned local UUID, not Traction's ID. New
 connections pin the connector used to create them.
+Connection creation and invitation acceptance use AnonCreds with DIDComm v1;
+the request does not include a `protocol` field.
 `POST /api/v1/tenants/{tenantId}/connections` accepts an optional `connector_id`:
 a tenant-owned active connector UUID selects that connector; omitting it or
 using `"default"` selects the tenant's configured default, falling back to the
