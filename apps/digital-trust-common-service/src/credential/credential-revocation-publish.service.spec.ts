@@ -2,48 +2,62 @@ import {
   ConnectorUnavailableError,
   CredentialFormat,
 } from '@app/credential-ports';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { DataSource } from 'typeorm';
 
 import { AdapterRegistry } from '../adapter-registry/adapter-registry.service';
 import { AuditAction } from '../audit-log/audit-log.entity';
 import { DomainAuditService } from '../audit-log/domain-audit.service';
-import {
-  CredentialDefinition,
-  CredentialDefinitionFormat,
-} from '../credential-definition/credential-definition.entity';
-import { CredentialDefinitionRepository } from '../credential-definition/credential-definition.repository';
+import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
 import { IssuanceProfileRepository } from '../issuance-profile/issuance-profile.repository';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
 import { Operation, OperationState } from '../operation/operation.entity';
 import { OperationService } from '../operation/operation.service';
 
 import { CredentialRevocationPublishService } from './credential-revocation-publish.service';
+import { CredentialState } from './credential.entity';
+import { CredentialRepository } from './credential.repository';
 
 describe('CredentialRevocationPublishService', () => {
   let service: CredentialRevocationPublishService;
   let mockFindProfileForTenant: jest.Mock;
-  let mockFindDefinitionForTenant: jest.Mock;
-  let mockFindDefinitionsByTenant: jest.Mock;
+  let mockFindPending: jest.Mock;
+  let mockUpdateStateIfForward: jest.Mock;
   let mockResolveAdapter: jest.Mock;
   let mockPublishRevocations: jest.Mock;
   let mockCreateOperation: jest.Mock;
   let mockCreateCompleted: jest.Mock;
   let mockTransitionState: jest.Mock;
   let mockAuditEmit: jest.Mock;
+  const manager = { name: 'tx-manager' };
 
   const tenantId = '123e4567-e89b-12d3-a456-426614174001';
   const profileId = '123e4567-e89b-12d3-a456-426614174002';
-  const definitionId = '123e4567-e89b-12d3-a456-426614174003';
   const connectorId = '123e4567-e89b-12d3-a456-426614174004';
   const secondConnectorId = '123e4567-e89b-12d3-a456-426614174005';
-  const externalCredDefId = 'cred-def-external-1';
   const connectorContext = {
     connectorId,
     tenantId,
     endpointUrl: 'https://traction.example.com',
     credentials: {},
   };
+
+  const pendingCredential = (
+    id: string,
+    revRegId: string | null,
+    credRevId: string | null,
+    overrides: Record<string, unknown> = {},
+  ): Record<string, unknown> => ({
+    id,
+    tenantId,
+    connectorId,
+    format: CredentialDefinitionFormat.ANONCREDS,
+    state: CredentialState.ISSUED,
+    metadata: { _issuance: { rev_reg_id: revRegId, cred_rev_id: credRevId } },
+    connection: null,
+    ...overrides,
+  });
 
   const makeOperation = (
     state: OperationState,
@@ -58,9 +72,9 @@ describe('CredentialRevocationPublishService', () => {
     }) as Operation;
 
   beforeEach(async () => {
-    mockFindProfileForTenant = jest.fn();
-    mockFindDefinitionForTenant = jest.fn();
-    mockFindDefinitionsByTenant = jest.fn();
+    mockFindProfileForTenant = jest.fn().mockResolvedValue({ id: profileId });
+    mockFindPending = jest.fn().mockResolvedValue([]);
+    mockUpdateStateIfForward = jest.fn().mockResolvedValue(true);
     mockPublishRevocations = jest.fn();
     mockResolveAdapter = jest.fn().mockResolvedValue({
       adapter: { publishRevocations: mockPublishRevocations },
@@ -90,10 +104,10 @@ describe('CredentialRevocationPublishService', () => {
           useValue: { findByIdForTenant: mockFindProfileForTenant },
         },
         {
-          provide: CredentialDefinitionRepository,
+          provide: CredentialRepository,
           useValue: {
-            findByIdForTenant: mockFindDefinitionForTenant,
-            findByTenantId: mockFindDefinitionsByTenant,
+            findPendingRevocationPublish: mockFindPending,
+            updateStateIfForward: mockUpdateStateIfForward,
           },
         },
         {
@@ -112,25 +126,27 @@ describe('CredentialRevocationPublishService', () => {
           provide: DomainAuditService,
           useValue: { emit: mockAuditEmit },
         },
+        {
+          provide: DataSource,
+          useValue: {
+            transaction: jest.fn(
+              (work: (txManager: unknown) => Promise<unknown>) => work(manager),
+            ),
+          },
+        },
       ],
     }).compile();
 
     service = module.get(CredentialRevocationPublishService);
   });
 
-  it('publishes revocations for a scoped issuance profile and audits the operation', async () => {
-    mockFindProfileForTenant.mockResolvedValue({
-      id: profileId,
-      tenantId,
-      credentialDefinitionId: definitionId,
-    });
-    mockFindDefinitionForTenant.mockResolvedValue({
-      id: definitionId,
-      tenantId,
-      format: CredentialDefinitionFormat.ANONCREDS,
-      connectorId,
-      externalId: externalCredDefId,
-    });
+  it('revokes and publishes only the selected profile credentials, then marks them revoked', async () => {
+    mockFindPending.mockResolvedValue([
+      pendingCredential('cred-1', 'rev-reg-1', '1', {
+        connection: { externalConnectionId: 'acapy-conn-1' },
+      }),
+      pendingCredential('cred-2', 'rev-reg-1', '2'),
+    ]);
     mockPublishRevocations.mockResolvedValue({
       status: 'published',
       published: { 'rev-reg-1': ['1', '2'] },
@@ -141,22 +157,40 @@ describe('CredentialRevocationPublishService', () => {
     });
 
     expect(mockFindProfileForTenant).toHaveBeenCalledWith(tenantId, profileId);
-    expect(mockFindDefinitionForTenant).toHaveBeenCalledWith(
-      tenantId,
-      definitionId,
-    );
+    expect(mockFindPending).toHaveBeenCalledWith(tenantId, {
+      formats: [CredentialDefinitionFormat.ANONCREDS],
+      issuanceProfileId: profileId,
+    });
     expect(mockResolveAdapter).toHaveBeenCalledWith(
       tenantId,
       CredentialFormat.AnonCreds,
       { connectorId },
     );
     expect(mockPublishRevocations).toHaveBeenCalledWith(connectorContext, {
-      credentialDefinitionId: externalCredDefId,
+      entries: [
+        {
+          statusListId: 'rev-reg-1',
+          index: '1',
+          notifyConnectionId: 'acapy-conn-1',
+        },
+        { statusListId: 'rev-reg-1', index: '2' },
+      ],
     });
+    for (const id of ['cred-1', 'cred-2']) {
+      expect(mockUpdateStateIfForward).toHaveBeenCalledWith(
+        id,
+        tenantId,
+        CredentialState.REVOKED,
+        [CredentialState.ISSUED],
+        { at: expect.any(Date) as Date },
+        manager,
+      );
+    }
     expect(operation.state).toBe(OperationState.COMPLETED);
     expect(operation.result).toEqual({
       publishedCount: 2,
       published: { 'rev-reg-1': ['1', '2'] },
+      revokedCredentialIds: ['cred-1', 'cred-2'],
       issuanceProfileId: profileId,
     });
     expect(mockAuditEmit).toHaveBeenCalledWith({
@@ -173,23 +207,48 @@ describe('CredentialRevocationPublishService', () => {
     });
   });
 
-  it('publishes tenant-wide revocations once per unique connector and format', async () => {
-    mockFindDefinitionsByTenant.mockResolvedValue([
-      {
-        id: 'def-1',
-        tenantId,
-        format: CredentialDefinitionFormat.ANONCREDS,
-        connectorId,
-        externalId: 'cred-def-1',
-      },
-      {
-        id: 'def-2',
-        tenantId,
-        format: CredentialDefinitionFormat.ANONCREDS,
-        connectorId,
-        externalId: 'cred-def-2',
-      },
-    ] as CredentialDefinition[]);
+  it('publishes tenant-wide pending credentials once per connector', async () => {
+    mockFindPending.mockResolvedValue([
+      pendingCredential('cred-1', 'rev-reg-1', '1'),
+      pendingCredential('cred-2', 'rev-reg-2', '5', {
+        connectorId: secondConnectorId,
+      }),
+    ]);
+    mockPublishRevocations
+      .mockResolvedValueOnce({
+        status: 'published',
+        published: { 'rev-reg-1': ['1'] },
+      })
+      .mockResolvedValueOnce({
+        status: 'published',
+        published: { 'rev-reg-2': ['5'] },
+      });
+
+    const operation = await service.publish(tenantId, {
+      issuanceProfileId: null,
+    });
+
+    expect(mockFindProfileForTenant).not.toHaveBeenCalled();
+    expect(mockFindPending).toHaveBeenCalledWith(tenantId, {
+      formats: [CredentialDefinitionFormat.ANONCREDS],
+    });
+    expect(mockResolveAdapter).toHaveBeenCalledTimes(2);
+    expect(mockResolveAdapter).toHaveBeenCalledWith(
+      tenantId,
+      CredentialFormat.AnonCreds,
+      { connectorId: secondConnectorId },
+    );
+    expect(operation.result).toMatchObject({
+      publishedCount: 2,
+      published: { 'rev-reg-1': ['1'], 'rev-reg-2': ['5'] },
+    });
+  });
+
+  it('leaves credentials the connector did not publish pending and fails the operation', async () => {
+    mockFindPending.mockResolvedValue([
+      pendingCredential('cred-1', 'rev-reg-1', '1'),
+      pendingCredential('cred-2', 'rev-reg-1', '2'),
+    ]);
     mockPublishRevocations.mockResolvedValue({
       status: 'published',
       published: { 'rev-reg-1': ['1'] },
@@ -199,42 +258,54 @@ describe('CredentialRevocationPublishService', () => {
       issuanceProfileId: null,
     });
 
-    expect(mockResolveAdapter).toHaveBeenCalledTimes(1);
-    expect(mockPublishRevocations).toHaveBeenCalledWith(
-      connectorContext,
-      undefined,
-    );
-    expect(operation.state).toBe(OperationState.COMPLETED);
-    expect(operation.result).toEqual({
-      publishedCount: 1,
-      published: { 'rev-reg-1': ['1'] },
-    });
-    expect(mockAuditEmit).toHaveBeenCalledWith({
+    expect(mockUpdateStateIfForward).toHaveBeenCalledTimes(1);
+    expect(mockUpdateStateIfForward).toHaveBeenCalledWith(
+      'cred-1',
       tenantId,
-      action: AuditAction.REVOKE,
-      resourceType: 'revocation_list',
-      resourceId: tenantId,
-      metadata: {
-        operationId: operation.id,
-        state: OperationState.COMPLETED,
-        publishedCount: 1,
-      },
+      CredentialState.REVOKED,
+      [CredentialState.ISSUED],
+      expect.anything(),
+      manager,
+    );
+    expect(operation.state).toBe(OperationState.FAILED);
+    expect(operation.result).toMatchObject({
+      code: 'REVOCATION_NOT_PUBLISHED',
+      publishedCount: 1,
+      revokedCredentialIds: ['cred-1'],
+      failures: [
+        expect.objectContaining({
+          code: 'REVOCATION_NOT_PUBLISHED',
+          credentialIds: ['cred-2'],
+        }),
+      ],
+    });
+  });
+
+  it('fails without calling the connector when no pending credential has a status list entry', async () => {
+    mockFindPending.mockResolvedValue([
+      pendingCredential('cred-1', null, null),
+    ]);
+
+    const operation = await service.publish(tenantId, {
+      issuanceProfileId: null,
+    });
+
+    expect(mockResolveAdapter).not.toHaveBeenCalled();
+    expect(mockCreateCompleted).not.toHaveBeenCalled();
+    expect(operation.state).toBe(OperationState.FAILED);
+    expect(operation.result).toMatchObject({
+      code: 'REVOCATION_NOT_SUPPORTED',
+      failures: [expect.objectContaining({ credentialIds: ['cred-1'] })],
     });
   });
 
   it('fails the target closed when the connector defers publishing asynchronously', async () => {
-    mockFindDefinitionsByTenant.mockResolvedValue([
-      {
-        id: 'def-1',
-        tenantId,
-        format: CredentialDefinitionFormat.ANONCREDS,
-        connectorId,
-        externalId: 'cred-def-1',
-      },
-    ] as CredentialDefinition[]);
+    mockFindPending.mockResolvedValue([
+      pendingCredential('cred-1', 'rev-reg-1', '1'),
+    ]);
     mockPublishRevocations.mockResolvedValue({
       status: 'pending',
-      published: { 'rev-reg-1': ['1'] },
+      published: {},
       jobId: 'job-1',
     });
 
@@ -242,41 +313,32 @@ describe('CredentialRevocationPublishService', () => {
       issuanceProfileId: null,
     });
 
-    expect(mockTransitionState).toHaveBeenCalledWith(
-      'op-publish-1',
-      OperationState.FAILED,
-      {
-        code: 'ASYNC_PUBLISH_UNSUPPORTED',
-        message: 'Connector deferred publishing, which is not supported',
-        publishedCount: 0,
-        published: {},
-        failures: [
-          {
-            connectorId,
-            format: CredentialFormat.AnonCreds,
-            code: 'ASYNC_PUBLISH_UNSUPPORTED',
-            message: 'Connector deferred publishing, which is not supported',
-          },
-        ],
-      },
-    );
+    expect(mockUpdateStateIfForward).not.toHaveBeenCalled();
     expect(operation.state).toBe(OperationState.FAILED);
+    expect(operation.result).toMatchObject({
+      code: 'ASYNC_PUBLISH_UNSUPPORTED',
+      failures: [
+        expect.objectContaining({
+          connectorId,
+          format: CredentialFormat.AnonCreds,
+          credentialIds: ['cred-1'],
+        }),
+      ],
+    });
   });
 
-  it('completes idempotently as a noop when no publishable definitions exist', async () => {
-    mockFindDefinitionsByTenant.mockResolvedValue([]);
-
+  it('completes as a noop when nothing is pending', async () => {
     const operation = await service.publish(tenantId, {
       issuanceProfileId: null,
     });
 
-    expect(mockResolveAdapter).not.toHaveBeenCalled();
     expect(mockCreateOperation).not.toHaveBeenCalled();
-    expect(mockCreateCompleted).toHaveBeenCalledTimes(1);
+    expect(mockResolveAdapter).not.toHaveBeenCalled();
     expect(operation.state).toBe(OperationState.COMPLETED);
     expect(operation.result).toEqual({
       publishedCount: 0,
       published: {},
+      revokedCredentialIds: [],
     });
   });
 
@@ -286,58 +348,27 @@ describe('CredentialRevocationPublishService', () => {
     await expect(
       service.publish(tenantId, { issuanceProfileId: profileId }),
     ).rejects.toBeInstanceOf(NotFoundException);
-
+    expect(mockFindPending).not.toHaveBeenCalled();
     expect(mockCreateOperation).not.toHaveBeenCalled();
-    expect(mockResolveAdapter).not.toHaveBeenCalled();
   });
 
-  it('throws 404 when the profile credential definition is missing', async () => {
-    mockFindProfileForTenant.mockResolvedValue({
-      id: profileId,
-      tenantId,
-      credentialDefinitionId: definitionId,
-    });
-    mockFindDefinitionForTenant.mockResolvedValue(null);
-
-    await expect(
-      service.publish(tenantId, { issuanceProfileId: profileId }),
-    ).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it('throws 400 when the credential format does not support revocation publishing', async () => {
-    mockFindProfileForTenant.mockResolvedValue({
-      id: profileId,
-      tenantId,
-      credentialDefinitionId: definitionId,
-    });
-    mockFindDefinitionForTenant.mockResolvedValue({
-      id: definitionId,
-      tenantId,
-      format: CredentialDefinitionFormat.SD_JWT,
-      connectorId,
-      externalId: externalCredDefId,
-    });
-
-    await expect(
-      service.publish(tenantId, { issuanceProfileId: profileId }),
-    ).rejects.toBeInstanceOf(BadRequestException);
-
-    expect(mockResolveAdapter).not.toHaveBeenCalled();
-  });
-
-  it('records AdapterError failures on the operation instead of throwing', async () => {
-    mockFindDefinitionsByTenant.mockResolvedValue([
-      {
-        id: definitionId,
-        tenantId,
-        format: CredentialDefinitionFormat.ANONCREDS,
-        connectorId,
-        externalId: externalCredDefId,
-      },
-    ] as CredentialDefinition[]);
-    mockPublishRevocations.mockRejectedValue(
-      new ConnectorUnavailableError('Traction timed out', { connectorId }),
-    );
+  it('records partial results when one connector succeeds and another fails', async () => {
+    mockFindPending.mockResolvedValue([
+      pendingCredential('cred-1', 'rev-reg-1', '1'),
+      pendingCredential('cred-2', 'rev-reg-2', '1', {
+        connectorId: secondConnectorId,
+      }),
+    ]);
+    mockPublishRevocations
+      .mockResolvedValueOnce({
+        status: 'published',
+        published: { 'rev-reg-1': ['1'] },
+      })
+      .mockRejectedValueOnce(
+        new ConnectorUnavailableError('Traction is down', {
+          connectorId: secondConnectorId,
+        }),
+      );
 
     const operation = await service.publish(tenantId, {
       issuanceProfileId: null,
@@ -346,126 +377,23 @@ describe('CredentialRevocationPublishService', () => {
     expect(operation.state).toBe(OperationState.FAILED);
     expect(operation.result).toMatchObject({
       code: 'CONNECTOR_UNAVAILABLE',
-      message: 'Traction timed out',
-      publishedCount: 0,
-      published: {},
-    });
-    expect(mockAuditEmit).toHaveBeenCalledWith({
-      tenantId,
-      action: AuditAction.REVOKE,
-      resourceType: 'revocation_list',
-      resourceId: tenantId,
-      metadata: {
-        operationId: operation.id,
-        state: OperationState.FAILED,
-        publishedCount: 0,
-      },
-    });
-  });
-
-  it('records partial published results when one connector succeeds and another throws AdapterError', async () => {
-    mockFindDefinitionsByTenant.mockResolvedValue([
-      {
-        id: 'def-1',
-        tenantId,
-        format: CredentialDefinitionFormat.ANONCREDS,
-        connectorId,
-        externalId: 'cred-def-1',
-      },
-      {
-        id: 'def-2',
-        tenantId,
-        format: CredentialDefinitionFormat.ANONCREDS,
-        connectorId: secondConnectorId,
-        externalId: 'cred-def-2',
-      },
-    ] as CredentialDefinition[]);
-
-    const secondPublishMock = jest.fn().mockRejectedValue(
-      new ConnectorUnavailableError('Second connector down', {
-        connectorId: secondConnectorId,
-      }),
-    );
-    mockPublishRevocations.mockResolvedValue({
-      status: 'published',
-      published: { 'rev-reg-1': ['1', '2'] },
-    });
-    mockResolveAdapter
-      .mockResolvedValueOnce({
-        adapter: { publishRevocations: mockPublishRevocations },
-        context: connectorContext,
-      })
-      .mockResolvedValueOnce({
-        adapter: { publishRevocations: secondPublishMock },
-        context: { ...connectorContext, connectorId: secondConnectorId },
-      });
-
-    const operation = await service.publish(tenantId, {
-      issuanceProfileId: null,
-    });
-
-    expect(operation.state).toBe(OperationState.FAILED);
-    expect(operation.result).toEqual({
-      code: 'CONNECTOR_UNAVAILABLE',
-      message: 'Second connector down',
-      publishedCount: 2,
-      published: { 'rev-reg-1': ['1', '2'] },
+      publishedCount: 1,
+      revokedCredentialIds: ['cred-1'],
       failures: [
-        {
-          connectorId: secondConnectorId,
-          format: CredentialFormat.AnonCreds,
+        expect.objectContaining({
           code: 'CONNECTOR_UNAVAILABLE',
-          message: 'Second connector down',
-        },
+          connectorId: secondConnectorId,
+          credentialIds: ['cred-2'],
+        }),
       ],
     });
-    expect(mockAuditEmit).toHaveBeenCalledWith({
-      tenantId,
-      action: AuditAction.REVOKE,
-      resourceType: 'revocation_list',
-      resourceId: tenantId,
-      metadata: {
-        operationId: operation.id,
-        state: OperationState.FAILED,
-        publishedCount: 2,
-      },
-    });
   });
 
-  it('transitions the operation to FAILED and preserves sibling results when an unexpected error is thrown', async () => {
-    mockFindDefinitionsByTenant.mockResolvedValue([
-      {
-        id: 'def-1',
-        tenantId,
-        format: CredentialDefinitionFormat.ANONCREDS,
-        connectorId,
-        externalId: 'cred-def-1',
-      },
-      {
-        id: 'def-2',
-        tenantId,
-        format: CredentialDefinitionFormat.ANONCREDS,
-        connectorId: secondConnectorId,
-        externalId: 'cred-def-2',
-      },
-    ] as CredentialDefinition[]);
-
-    const secondPublishMock = jest
-      .fn()
-      .mockRejectedValue(new Error('Unexpected crash'));
-    mockPublishRevocations.mockResolvedValue({
-      status: 'published',
-      published: { 'rev-reg-1': ['1'] },
-    });
-    mockResolveAdapter
-      .mockResolvedValueOnce({
-        adapter: { publishRevocations: mockPublishRevocations },
-        context: connectorContext,
-      })
-      .mockResolvedValueOnce({
-        adapter: { publishRevocations: secondPublishMock },
-        context: { ...connectorContext, connectorId: secondConnectorId },
-      });
+  it('records unexpected errors as UNEXPECTED_ERROR without throwing', async () => {
+    mockFindPending.mockResolvedValue([
+      pendingCredential('cred-1', 'rev-reg-1', '1'),
+    ]);
+    mockPublishRevocations.mockRejectedValue(new Error('boom'));
 
     const operation = await service.publish(tenantId, {
       issuanceProfileId: null,
@@ -474,32 +402,8 @@ describe('CredentialRevocationPublishService', () => {
     expect(mockTransitionState).toHaveBeenCalledWith(
       'op-publish-1',
       OperationState.FAILED,
-      {
-        code: 'UNEXPECTED_ERROR',
-        message: 'Unexpected error while publishing revocations',
-        publishedCount: 1,
-        published: { 'rev-reg-1': ['1'] },
-        failures: [
-          {
-            connectorId: secondConnectorId,
-            format: CredentialFormat.AnonCreds,
-            code: 'UNEXPECTED_ERROR',
-            message: 'Unexpected error while publishing revocations',
-          },
-        ],
-      },
+      expect.objectContaining({ code: 'UNEXPECTED_ERROR' }),
     );
     expect(operation.state).toBe(OperationState.FAILED);
-    expect(mockAuditEmit).toHaveBeenCalledWith({
-      tenantId,
-      action: AuditAction.REVOKE,
-      resourceType: 'revocation_list',
-      resourceId: tenantId,
-      metadata: {
-        operationId: operation.id,
-        state: OperationState.FAILED,
-        publishedCount: 1,
-      },
-    });
   });
 });

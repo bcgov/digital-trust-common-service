@@ -187,6 +187,46 @@ export class CredentialRepository {
     }
   }
 
+  /**
+   * Issued credentials marked for revocation whose revocation has not been
+   * published yet, with their connection loaded so the holder can be
+   * notified. The connection join is also tenant-constrained.
+   */
+  public async findPendingRevocationPublish(
+    tenantId: string,
+    options: {
+      formats: readonly CredentialDefinitionFormat[];
+      issuanceProfileId?: string;
+    },
+  ): Promise<Credential[]> {
+    if (options.formats.length === 0) return [];
+
+    const query = this.repository
+      .createQueryBuilder('credential')
+      .leftJoinAndSelect(
+        'credential.connection',
+        'connection',
+        'connection.tenant_id = credential.tenant_id',
+      )
+      .where('credential.tenant_id = :tenantId', { tenantId })
+      .andWhere('credential.revocation_requested_at IS NOT NULL')
+      .andWhere('credential.revoked_at IS NULL')
+      .andWhere('credential.state = :state', { state: CredentialState.ISSUED })
+      .andWhere('credential.format IN (:...formats)', {
+        formats: options.formats,
+      })
+      .orderBy('credential.revocation_requested_at', 'ASC')
+      .addOrderBy('credential.id', 'ASC');
+
+    if (options.issuanceProfileId !== undefined) {
+      query.andWhere('credential.issuance_profile_id = :issuanceProfileId', {
+        issuanceProfileId: options.issuanceProfileId,
+      });
+    }
+
+    return await query.getMany();
+  }
+
   public async findByProfile(
     tenantId: string,
     issuanceProfileId: string,

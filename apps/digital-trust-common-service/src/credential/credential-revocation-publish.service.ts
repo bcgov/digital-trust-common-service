@@ -1,15 +1,10 @@
 import { AdapterError } from '@app/credential-ports';
-import {
-  BadRequestException,
-  Injectable,
-  Logger,
-  NotFoundException,
-} from '@nestjs/common';
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { DataSource } from 'typeorm';
 
 import { AdapterRegistry } from '../adapter-registry/adapter-registry.service';
 import { AuditAction } from '../audit-log/audit-log.entity';
 import { DomainAuditService } from '../audit-log/domain-audit.service';
-import { CredentialDefinitionRepository } from '../credential-definition/credential-definition.repository';
 import { IssuanceProfileRepository } from '../issuance-profile/issuance-profile.repository';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
 import { Operation } from '../operation/operation.entity';
@@ -18,21 +13,20 @@ import { OperationService } from '../operation/operation.service';
 import {
   assertNever,
   buildPublishRevocationsOperationRequest,
-  planProfileRevocationPublish,
-  planTenantRevocationPublish,
-  PublishPlanErrorKind,
-  PublishPlanKind,
+  planCredentialRevocationPublish,
+  PUBLISHABLE_CREDENTIAL_FORMATS,
+  resolveTargetPublishOutcome,
   summarizePublishOutcomes,
   TargetPublishStatus,
 } from './credential-revocation-publish.pure';
 import type {
   PublishExecutionSummary,
-  PublishRevocationsError,
   PublishRevocationsFilter,
-  PublishRevocationsPlan,
   PublishTarget,
   TargetPublishOutcome,
 } from './credential-revocation-publish.pure';
+import { CredentialState } from './credential.entity';
+import { CredentialRepository } from './credential.repository';
 
 @Injectable()
 export class CredentialRevocationPublishService {
@@ -40,23 +34,43 @@ export class CredentialRevocationPublishService {
 
   public constructor(
     private readonly issuanceProfileRepository: IssuanceProfileRepository,
-    private readonly credentialDefinitionRepository: CredentialDefinitionRepository,
+    private readonly credentialRepository: CredentialRepository,
     private readonly adapterRegistry: AdapterRegistry,
     private readonly operationService: OperationService,
     private readonly domainAudit: DomainAuditService,
+    private readonly dataSource: DataSource,
   ) {}
 
   public async publish(
     tenantId: string,
     filter: PublishRevocationsFilter,
   ): Promise<Operation> {
-    const plan = await this.resolvePlan(tenantId, filter);
+    if (filter.issuanceProfileId !== null) {
+      const profile = await this.issuanceProfileRepository.findByIdForTenant(
+        tenantId,
+        filter.issuanceProfileId,
+      );
+      if (!profile) {
+        throw new NotFoundException(
+          `Issuance profile '${filter.issuanceProfileId}' not found`,
+        );
+      }
+    }
+
+    const pending =
+      await this.credentialRepository.findPendingRevocationPublish(tenantId, {
+        formats: PUBLISHABLE_CREDENTIAL_FORMATS,
+        ...(filter.issuanceProfileId === null
+          ? {}
+          : { issuanceProfileId: filter.issuanceProfileId }),
+      });
+    const plan = planCredentialRevocationPublish(pending);
     const operationRequest = buildPublishRevocationsOperationRequest(
       tenantId,
       filter,
     );
 
-    if (plan.kind === PublishPlanKind.NOOP) {
+    if (plan.targets.length === 0 && plan.failures.length === 0) {
       const noopSummary = summarizePublishOutcomes([], filter);
       const completedOperation = await this.operationService.createCompleted(
         {
@@ -85,7 +99,7 @@ export class CredentialRevocationPublishService {
     const outcomes = await Promise.all(
       plan.targets.map((target) => this.executeTarget(tenantId, target)),
     );
-    const summary = summarizePublishOutcomes(outcomes, filter);
+    const summary = summarizePublishOutcomes(outcomes, filter, plan.failures);
     const settledOperation = await this.operationService.transitionState(
       operation.id,
       summary.state,
@@ -96,44 +110,20 @@ export class CredentialRevocationPublishService {
     return settledOperation;
   }
 
-  private async resolvePlan(
-    tenantId: string,
-    filter: PublishRevocationsFilter,
-  ): Promise<PublishRevocationsPlan> {
-    if (filter.issuanceProfileId !== null) {
-      const profile = await this.issuanceProfileRepository.findByIdForTenant(
-        tenantId,
-        filter.issuanceProfileId,
-      );
-      const definition = profile
-        ? await this.credentialDefinitionRepository.findByIdForTenant(
-            tenantId,
-            profile.credentialDefinitionId,
-          )
-        : null;
-
-      const planResult = planProfileRevocationPublish({
-        issuanceProfileId: filter.issuanceProfileId,
-        profile,
-        definition,
-      });
-
-      if (!planResult.ok) {
-        throw this.toHttpException(planResult.error);
-      }
-
-      return planResult.value;
-    }
-
-    const definitions =
-      await this.credentialDefinitionRepository.findByTenantId(tenantId);
-    return planTenantRevocationPublish(definitions);
-  }
-
   private async executeTarget(
     tenantId: string,
     target: PublishTarget,
   ): Promise<TargetPublishOutcome> {
+    const credentialIds = target.entries.map((entry) => entry.credentialId);
+    const failed = (code: string, message: string): TargetPublishOutcome => ({
+      status: TargetPublishStatus.FAILED,
+      connectorId: target.connectorId,
+      format: target.format,
+      code,
+      message,
+      credentialIds,
+    });
+
     try {
       const { adapter, context } = await this.adapterRegistry.resolve(
         tenantId,
@@ -141,33 +131,33 @@ export class CredentialRevocationPublishService {
         { connectorId: target.connectorId },
       );
 
-      const request =
-        target.credentialDefinitionId === undefined
-          ? undefined
-          : { credentialDefinitionId: target.credentialDefinitionId };
-
-      const publishResult = await adapter.publishRevocations(context, request);
+      const publishResult = await adapter.publishRevocations(context, {
+        entries: target.entries.map(
+          ({ statusListId, index, notifyConnectionId }) => ({
+            statusListId,
+            index,
+            ...(notifyConnectionId === undefined ? {} : { notifyConnectionId }),
+          }),
+        ),
+      });
 
       switch (publishResult.status) {
-        case 'published':
-          return {
-            status: TargetPublishStatus.PUBLISHED,
-            connectorId: target.connectorId,
-            format: target.format,
-            published: publishResult.published,
-          };
+        case 'published': {
+          const outcome = resolveTargetPublishOutcome(
+            target,
+            publishResult.published,
+          );
+          await this.markRevoked(tenantId, outcome.revokedCredentialIds);
+          return outcome;
+        }
         case 'pending':
           this.logger.warn(
             `Connector ${target.connectorId} deferred revocation publishing for tenant ${tenantId}; asynchronous publishing is not supported yet`,
           );
-
-          return {
-            status: TargetPublishStatus.FAILED,
-            connectorId: target.connectorId,
-            format: target.format,
-            code: 'ASYNC_PUBLISH_UNSUPPORTED',
-            message: 'Connector deferred publishing, which is not supported',
-          };
+          return failed(
+            'ASYNC_PUBLISH_UNSUPPORTED',
+            'Connector deferred publishing, which is not supported',
+          );
         default:
           return assertNever(publishResult);
       }
@@ -176,14 +166,7 @@ export class CredentialRevocationPublishService {
         this.logger.warn(
           `Publish revocations failed for tenant ${tenantId} connector ${target.connectorId}: ${error.code} - ${error.message}`,
         );
-
-        return {
-          status: TargetPublishStatus.FAILED,
-          connectorId: target.connectorId,
-          format: target.format,
-          code: error.code,
-          message: error.message,
-        };
+        return failed(error.code, error.message);
       }
 
       const errorDetail =
@@ -191,34 +174,32 @@ export class CredentialRevocationPublishService {
       this.logger.error(
         `Unexpected error publishing revocations for tenant ${tenantId} connector ${target.connectorId}: ${errorDetail}`,
       );
-
-      return {
-        status: TargetPublishStatus.FAILED,
-        connectorId: target.connectorId,
-        format: target.format,
-        code: 'UNEXPECTED_ERROR',
-        message: 'Unexpected error while publishing revocations',
-      };
+      return failed(
+        'UNEXPECTED_ERROR',
+        'Unexpected error while publishing revocations',
+      );
     }
   }
 
-  private toHttpException(error: PublishRevocationsError): Error {
-    switch (error.kind) {
-      case PublishPlanErrorKind.ISSUANCE_PROFILE_NOT_FOUND:
-        return new NotFoundException(
-          `Issuance profile '${error.issuanceProfileId}' not found`,
+  private async markRevoked(
+    tenantId: string,
+    credentialIds: readonly string[],
+  ): Promise<void> {
+    if (credentialIds.length === 0) return;
+
+    const revokedAt = new Date();
+    await this.dataSource.transaction(async (manager) => {
+      for (const id of credentialIds) {
+        await this.credentialRepository.updateStateIfForward(
+          id,
+          tenantId,
+          CredentialState.REVOKED,
+          [CredentialState.ISSUED],
+          { at: revokedAt },
+          manager,
         );
-      case PublishPlanErrorKind.CREDENTIAL_DEFINITION_NOT_FOUND:
-        return new NotFoundException(
-          `Credential definition '${error.credentialDefinitionId}' not found`,
-        );
-      case PublishPlanErrorKind.UNSUPPORTED_FORMAT:
-        return new BadRequestException(
-          `Revocation publishing is not supported for credential format '${error.format}'`,
-        );
-      default:
-        return assertNever(error);
-    }
+      }
+    });
   }
 
   private async emitAudit(

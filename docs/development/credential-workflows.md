@@ -283,6 +283,31 @@ are visible on credentials. The operation ID is retained even after the
 corresponding operation expires. Rolling back the timestamp migration is
 refused while any revocation request timestamps remain.
 
+### Publishing pending revocations
+
+`POST /api/v1/tenants/:tenantId/credentials/publish-revocations` requires
+`credentials:revoke`. With no body, it publishes every pending revocation for
+the tenant; with `issuance_profile_id`, it scopes publication to one profile.
+Unknown or cross-tenant profile IDs return 404.
+
+The service selects pending credentials from local state
+(`revocation_requested_at` set, `revoked_at` null, `state = issued`) and plans
+connector/format-specific publish targets. For Traction AnonCreds targets, it
+uses the persisted `_issuance.rev_reg_id` and `_issuance.cred_rev_id` values
+from issuance metadata and publishes only those requested entries. It does not
+publish all pending entries from the remote registry.
+
+Credentials are marked `revoked` only when ACA-Py confirms publication for the
+requested entry. If publish returns a subset, the operation settles `failed`
+with `REVOCATION_NOT_PUBLISHED` and includes both the published map and the
+unpublished credential IDs in failure details. Credentials that cannot be
+published because they have no revocation identifiers also fail with explicit
+per-credential diagnostics and are not sent to Traction.
+
+Traction/ACA-Py holder notifications still depend on the agent configuration:
+run with `--notify-revocation` (or equivalent) for notification delivery.
+Without that flag, publish still succeeds but holder notifications are not sent.
+
 Remote calls run outside database transactions. The identifiers must commit
 before the handler deletes the remote exchange using
 `DELETE /issue-credential-2.0/records/{cred_ex_id}`. Cleanup waits for remote

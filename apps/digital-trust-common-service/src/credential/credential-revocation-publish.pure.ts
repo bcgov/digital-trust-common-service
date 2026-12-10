@@ -1,4 +1,5 @@
 import { CredentialFormat } from '@app/credential-ports';
+import type { RevocationEntry } from '@app/credential-ports';
 
 import { API_BASE_PATH } from '../common/constants/api-version.constants';
 import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
@@ -8,71 +9,43 @@ import type {
   OperationResult,
 } from '../operation/operation.entity';
 
+import { CREDENTIAL_ISSUANCE_METADATA_KEY } from './issuance-handler/credential-issuance-handler';
+
 export interface PublishRevocationsFilter {
   readonly issuanceProfileId: string | null;
 }
 
-export interface PublishableDefinition {
+export interface PendingRevocationCredential {
   readonly id: string;
+  readonly connectorId: string;
   readonly format: CredentialDefinitionFormat;
-  readonly connectorId?: string | null;
-  readonly externalId?: string | null;
+  readonly metadata: Readonly<Record<string, unknown>>;
+  readonly connection?: {
+    readonly externalConnectionId?: string | null;
+  } | null;
+}
+
+export interface PublishTargetEntry extends RevocationEntry {
+  readonly credentialId: string;
 }
 
 export interface PublishTarget {
   readonly connectorId: string;
   readonly format: CredentialFormat;
-  readonly credentialDefinitionId?: string;
+  readonly entries: readonly [PublishTargetEntry, ...PublishTargetEntry[]];
 }
 
-export enum PublishPlanKind {
-  NOOP = 'noop',
-  PUBLISH = 'publish',
+export interface PublishFailure {
+  readonly code: string;
+  readonly message: string;
+  readonly credentialIds: readonly string[];
+  readonly connectorId?: string;
+  readonly format?: CredentialFormat;
 }
 
-export enum PublishNoopReason {
-  NO_PUBLISHABLE_DEFINITIONS = 'no_publishable_definitions',
-  DEFINITION_NOT_REGISTERED = 'definition_not_registered',
-}
-
-export enum PublishPlanErrorKind {
-  ISSUANCE_PROFILE_NOT_FOUND = 'issuance_profile_not_found',
-  CREDENTIAL_DEFINITION_NOT_FOUND = 'credential_definition_not_found',
-  UNSUPPORTED_FORMAT = 'unsupported_format',
-}
-
-export type PublishRevocationsPlan =
-  | {
-      readonly kind: PublishPlanKind.NOOP;
-      readonly reason: PublishNoopReason;
-    }
-  | {
-      readonly kind: PublishPlanKind.PUBLISH;
-      readonly targets: readonly [PublishTarget, ...PublishTarget[]];
-    };
-
-export type PublishRevocationsError =
-  | {
-      readonly kind: PublishPlanErrorKind.ISSUANCE_PROFILE_NOT_FOUND;
-      readonly issuanceProfileId: string;
-    }
-  | {
-      readonly kind: PublishPlanErrorKind.CREDENTIAL_DEFINITION_NOT_FOUND;
-      readonly credentialDefinitionId: string;
-    }
-  | {
-      readonly kind: PublishPlanErrorKind.UNSUPPORTED_FORMAT;
-      readonly format: CredentialDefinitionFormat;
-    };
-
-export type PublishRevocationsPlanResult =
-  | { readonly ok: true; readonly value: PublishRevocationsPlan }
-  | { readonly ok: false; readonly error: PublishRevocationsError };
-
-export interface ProfilePublishPlanInput {
-  readonly issuanceProfileId: string;
-  readonly profile: { readonly credentialDefinitionId: string } | null;
-  readonly definition: PublishableDefinition | null;
+export interface RevocationPublishPlan {
+  readonly targets: readonly PublishTarget[];
+  readonly failures: readonly PublishFailure[];
 }
 
 export enum TargetPublishStatus {
@@ -86,6 +59,8 @@ export type TargetPublishOutcome =
       readonly connectorId: string;
       readonly format: CredentialFormat;
       readonly published: Readonly<Record<string, readonly string[]>>;
+      readonly revokedCredentialIds: readonly string[];
+      readonly unpublishedCredentialIds: readonly string[];
     }
   | {
       readonly status: TargetPublishStatus.FAILED;
@@ -93,14 +68,8 @@ export type TargetPublishOutcome =
       readonly format: CredentialFormat;
       readonly code: string;
       readonly message: string;
+      readonly credentialIds: readonly string[];
     };
-
-export interface TargetPublishFailure {
-  readonly connectorId: string;
-  readonly format: CredentialFormat;
-  readonly code: string;
-  readonly message: string;
-}
 
 export interface PublishExecutionSummary {
   readonly state: OperationState.COMPLETED | OperationState.FAILED;
@@ -113,6 +82,10 @@ const PUBLISHABLE_FORMAT_MAP: Readonly<
 > = {
   [CredentialDefinitionFormat.ANONCREDS]: CredentialFormat.AnonCreds,
 };
+
+export const PUBLISHABLE_CREDENTIAL_FORMATS = Object.keys(
+  PUBLISHABLE_FORMAT_MAP,
+) as CredentialDefinitionFormat[];
 
 export const toPublishablePortFormat = (
   format: CredentialDefinitionFormat,
@@ -141,170 +114,212 @@ export const buildPublishRevocationsOperationRequest = (
       : { issuance_profile_id: filter.issuanceProfileId },
 });
 
-export const planProfileRevocationPublish = (
-  input: ProfilePublishPlanInput,
-): PublishRevocationsPlanResult => {
-  if (!input.profile) {
-    return {
-      ok: false,
-      error: {
-        kind: PublishPlanErrorKind.ISSUANCE_PROFILE_NOT_FOUND,
-        issuanceProfileId: input.issuanceProfileId,
-      },
-    };
+const nonEmptyString = (value: unknown): value is string =>
+  typeof value === 'string' && value.trim().length > 0;
+
+type RevocationIdentifiers =
+  | { readonly kind: 'revocable'; statusListId: string; index: string }
+  | { readonly kind: 'not_revocable' }
+  | { readonly kind: 'missing' };
+
+const readRevocationIdentifiers = (
+  metadata: Readonly<Record<string, unknown>>,
+): RevocationIdentifiers => {
+  const issuance = metadata[CREDENTIAL_ISSUANCE_METADATA_KEY];
+  if (issuance === null || typeof issuance !== 'object') {
+    return { kind: 'missing' };
   }
 
-  if (!input.definition) {
-    return {
-      ok: false,
-      error: {
-        kind: PublishPlanErrorKind.CREDENTIAL_DEFINITION_NOT_FOUND,
-        credentialDefinitionId: input.profile.credentialDefinitionId,
-      },
-    };
+  const { rev_reg_id: revRegId, cred_rev_id: credRevId } = issuance as Record<
+    string,
+    unknown
+  >;
+  if (nonEmptyString(revRegId) && nonEmptyString(credRevId)) {
+    return { kind: 'revocable', statusListId: revRegId, index: credRevId };
   }
-
-  const portFormat = toPublishablePortFormat(input.definition.format);
-  if (!portFormat) {
-    return {
-      ok: false,
-      error: {
-        kind: PublishPlanErrorKind.UNSUPPORTED_FORMAT,
-        format: input.definition.format,
-      },
-    };
+  if (revRegId === null && credRevId === null) {
+    return { kind: 'not_revocable' };
   }
-
-  const { connectorId, externalId } = input.definition;
-
-  if (!connectorId || !externalId) {
-    return {
-      ok: true,
-      value: {
-        kind: PublishPlanKind.NOOP,
-        reason: PublishNoopReason.DEFINITION_NOT_REGISTERED,
-      },
-    };
-  }
-
-  const target: PublishTarget = {
-    connectorId,
-    format: portFormat,
-    credentialDefinitionId: externalId,
-  };
-
-  return {
-    ok: true,
-    value: { kind: PublishPlanKind.PUBLISH, targets: [target] },
-  };
+  return { kind: 'missing' };
 };
 
-export const planTenantRevocationPublish = (
-  definitions: readonly PublishableDefinition[],
-): PublishRevocationsPlan => {
-  const targetEntries = definitions.flatMap(
-    (definition): readonly (readonly [string, PublishTarget])[] => {
-      const portFormat = toPublishablePortFormat(definition.format);
-      const { connectorId, externalId } = definition;
+const IDENTIFIER_FAILURES = {
+  missing: {
+    code: 'REVOCATION_IDENTIFIERS_MISSING',
+    message:
+      'Credential has no recorded status list entry yet; retry once issuance handling completes',
+  },
+  not_revocable: {
+    code: 'REVOCATION_NOT_SUPPORTED',
+    message: 'Credential was issued without revocation support',
+  },
+} as const;
 
-      if (portFormat === null || !connectorId || !externalId) {
-        return [];
-      }
+/**
+ * Groups pending credentials into one publish target per connector and
+ * format. Credentials whose status list entry is unknown are reported as
+ * failures and left pending.
+ */
+export const planCredentialRevocationPublish = (
+  credentials: readonly PendingRevocationCredential[],
+): RevocationPublishPlan => {
+  const failedIds: Record<keyof typeof IDENTIFIER_FAILURES, string[]> = {
+    missing: [],
+    not_revocable: [],
+  };
+  const targets = new Map<string, PublishTarget>();
 
-      const dedupeKey = `${connectorId}:${portFormat}`;
-      return [[dedupeKey, { connectorId, format: portFormat }]];
-    },
+  for (const credential of credentials) {
+    const format = toPublishablePortFormat(credential.format);
+    if (format === null) continue;
+
+    const identifiers = readRevocationIdentifiers(credential.metadata);
+    if (identifiers.kind !== 'revocable') {
+      failedIds[identifiers.kind].push(credential.id);
+      continue;
+    }
+
+    const notifyConnectionId =
+      credential.connection?.externalConnectionId ?? undefined;
+    const entry: PublishTargetEntry = {
+      credentialId: credential.id,
+      statusListId: identifiers.statusListId,
+      index: identifiers.index,
+      ...(notifyConnectionId ? { notifyConnectionId } : {}),
+    };
+
+    const key = `${credential.connectorId}:${format}`;
+    const existing = targets.get(key);
+    targets.set(
+      key,
+      existing
+        ? { ...existing, entries: [...existing.entries, entry] }
+        : { connectorId: credential.connectorId, format, entries: [entry] },
+    );
+  }
+
+  const failures = (
+    Object.keys(failedIds) as (keyof typeof IDENTIFIER_FAILURES)[]
+  ).flatMap((kind): PublishFailure[] =>
+    failedIds[kind].length > 0
+      ? [{ ...IDENTIFIER_FAILURES[kind], credentialIds: failedIds[kind] }]
+      : [],
   );
 
-  const [firstTarget, ...remainingTargets] = new Map(targetEntries).values();
+  return { targets: [...targets.values()], failures };
+};
 
-  if (!firstTarget) {
-    return {
-      kind: PublishPlanKind.NOOP,
-      reason: PublishNoopReason.NO_PUBLISHABLE_DEFINITIONS,
-    };
+/**
+ * Splits a target's entries by whether the connector reported them as
+ * published, and restricts the published map to the requested entries.
+ */
+export const resolveTargetPublishOutcome = (
+  target: PublishTarget,
+  published: Readonly<Record<string, readonly string[]>>,
+): Extract<TargetPublishOutcome, { status: TargetPublishStatus.PUBLISHED }> => {
+  const isPublished = (entry: PublishTargetEntry): boolean =>
+    published[entry.statusListId]?.includes(entry.index) ?? false;
+  const publishedEntries = target.entries.filter(isPublished);
+  const requestedPublished: Record<string, string[]> = {};
+  for (const entry of publishedEntries) {
+    (requestedPublished[entry.statusListId] ??= []).push(entry.index);
   }
 
   return {
-    kind: PublishPlanKind.PUBLISH,
-    targets: [firstTarget, ...remainingTargets],
+    status: TargetPublishStatus.PUBLISHED,
+    connectorId: target.connectorId,
+    format: target.format,
+    published: requestedPublished,
+    revokedCredentialIds: publishedEntries.map((entry) => entry.credentialId),
+    unpublishedCredentialIds: target.entries
+      .filter((entry) => !isPublished(entry))
+      .map((entry) => entry.credentialId),
   };
 };
 
 const mergePublishedRegistries = (
   outcomes: readonly TargetPublishOutcome[],
 ): Readonly<Record<string, readonly string[]>> => {
-  const publishedEntries = outcomes.flatMap((outcome) =>
-    outcome.status === TargetPublishStatus.PUBLISHED
-      ? Object.entries(outcome.published)
-      : [],
-  );
-  const groupedByRegistry = Map.groupBy(
-    publishedEntries,
-    ([registryId]) => registryId,
-  );
+  const merged: Record<string, string[]> = {};
+  for (const outcome of outcomes) {
+    if (outcome.status !== TargetPublishStatus.PUBLISHED) continue;
+    for (const [registryId, indices] of Object.entries(outcome.published)) {
+      merged[registryId] = [
+        ...new Set([...(merged[registryId] ?? []), ...indices]),
+      ];
+    }
+  }
+  return merged;
+};
 
-  return Object.fromEntries(
-    [...groupedByRegistry.entries()].map(([registryId, entries]) => [
-      registryId,
-      [...new Set(entries.flatMap(([, revocationIds]) => revocationIds))],
-    ]),
-  );
+const toOutcomeFailures = (
+  outcome: TargetPublishOutcome,
+): readonly PublishFailure[] => {
+  if (outcome.status === TargetPublishStatus.FAILED) {
+    return [
+      {
+        code: outcome.code,
+        message: outcome.message,
+        credentialIds: outcome.credentialIds,
+        connectorId: outcome.connectorId,
+        format: outcome.format,
+      },
+    ];
+  }
+
+  return outcome.unpublishedCredentialIds.length > 0
+    ? [
+        {
+          code: 'REVOCATION_NOT_PUBLISHED',
+          message: 'Connector did not publish these revocations',
+          credentialIds: outcome.unpublishedCredentialIds,
+          connectorId: outcome.connectorId,
+          format: outcome.format,
+        },
+      ]
+    : [];
 };
 
 export const summarizePublishOutcomes = (
   outcomes: readonly TargetPublishOutcome[],
   filter: PublishRevocationsFilter,
+  planFailures: readonly PublishFailure[] = [],
 ): PublishExecutionSummary => {
   const published = mergePublishedRegistries(outcomes);
-  const publishedCount = Object.values(published).reduce(
-    (total, revocationIds) => total + revocationIds.length,
-    0,
+  const revokedCredentialIds = outcomes.flatMap((outcome) =>
+    outcome.status === TargetPublishStatus.PUBLISHED
+      ? outcome.revokedCredentialIds
+      : [],
   );
-  const failures: readonly TargetPublishFailure[] = outcomes.flatMap(
-    (outcome) =>
-      outcome.status === TargetPublishStatus.FAILED
-        ? [
-            {
-              connectorId: outcome.connectorId,
-              format: outcome.format,
-              code: outcome.code,
-              message: outcome.message,
-            },
-          ]
-        : [],
-  );
+  const publishedCount = revokedCredentialIds.length;
+  const failures = [...planFailures, ...outcomes.flatMap(toOutcomeFailures)];
 
   const scopeFields =
     filter.issuanceProfileId === null
       ? {}
       : { issuanceProfileId: filter.issuanceProfileId };
+  const base = {
+    publishedCount,
+    published,
+    revokedCredentialIds,
+    ...scopeFields,
+  };
 
   if (failures.length > 0) {
-    const primaryFailure = failures[0];
+    const [primaryFailure] = failures;
     return {
       state: OperationState.FAILED,
       publishedCount,
       result: {
         code: primaryFailure.code,
         message: primaryFailure.message,
-        publishedCount,
-        published,
+        ...base,
         failures,
-        ...scopeFields,
       },
     };
   }
 
-  return {
-    state: OperationState.COMPLETED,
-    publishedCount,
-    result: {
-      publishedCount,
-      published,
-      ...scopeFields,
-    },
-  };
+  return { state: OperationState.COMPLETED, publishedCount, result: base };
 };
 
 export const assertNever = (value: never): never => {

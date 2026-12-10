@@ -386,7 +386,7 @@ export class MockAdapter implements AgentAdapter {
 
   public async publishRevocations(
     context: ConnectorContext,
-    request?: PublishRevocationsRequest,
+    request: PublishRevocationsRequest,
   ): Promise<PublishRevocationsResult> {
     return this.execute(
       'publishRevocations',

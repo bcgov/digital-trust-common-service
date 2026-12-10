@@ -34,6 +34,7 @@ export type {
 export type {
   PublishRevocationsRequest,
   PublishRevocationsResult,
+  RevocationEntry,
   RevocationResult,
 } from './dto/revocation-result.dto';
 export type { FormatValidationIssue } from './dto/format-validation-issue.dto';

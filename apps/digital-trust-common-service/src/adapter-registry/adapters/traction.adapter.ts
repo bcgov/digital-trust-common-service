@@ -19,6 +19,7 @@ import {
   PresentationRequest,
   PublishRevocationsRequest,
   PublishRevocationsResult,
+  RevocationEntry,
   RevocationResult,
   SupportedFormats,
   SubmissionRejectedError,
@@ -516,27 +517,30 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
 
   public async publishRevocations(
     context: ConnectorContext,
-    request?: PublishRevocationsRequest,
+    request: PublishRevocationsRequest,
   ): Promise<PublishRevocationsResult> {
+    if (request.entries.length === 0) {
+      return { status: 'published', published: {} };
+    }
+
     const token = await this.tokenManager.getToken(context);
-    const authorizationHeaders = { Authorization: `Bearer ${token}` };
+    const headers = { Authorization: `Bearer ${token}` };
 
     try {
-      const scopedCredentialDefinitionId = request?.credentialDefinitionId;
-      const registryMap = scopedCredentialDefinitionId
-        ? await this.buildScopedRevocationRegistryMap(
-            context,
-            authorizationHeaders,
-            scopedCredentialDefinitionId,
-          )
-        : {};
+      const marked: RevocationEntry[] = [];
+      for (const entry of request.entries) {
+        if (await this.markRevocationPending(context, headers, entry)) {
+          marked.push(entry);
+        }
+      }
 
-      const hasNoScopedRegistries =
-        scopedCredentialDefinitionId !== undefined &&
-        Object.keys(registryMap).length === 0;
-
-      if (hasNoScopedRegistries) {
+      if (marked.length === 0) {
         return { status: 'published', published: {} };
+      }
+
+      const rrid2crid: Record<string, string[]> = {};
+      for (const entry of marked) {
+        (rrid2crid[entry.statusListId] ??= []).push(entry.index);
       }
 
       const publishResponse = await this.httpClient.request<{
@@ -545,58 +549,116 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
         {
           method: 'POST',
           url: `${context.endpointUrl}/anoncreds/revocation/publish-revocations`,
-          headers: authorizationHeaders,
-          data: { rrid2crid: registryMap },
+          headers,
+          data: { rrid2crid },
           maxRedirects: 0,
         },
         false,
       );
 
-      return this.parsePublishRevocationsResponse(publishResponse.data);
+      const { published } = this.parsePublishRevocationsResponse(
+        publishResponse.data,
+      );
+      return {
+        status: 'published',
+        published: await this.withPreviouslyPublished(
+          context,
+          headers,
+          marked,
+          published,
+        ),
+      };
     } catch (error) {
-      if (error instanceof AdapterError) {
-        throw error;
-      }
-
       throw this.mapHttpError(error, context);
     }
   }
 
-  private async buildScopedRevocationRegistryMap(
+  /**
+   * Queues one revocation in ACA-Py without publishing it. `notify` is always
+   * sent explicitly: ACA-Py otherwise falls back to the agent's
+   * `revocation.notify` setting and rejects `notify` without a connection.
+   * Returns false when Traction rejects this entry (e.g. an unknown registry)
+   * so one bad credential does not block the rest of the batch.
+   */
+  private async markRevocationPending(
     context: ConnectorContext,
     headers: Readonly<Record<string, string>>,
-    credentialDefinitionId: string,
+    entry: RevocationEntry,
+  ): Promise<boolean> {
+    const notify = entry.notifyConnectionId !== undefined;
+
+    try {
+      await this.httpClient.request({
+        method: 'POST',
+        url: `${context.endpointUrl}/anoncreds/revocation/revoke`,
+        headers,
+        data: {
+          rev_reg_id: entry.statusListId,
+          cred_rev_id: entry.index,
+          publish: false,
+          notify,
+          ...(notify
+            ? {
+                connection_id: entry.notifyConnectionId,
+                notify_version: 'v1_0',
+              }
+            : {}),
+        },
+        maxRedirects: 0,
+      });
+      return true;
+    } catch (error) {
+      const mapped = this.mapHttpError(error, context);
+      if (
+        mapped instanceof ValidationError ||
+        mapped instanceof BackendNotFoundError
+      ) {
+        this.logger.warn(
+          `Traction rejected revocation of ${entry.statusListId}#${entry.index} on connector ${context.connectorId}: ${mapped.message}`,
+        );
+        return false;
+      }
+      throw mapped;
+    }
+  }
+
+  /**
+   * ACA-Py skips entries whose bit is already set, so a retry after an
+   * earlier publish succeeded (but was not recorded locally) would otherwise
+   * leave those credentials pending forever. Entries missing from the publish
+   * response are checked against their issuer revocation record instead.
+   */
+  private async withPreviouslyPublished(
+    context: ConnectorContext,
+    headers: Readonly<Record<string, string>>,
+    marked: readonly RevocationEntry[],
+    published: Readonly<Record<string, readonly string[]>>,
   ): Promise<Readonly<Record<string, readonly string[]>>> {
-    const registriesResponse = await this.httpClient.request<{
-      readonly rev_reg_ids?: unknown;
-    }>({
-      method: 'GET',
-      url: `${context.endpointUrl}/anoncreds/revocation/registries`,
-      headers,
-      params: { cred_def_id: credentialDefinitionId },
-      maxRedirects: 0,
-    });
+    const result: Record<string, string[]> = Object.fromEntries(
+      Object.entries(published).map(([id, indices]) => [id, [...indices]]),
+    );
 
-    const rawRegistryIds = registriesResponse.data?.rev_reg_ids;
-    if (rawRegistryIds === undefined) {
-      return {};
+    for (const entry of marked) {
+      if (result[entry.statusListId]?.includes(entry.index)) {
+        continue;
+      }
+
+      const response = await this.httpClient.request<{
+        readonly result?: { readonly state?: unknown };
+      }>({
+        method: 'GET',
+        url: `${context.endpointUrl}/anoncreds/revocation/credential-record`,
+        headers,
+        params: { rev_reg_id: entry.statusListId, cred_rev_id: entry.index },
+        maxRedirects: 0,
+      });
+
+      if (response.data?.result?.state === 'revoked') {
+        (result[entry.statusListId] ??= []).push(entry.index);
+      }
     }
 
-    const isValidStringArray =
-      Array.isArray(rawRegistryIds) &&
-      rawRegistryIds.every(
-        (entry): entry is string => typeof entry === 'string',
-      );
-
-    if (!isValidStringArray) {
-      throw new ValidationError(
-        ['Expected rev_reg_ids to be an array of strings'],
-        'Invalid revocation registries response from Traction',
-      );
-    }
-
-    const uniqueRegistryIds = [...new Set(rawRegistryIds)];
-    return Object.fromEntries(uniqueRegistryIds.map((id) => [id, []]));
+    return result;
   }
 
   private parsePublishRevocationsResponse(

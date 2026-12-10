@@ -19,10 +19,19 @@ import { configureApp } from '../src/app.config';
 import { AppModule } from '../src/app.module';
 import { API_BASE_PATH } from '../src/common/constants/api-version.constants';
 import { EncryptionService } from '../src/common/crypto/encryption.service';
-import { ConnectorType } from '../src/connection/connection.entity';
+import {
+  Connection,
+  ConnectionProtocol,
+  ConnectionState,
+  ConnectorType,
+} from '../src/connection/connection.entity';
 import { Connector } from '../src/connector/connector.entity';
 import { TractionHttpClient } from '../src/connector/connectors/traction/traction-http-client.service';
 import { TractionTokenManager } from '../src/connector/connectors/traction/traction-token-manager.service';
+import {
+  Credential,
+  CredentialState,
+} from '../src/credential/credential.entity';
 import {
   CredentialDefinition,
   CredentialDefinitionConnectorType,
@@ -79,6 +88,18 @@ interface TenantFixture {
   connector: Connector;
   credentialDefinition: CredentialDefinition;
   profile: IssuanceProfile;
+  secondProfile: IssuanceProfile;
+  connection: Connection;
+  seedOperation: Operation;
+}
+
+interface RevokeRequestBody {
+  rev_reg_id: string;
+  cred_rev_id: string;
+  publish: boolean;
+  notify: boolean;
+  connection_id?: string;
+  notify_version?: string;
 }
 
 describe('Credential revocation publish (e2e)', () => {
@@ -88,6 +109,8 @@ describe('Credential revocation publish (e2e)', () => {
   let credentialDefinitionRepo: Repository<CredentialDefinition>;
   let profileRepo: Repository<IssuanceProfile>;
   let operationRepo: Repository<Operation>;
+  let connectionRepo: Repository<Connection>;
+  let credentialRepo: Repository<Credential>;
   let registry: AdapterRegistry;
   let traction: TractionAdapter;
   let encryption: EncryptionService;
@@ -169,10 +192,129 @@ describe('Credential revocation publish (e2e)', () => {
       status: IssuanceProfileStatus.PUBLISHED,
     });
 
-    return { tenant, connector, credentialDefinition, profile };
+    // Shares the credential definition (and so its revocation registries)
+    // with `profile`, so a profile-scoped publish must not touch it.
+    const secondProfile = await profileRepo.save({
+      tenantId: tenant.id,
+      name: `diploma-alt-${slugPrefix}`,
+      version: '1.0',
+      credentialDefinitionId: credentialDefinition.id,
+      claims: {
+        required: ['given_name'],
+        properties: { given_name: { type: 'string' } },
+      },
+      delivery: { protocol: 'didcomm-v1' },
+      status: IssuanceProfileStatus.PUBLISHED,
+    });
+
+    const connection = await connectionRepo.save(
+      connectionRepo.create({
+        tenantId: tenant.id,
+        externalConnectionId: `acapy-conn-${slugPrefix}-${uniqueSuffix}`,
+        state: ConnectionState.ACTIVE,
+        connectorType: ConnectorType.TRACTION,
+        connectorId: connector.id,
+        protocol: ConnectionProtocol.DIDCOMM_V1,
+        metadata: {},
+      }),
+    );
+
+    const seedOperation = await operationRepo.save(
+      operationRepo.create({
+        tenantId: tenant.id,
+        type: OPERATION_TYPE.CREDENTIAL_OFFER,
+        state: OperationState.COMPLETED,
+        request: { method: 'POST', path: '', body: {} },
+        expiresAt: new Date(Date.now() + 60_000),
+      }),
+    );
+
+    return {
+      tenant,
+      connector,
+      credentialDefinition,
+      profile,
+      secondProfile,
+      connection,
+      seedOperation,
+    };
   };
 
+  const seedIssuedCredential = async (
+    fixture: TenantFixture,
+    options: {
+      profile?: IssuanceProfile;
+      revRegId: string | null;
+      credRevId: string | null;
+      withConnection?: boolean;
+    },
+  ): Promise<Credential> => {
+    const externalId = `cred-ex-${randomBytes(6).toString('hex')}`;
+    return await credentialRepo.save(
+      credentialRepo.create({
+        tenantId: fixture.tenant.id,
+        issuanceProfileId: (options.profile ?? fixture.profile).id,
+        connectionId:
+          options.withConnection === false ? null : fixture.connection.id,
+        connectorId: fixture.connector.id,
+        externalId,
+        format: CredentialDefinitionFormat.ANONCREDS,
+        state: CredentialState.ISSUED,
+        operationId: fixture.seedOperation.id,
+        issuedAt: new Date(),
+        metadata: {
+          _issuance: {
+            connector_id: fixture.connector.id,
+            external_id: externalId,
+            rev_reg_id: options.revRegId,
+            cred_rev_id: options.credRevId,
+            exchange_deleted: true,
+          },
+        },
+      }),
+    );
+  };
+
+  const markForRevocation = async (
+    tenantId: string,
+    credentials: readonly Credential[],
+  ): Promise<void> => {
+    await request(app.getHttpServer())
+      .post(`${API_BASE_PATH}/tenants/${tenantId}/credentials/revoke`)
+      .send({ ids: credentials.map((credential) => credential.id) })
+      .expect(200);
+  };
+
+  const revokeCalls = (): RevokeRequestBody[] =>
+    backendRequest.mock.calls
+      .filter(([config]) => config.url.endsWith('/anoncreds/revocation/revoke'))
+      .map(([config]) => config.data as RevokeRequestBody);
+
+  const publishCalls = (): unknown[] =>
+    backendRequest.mock.calls
+      .filter(([config]) =>
+        config.url.endsWith('/anoncreds/revocation/publish-revocations'),
+      )
+      .map(([config]) => config.data);
+
+  /** Echoes the requested rrid2crid back, as ACA-Py does on success. */
+  const acapyPublishesRequested = (): void => {
+    backendRequest.mockImplementation((config) =>
+      Promise.resolve({
+        data: config.url.endsWith('/publish-revocations') ? config.data : {},
+      }),
+    );
+  };
+
+  const reload = async (credential: Credential): Promise<Credential> =>
+    await credentialRepo.findOneByOrFail({
+      id: credential.id,
+      tenantId: credential.tenantId,
+    });
+
   const cleanupTenant = async (tenantId: string): Promise<void> => {
+    await credentialRepo.delete({ tenantId });
+    await connectionRepo.delete({ tenantId });
     await operationRepo.query('DELETE FROM operation WHERE tenant_id = $1', [
       tenantId,
     ]);
@@ -214,6 +356,8 @@ describe('Credential revocation publish (e2e)', () => {
     );
     profileRepo = moduleFixture.get(getRepositoryToken(IssuanceProfile));
     operationRepo = moduleFixture.get(getRepositoryToken(Operation));
+    connectionRepo = moduleFixture.get(getRepositoryToken(Connection));
+    credentialRepo = moduleFixture.get(getRepositoryToken(Credential));
     registry = moduleFixture.get(AdapterRegistry);
     traction = moduleFixture.get(TractionAdapter);
     encryption = moduleFixture.get(EncryptionService);
@@ -250,13 +394,161 @@ describe('Credential revocation publish (e2e)', () => {
   const operationPath = (tenantId: string, operationId: string): string =>
     `${API_BASE_PATH}/tenants/${tenantId}/operations/${operationId}`;
 
-  it('publishes tenant-wide revocations and persists a COMPLETED operation in Postgres', async () => {
-    backendRequest.mockResolvedValue({
-      data: {
+  it('revokes and publishes only credentials marked under the requested profile, notifying the holder', async () => {
+    const notified = await seedIssuedCredential(primaryFixture, {
+      revRegId: 'rev-reg-1',
+      credRevId: '1',
+    });
+    const silent = await seedIssuedCredential(primaryFixture, {
+      revRegId: 'rev-reg-1',
+      credRevId: '2',
+      withConnection: false,
+    });
+    const otherProfile = await seedIssuedCredential(primaryFixture, {
+      profile: primaryFixture.secondProfile,
+      revRegId: 'rev-reg-1',
+      credRevId: '3',
+    });
+    const notMarked = await seedIssuedCredential(primaryFixture, {
+      revRegId: 'rev-reg-1',
+      credRevId: '4',
+    });
+    await markForRevocation(primaryFixture.tenant.id, [
+      notified,
+      silent,
+      otherProfile,
+    ]);
+    acapyPublishesRequested();
+
+    const response = await request(app.getHttpServer())
+      .post(publishPath(primaryFixture.tenant.id))
+      .send({ issuance_profile_id: primaryFixture.profile.id })
+      .expect(200);
+
+    const expectedResult = {
+      issuanceProfileId: primaryFixture.profile.id,
+      published: {
+        'rev-reg-1': expect.arrayContaining(['1', '2']) as string[],
+      },
+      publishedCount: 2,
+      revokedCredentialIds: expect.arrayContaining([
+        notified.id,
+        silent.id,
+      ]) as string[],
+    };
+    expect(response.body).toMatchObject({
+      type: OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH,
+      state: OperationState.COMPLETED,
+      result: expectedResult,
+    });
+
+    expect(revokeCalls()).toEqual(
+      expect.arrayContaining([
+        {
+          rev_reg_id: 'rev-reg-1',
+          cred_rev_id: '1',
+          publish: false,
+          notify: true,
+          connection_id: primaryFixture.connection.externalConnectionId,
+          notify_version: 'v1_0',
+        },
+        {
+          rev_reg_id: 'rev-reg-1',
+          cred_rev_id: '2',
+          publish: false,
+          notify: false,
+        },
+      ]),
+    );
+    expect(revokeCalls()).toHaveLength(2);
+    expect(publishCalls()).toEqual([
+      {
         rrid2crid: {
-          'rev-reg-1': [1, 2],
+          'rev-reg-1': expect.arrayContaining(['1', '2']) as string[],
         },
       },
+    ]);
+    expect(backendRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'POST',
+        url: `${primaryFixture.connector.endpointUrl}/anoncreds/revocation/publish-revocations`,
+      }),
+      false,
+    );
+
+    for (const credential of [notified, silent]) {
+      const stored = await reload(credential);
+      expect(stored.state).toBe(CredentialState.REVOKED);
+      expect(stored.revokedAt).toBeInstanceOf(Date);
+    }
+    const untouched = await reload(otherProfile);
+    expect(untouched.state).toBe(CredentialState.ISSUED);
+    expect(untouched.revocationRequestedAt).toBeInstanceOf(Date);
+    expect(untouched.revokedAt).toBeNull();
+    expect((await reload(notMarked)).state).toBe(CredentialState.ISSUED);
+
+    const operationId = (response.body as { id: string }).id;
+    const polled = await request(app.getHttpServer())
+      .get(operationPath(primaryFixture.tenant.id, operationId))
+      .expect(200);
+    expect(polled.body).toMatchObject({
+      id: operationId,
+      state: OperationState.COMPLETED,
+      result: expectedResult,
+    });
+  });
+
+  it('publishes every pending credential for the tenant without touching other tenants', async () => {
+    const otherFixture = await createTenantFixture(
+      'rev-pub-other',
+      'cred-def-external-other',
+    );
+    const first = await seedIssuedCredential(primaryFixture, {
+      revRegId: 'rev-reg-1',
+      credRevId: '1',
+    });
+    const second = await seedIssuedCredential(primaryFixture, {
+      profile: primaryFixture.secondProfile,
+      revRegId: 'rev-reg-2',
+      credRevId: '7',
+    });
+    const foreign = await seedIssuedCredential(otherFixture, {
+      revRegId: 'rev-reg-other',
+      credRevId: '1',
+    });
+    await markForRevocation(primaryFixture.tenant.id, [first, second]);
+    await markForRevocation(otherFixture.tenant.id, [foreign]);
+    acapyPublishesRequested();
+
+    const response = await request(app.getHttpServer())
+      .post(publishPath(primaryFixture.tenant.id))
+      .send({})
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      state: OperationState.COMPLETED,
+      result: {
+        published: { 'rev-reg-1': ['1'], 'rev-reg-2': ['7'] },
+        publishedCount: 2,
+      },
+    });
+    expect(publishCalls()).toEqual([
+      { rrid2crid: { 'rev-reg-1': ['1'], 'rev-reg-2': ['7'] } },
+    ]);
+    expect(
+      backendRequest.mock.calls.every(([config]) =>
+        config.url.startsWith(primaryFixture.connector.endpointUrl),
+      ),
+    ).toBe(true);
+    expect((await reload(first)).state).toBe(CredentialState.REVOKED);
+    expect((await reload(second)).state).toBe(CredentialState.REVOKED);
+    expect((await reload(foreign)).state).toBe(CredentialState.ISSUED);
+  });
+
+  it('completes as a noop without calling Traction when nothing is pending', async () => {
+    await seedIssuedCredential(primaryFixture, {
+      revRegId: 'rev-reg-1',
+      credRevId: '1',
     });
 
     const response = await request(app.getHttpServer())
@@ -265,110 +557,63 @@ describe('Credential revocation publish (e2e)', () => {
       .expect(200);
 
     expect(response.body).toMatchObject({
-      type: OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH,
       state: OperationState.COMPLETED,
-      result: {
-        published: { 'rev-reg-1': ['1', '2'] },
-        publishedCount: 2,
-      },
+      result: { published: {}, publishedCount: 0, revokedCredentialIds: [] },
     });
-
-    expect(backendRequest).toHaveBeenCalledTimes(1);
-    expect(backendRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        method: 'POST',
-        url: `${primaryFixture.connector.endpointUrl}/anoncreds/revocation/publish-revocations`,
-        data: { rrid2crid: {} },
-      }),
-      false,
-    );
-
-    const operationId = (response.body as { id: string }).id;
-    const storedOperation = await operationRepo.findOneByOrFail({
-      id: operationId,
-      tenantId: primaryFixture.tenant.id,
-    });
-    expect(storedOperation.state).toBe(OperationState.COMPLETED);
-    expect(storedOperation.result).toEqual({
-      published: { 'rev-reg-1': ['1', '2'] },
-      publishedCount: 2,
-    });
-
-    const polled = await request(app.getHttpServer())
-      .get(operationPath(primaryFixture.tenant.id, operationId))
-      .expect(200);
-    expect(polled.body).toMatchObject({
-      id: operationId,
-      type: OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH,
-      state: OperationState.COMPLETED,
-      result: {
-        published: { 'rev-reg-1': ['1', '2'] },
-        publishedCount: 2,
-      },
-    });
+    expect(backendRequest).not.toHaveBeenCalled();
   });
 
-  it('publishes revocations scoped to an issuance profile using its credential definition registries', async () => {
+  it('marks credentials an earlier attempt already published as revoked on retry', async () => {
+    const credential = await seedIssuedCredential(primaryFixture, {
+      revRegId: 'rev-reg-1',
+      credRevId: '5',
+    });
+    await markForRevocation(primaryFixture.tenant.id, [credential]);
     backendRequest.mockImplementation((config) => {
-      if (config.url.endsWith('/anoncreds/revocation/registries')) {
-        return Promise.resolve({
-          data: { rev_reg_ids: ['rev-reg-scoped-1'] },
-        });
+      if (config.url.endsWith('/publish-revocations')) {
+        return Promise.resolve({ data: { rrid2crid: {} } });
       }
-
-      return Promise.resolve({
-        data: {
-          rrid2crid: {
-            'rev-reg-scoped-1': ['7'],
-          },
-        },
-      });
+      if (config.url.endsWith('/credential-record')) {
+        return Promise.resolve({ data: { result: { state: 'revoked' } } });
+      }
+      return Promise.resolve({ data: {} });
     });
 
     const response = await request(app.getHttpServer())
       .post(publishPath(primaryFixture.tenant.id))
-      .send({ issuance_profile_id: primaryFixture.profile.id })
+      .send({})
       .expect(200);
 
     expect(response.body).toMatchObject({
-      type: OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH,
       state: OperationState.COMPLETED,
+      result: { published: { 'rev-reg-1': ['5'] }, publishedCount: 1 },
+    });
+    expect((await reload(credential)).state).toBe(CredentialState.REVOKED);
+  });
+
+  it('reports pending credentials without revocation identifiers instead of publishing them', async () => {
+    const nonRevocable = await seedIssuedCredential(primaryFixture, {
+      revRegId: null,
+      credRevId: null,
+    });
+    await markForRevocation(primaryFixture.tenant.id, [nonRevocable]);
+
+    const response = await request(app.getHttpServer())
+      .post(publishPath(primaryFixture.tenant.id))
+      .send({})
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      state: OperationState.FAILED,
       result: {
-        issuanceProfileId: primaryFixture.profile.id,
-        published: { 'rev-reg-scoped-1': ['7'] },
-        publishedCount: 1,
+        code: 'REVOCATION_NOT_SUPPORTED',
+        failures: [
+          expect.objectContaining({ credentialIds: [nonRevocable.id] }),
+        ],
       },
     });
-
-    expect(backendRequest).toHaveBeenNthCalledWith(
-      1,
-      expect.objectContaining({
-        method: 'GET',
-        url: `${primaryFixture.connector.endpointUrl}/anoncreds/revocation/registries`,
-        params: { cred_def_id: 'cred-def-external-primary' },
-      }),
-    );
-    expect(backendRequest).toHaveBeenNthCalledWith(
-      2,
-      expect.objectContaining({
-        method: 'POST',
-        url: `${primaryFixture.connector.endpointUrl}/anoncreds/revocation/publish-revocations`,
-        data: { rrid2crid: { 'rev-reg-scoped-1': [] } },
-      }),
-      false,
-    );
-
-    const operationId = (response.body as { id: string }).id;
-    const storedOperation = await operationRepo.findOneByOrFail({
-      id: operationId,
-      tenantId: primaryFixture.tenant.id,
-    });
-    expect(storedOperation.state).toBe(OperationState.COMPLETED);
-    expect(storedOperation.result).toEqual({
-      issuanceProfileId: primaryFixture.profile.id,
-      published: { 'rev-reg-scoped-1': ['7'] },
-      publishedCount: 1,
-    });
+    expect(backendRequest).not.toHaveBeenCalled();
+    expect((await reload(nonRevocable)).state).toBe(CredentialState.ISSUED);
   });
 
   it('returns 404 when requesting an issuance profile owned by another tenant without calling Traction or creating an operation', async () => {
@@ -386,9 +631,11 @@ describe('Credential revocation publish (e2e)', () => {
 
     const primaryOps = await operationRepo.countBy({
       tenantId: primaryFixture.tenant.id,
+      type: OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH,
     });
     const otherOps = await operationRepo.countBy({
       tenantId: otherFixture.tenant.id,
+      type: OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH,
     });
     expect(primaryOps).toBe(0);
     expect(otherOps).toBe(0);
@@ -414,11 +661,17 @@ describe('Credential revocation publish (e2e)', () => {
     expect(backendRequest).not.toHaveBeenCalled();
     const opsCount = await operationRepo.countBy({
       tenantId: primaryFixture.tenant.id,
+      type: OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH,
     });
     expect(opsCount).toBe(0);
   });
 
   it('persists FAILED operation state when Traction publish fails instead of leaving the operation PENDING', async () => {
+    const credential = await seedIssuedCredential(primaryFixture, {
+      revRegId: 'rev-reg-1',
+      credRevId: '1',
+    });
+    await markForRevocation(primaryFixture.tenant.id, [credential]);
     backendRequest.mockRejectedValue(
       new Error('Traction upstream unavailable'),
     );
@@ -438,10 +691,14 @@ describe('Credential revocation publish (e2e)', () => {
           expect.objectContaining({
             connectorId: primaryFixture.connector.id,
             format: 'anoncreds',
+            credentialIds: [credential.id],
           }),
         ],
       },
     });
+    const stored = await reload(credential);
+    expect(stored.state).toBe(CredentialState.ISSUED);
+    expect(stored.revokedAt).toBeNull();
 
     const operationId = (response.body as { id: string }).id;
     const storedOperation = await operationRepo.findOneByOrFail({

@@ -168,7 +168,7 @@ export class StubAdapter implements AgentAdapter {
 
   public publishRevocations(
     _context: ConnectorContext,
-    _request?: PublishRevocationsRequest,
+    _request: PublishRevocationsRequest,
   ): Promise<PublishRevocationsResult> {
     return Promise.reject(
       new NotImplementedException(

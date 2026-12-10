@@ -30,8 +30,14 @@ export abstract class RevocationPort {
     ids: readonly string[],
   ): Promise<RevocationResult[]>;
 
+  /**
+   * Revokes the requested entries and publishes them to their status lists.
+   * Resolves with the entries now published; requested entries missing from
+   * the result were not revoked and should be retried.
+   * May reject with ConnectorUnavailableError, TimeoutError, or ValidationError.
+   */
   public abstract publishRevocations(
     context: ConnectorContext,
-    request?: PublishRevocationsRequest,
+    request: PublishRevocationsRequest,
   ): Promise<PublishRevocationsResult>;
 }
