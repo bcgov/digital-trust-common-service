@@ -4,6 +4,7 @@ import { EntityManager, In, Not, Raw, Repository } from 'typeorm';
 
 import { Cursor } from '../common/cursor-pagination';
 
+import { stripInvitationMetadata } from './connection-metadata';
 import { transitionConnectionState } from './connection-state-transition';
 import {
   Connection,
@@ -80,6 +81,19 @@ export class ConnectionRepository {
       connection.theirLabel = remote.theirLabel;
       connection.theirDid = remote.theirDid;
       connection.protocol = ConnectionProtocol.DIDCOMM_V1;
+      const targetState = forwardStates.includes(connection.state)
+        ? remote.state
+        : connection.state;
+      if (
+        !connection.metadata?.multiUse &&
+        [ConnectionState.ACTIVE, ConnectionState.COMPLETED].includes(
+          targetState,
+        )
+      ) {
+        connection.metadata = stripInvitationMetadata(
+          connection.metadata ?? {},
+        );
+      }
       const saved = await manager.save(connection);
       const { established } = forwardStates.includes(saved.state)
         ? await transitionConnectionState(
@@ -237,11 +251,27 @@ export class ConnectionRepository {
     state: ConnectionState,
     fromStates: ConnectionState[],
     manager?: EntityManager,
+    updates: Pick<
+      Connection,
+      'externalConnectionId' | 'theirDid' | 'theirLabel'
+    > & {
+      clearInvitationMetadata?: boolean;
+    } = {},
   ): Promise<boolean> {
+    const { clearInvitationMetadata, ...details } = updates;
     const result = await (manager ?? this.repository.manager).update(
       Connection,
       { id, tenantId, state: In(fromStates) },
-      { state },
+      {
+        ...details,
+        state,
+        ...(clearInvitationMetadata
+          ? {
+              metadata: () =>
+                `COALESCE("metadata", '{}'::jsonb) - 'invitationId' - 'invitationUrl' - 'multiUse'`,
+            }
+          : {}),
+      },
     );
 
     return (result.affected ?? 0) > 0;

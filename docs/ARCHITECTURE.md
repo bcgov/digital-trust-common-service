@@ -567,6 +567,10 @@ invitation correlation, and a completed DIDComm v1 handshake. New connections pi
 their connector; legacy rows require exact discovery in the definition's wallet,
 never an automatic binding to the current tenant default.
 
+Single-use invitation metadata is removed once the connection is established
+and bound to a connector. Unpinned legacy connections retain their invitation
+correlation until reconciliation verifies and persists that binding.
+
 `POST /credentials/offer/:operationId/reconcile` delegates to the linked durable
 exchange's reconciliation path, reading its pinned connector and checking
 authenticated holder identity. It reuses
