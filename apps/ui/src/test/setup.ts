@@ -8,6 +8,7 @@ import { APP_CONFIG_PATH, loadAppConfig } from '@/lib/config';
 import i18n from '@/lib/i18n';
 
 import {
+  resetConnectionMocks,
   resetCredentialDefinitionMocks,
   resetIssuanceProfileMocks,
 } from '@/mocks/handlers';
@@ -56,6 +57,7 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
+  resetConnectionMocks();
   resetCredentialDefinitionMocks();
   resetIssuanceProfileMocks();
   sessionStorage.clear();

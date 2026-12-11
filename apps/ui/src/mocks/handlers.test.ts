@@ -1,5 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
+import {
+  createInvitation,
+  deleteConnection,
+  getConnection,
+  listConnections,
+} from '@/lib/api/resources/connections';
 import { listConnectors } from '@/lib/api/resources/connectors';
 import {
   createCredentialDefinition,
@@ -26,6 +32,90 @@ const otherTenantId = '22222222-2222-4222-8222-222222222222';
 const connectorId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
 const publishedId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const draftId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+
+describe('shared connection mock handler', () => {
+  it('lists newest connections first with descending ids for equal creation times', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-07-15T12:00:00.000Z'));
+    const generateId = vi
+      .spyOn(crypto, 'randomUUID')
+      .mockReturnValueOnce('00000000-0000-4000-8000-000000000001')
+      .mockReturnValueOnce('00000000-0000-4000-8000-000000000002')
+      .mockReturnValueOnce('00000000-0000-4000-8000-000000000003');
+    try {
+      const firstUrl = await createInvitation(tenantId, {
+        connector_id: 'default',
+      });
+      const secondUrl = await createInvitation(tenantId, {
+        connector_id: 'default',
+      });
+      expect(
+        (await listConnections(tenantId)).data.map(
+          (connection) => connection.metadata?.invitationUrl,
+        ),
+      ).toEqual([secondUrl, firstUrl, undefined]);
+    } finally {
+      generateId.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([false, true])(
+    'retains invitation metadata on mock creation with multi-use %s',
+    async (multiUse) => {
+      const url = await createInvitation(tenantId, {
+        connector_id: 'default',
+        metadata: { label: 'Issuer', multiUse },
+      });
+      const invitation = (await listConnections(tenantId)).data.find(
+        (connection) => connection.state === 'invited',
+      );
+      expect(invitation?.metadata).toMatchObject({
+        label: 'Issuer',
+        invitationId: expect.any(String),
+        invitationUrl: url,
+        multiUse,
+      });
+    },
+  );
+
+  it('deletes only the owning tenant connection from lists and details', async () => {
+    const [connection] = (await listConnections(tenantId)).data;
+    const id = connection.id!;
+    await expect(deleteConnection(otherTenantId, id)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(await getConnection(tenantId, id)).toEqual(connection);
+    await deleteConnection(tenantId, id);
+    expect((await listConnections(tenantId)).data).toEqual([]);
+    await expect(getConnection(tenantId, id)).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(deleteConnection(tenantId, id)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('returns details only within the owning tenant', async () => {
+    const [connection] = (await listConnections(tenantId)).data;
+    const id = connection.id!;
+    expect(await getConnection(tenantId, id)).toEqual(connection);
+    await expect(getConnection(otherTenantId, id)).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(
+      getConnection(tenantId, 'missing-connection'),
+    ).rejects.toMatchObject({ status: 404 });
+  });
+
+  it('filters connections by tenant and state', async () => {
+    expect((await listConnections(tenantId)).data).toHaveLength(1);
+    expect(
+      (await listConnections(tenantId, { state: 'invited' })).data,
+    ).toEqual([]);
+    expect((await listConnections(otherTenantId)).data).toEqual([]);
+  });
+});
 
 const draftRequest: CreateCredentialDefinitionRequest = {
   name: 'Conference pass',

@@ -1,17 +1,21 @@
 import { apiClient } from '../client';
+import { ApiError } from '../errors';
 import { normalizePage, type CursorParams, type Page } from '../pagination';
 import type { components } from '../types.gen';
 
+import i18n from '@/lib/i18n';
+
 export type Connection = components['schemas']['Connection'];
 export type ConnectionState = components['schemas']['ConnectionState'];
+export type CreateInvitationRequest = Pick<
+  components['schemas']['CreateConnectionRequest'],
+  'connector_id' | 'metadata'
+>;
 
 export interface ListConnectionsParams extends CursorParams {
   state?: ConnectionState;
 }
 
-// The spec path. The implemented API still serves connections from a flat
-// route, so this 404s until the backend converges; callers show their error
-// state in the meantime.
 export async function listConnections(
   tenantId: string,
   params: ListConnectionsParams = {},
@@ -21,4 +25,48 @@ export async function listConnections(
     { params },
   );
   return normalizePage<Connection>(response.data);
+}
+
+export async function getConnection(
+  tenantId: string,
+  connectionId: string,
+): Promise<Connection> {
+  const response = await apiClient.get<Connection>(
+    `/tenants/${tenantId}/connections/${connectionId}`,
+  );
+  return response.data;
+}
+
+export async function deleteConnection(
+  tenantId: string,
+  connectionId: string,
+): Promise<void> {
+  await apiClient.delete(`/tenants/${tenantId}/connections/${connectionId}`);
+}
+
+export async function createInvitation(
+  tenantId: string,
+  body: CreateInvitationRequest,
+): Promise<string> {
+  const { data: operation } = await apiClient.post<
+    components['schemas']['Operation']
+  >(`/tenants/${tenantId}/connections`, body);
+  if (operation.state === 'failed') {
+    throw new ApiError({
+      code: operation.result?.code ?? 'CONNECTION_CREATE_FAILED',
+      message: operation.result?.message ?? i18n.t('connections.create.failed'),
+    });
+  }
+  const url = operation.result?.invitation_url;
+  if (
+    operation.state !== 'completed' ||
+    typeof url !== 'string' ||
+    !url.trim()
+  ) {
+    throw new ApiError({
+      code: 'INVALID_INVITATION_RESPONSE',
+      message: i18n.t('connections.create.invalidResponse'),
+    });
+  }
+  return url;
 }
