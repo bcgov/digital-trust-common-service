@@ -1959,6 +1959,8 @@ paths:
         publishing is in flight (poll `GET /operations/{operationId}`) and 200 once the
         operation is final.
       tags: [Credentials]
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
       requestBody:
         required: false
         content:
@@ -1988,6 +1990,17 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          description: The Idempotency-Key was used with a different body or its response cannot be replayed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+              example:
+                error:
+                  code: IDEMPOTENCY_KEY_REUSED
+                  message: Idempotency-Key was already used with a different request body
+                  request_id: "req-uuid"
 
   /api/v1/tenants/{tenantId}/credentials:
     parameters:

@@ -534,40 +534,37 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
         }
       }
 
-      if (marked.length === 0) {
-        return { status: 'published', published: {} };
+      let claimedPublished: Readonly<Record<string, readonly string[]>> = {};
+      if (marked.length > 0) {
+        const rrid2crid: Record<string, string[]> = {};
+        for (const entry of marked) {
+          (rrid2crid[entry.statusListId] ??= []).push(entry.index);
+        }
+
+        const publishResponse = await this.httpClient.request<{
+          readonly rrid2crid?: unknown;
+        }>(
+          {
+            method: 'POST',
+            url: `${context.endpointUrl}/anoncreds/revocation/publish-revocations`,
+            headers,
+            data: { rrid2crid },
+            maxRedirects: 0,
+          },
+          false,
+        );
+
+        claimedPublished = this.parsePublishRevocationsResponse(
+          publishResponse.data,
+        );
       }
 
-      const rrid2crid: Record<string, string[]> = {};
-      for (const entry of marked) {
-        (rrid2crid[entry.statusListId] ??= []).push(entry.index);
-      }
-
-      const publishResponse = await this.httpClient.request<{
-        readonly rrid2crid?: unknown;
-      }>(
-        {
-          method: 'POST',
-          url: `${context.endpointUrl}/anoncreds/revocation/publish-revocations`,
-          headers,
-          data: { rrid2crid },
-          maxRedirects: 0,
-        },
-        false,
+      return await this.reconcilePublishedRevocations(
+        context,
+        headers,
+        request.entries,
+        claimedPublished,
       );
-
-      const { published } = this.parsePublishRevocationsResponse(
-        publishResponse.data,
-      );
-      return {
-        status: 'published',
-        published: await this.withPreviouslyPublished(
-          context,
-          headers,
-          marked,
-          published,
-        ),
-      };
     } catch (error) {
       throw this.mapHttpError(error, context, {
         treatAuthAsUnavailable: true,
@@ -590,24 +587,27 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
     const notify = entry.notifyConnectionId !== undefined;
 
     try {
-      await this.httpClient.request({
-        method: 'POST',
-        url: `${context.endpointUrl}/anoncreds/revocation/revoke`,
-        headers,
-        data: {
-          rev_reg_id: entry.statusListId,
-          cred_rev_id: entry.index,
-          publish: false,
-          notify,
-          ...(notify
-            ? {
-                connection_id: entry.notifyConnectionId,
-                notify_version: 'v1_0',
-              }
-            : {}),
+      await this.httpClient.request(
+        {
+          method: 'POST',
+          url: `${context.endpointUrl}/anoncreds/revocation/revoke`,
+          headers,
+          data: {
+            rev_reg_id: entry.statusListId,
+            cred_rev_id: entry.index,
+            publish: false,
+            notify,
+            ...(notify
+              ? {
+                  connection_id: entry.notifyConnectionId,
+                  notify_version: 'v1_0',
+                }
+              : {}),
+          },
+          maxRedirects: 0,
         },
-        maxRedirects: 0,
-      });
+        false,
+      );
       return true;
     } catch (error) {
       const mapped = this.mapHttpError(error, context, {
@@ -627,47 +627,67 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
   }
 
   /**
-   * ACA-Py skips entries whose bit is already set, so a retry after an
-   * earlier publish succeeded (but was not recorded locally) would otherwise
-   * leave those credentials pending forever. Entries missing from the publish
-   * response are checked against their issuer revocation record instead.
+   * Verifies each requested entry against its ACA-Py issuer revocation record.
+   * This serves two purposes:
+   * 1. On endorsement-backed agents, `publish-revocations` still returns
+   *    `rrid2crid` even when the ledger write is waiting for endorsement
+   *    (`STATE_WAIT`); checking `result.state === 'revoked'` prevents treating
+   *    unendorsed writes as published.
+   * 2. On retries after a previously completed publish, ACA-Py may omit the
+   *    entry from `rrid2crid` or reject `/revoke` with 400; checking the
+   *    credential record reconciles those already-revoked entries.
+   * Per-entry lookup errors are logged and skipped so confirmed entries are
+   * never discarded.
    */
-  private async withPreviouslyPublished(
+  private async reconcilePublishedRevocations(
     context: ConnectorContext,
     headers: Readonly<Record<string, string>>,
-    marked: readonly RevocationEntry[],
-    published: Readonly<Record<string, readonly string[]>>,
-  ): Promise<Readonly<Record<string, readonly string[]>>> {
-    const result: Record<string, string[]> = Object.fromEntries(
-      Object.entries(published).map(([id, indices]) => [id, [...indices]]),
-    );
+    entries: readonly RevocationEntry[],
+    claimedPublished: Readonly<Record<string, readonly string[]>>,
+  ): Promise<PublishRevocationsResult> {
+    const confirmed: Record<string, string[]> = {};
+    let hasPendingEndorsement = false;
 
-    for (const entry of marked) {
-      if (result[entry.statusListId]?.includes(entry.index)) {
-        continue;
-      }
+    for (const entry of entries) {
+      const wasClaimed =
+        claimedPublished[entry.statusListId]?.includes(entry.index) ?? false;
 
-      const response = await this.httpClient.request<{
-        readonly result?: { readonly state?: unknown };
-      }>({
-        method: 'GET',
-        url: `${context.endpointUrl}/anoncreds/revocation/credential-record`,
-        headers,
-        params: { rev_reg_id: entry.statusListId, cred_rev_id: entry.index },
-        maxRedirects: 0,
-      });
+      try {
+        const response = await this.httpClient.request<{
+          readonly result?: { readonly state?: unknown };
+        }>({
+          method: 'GET',
+          url: `${context.endpointUrl}/anoncreds/revocation/credential-record`,
+          headers,
+          params: { rev_reg_id: entry.statusListId, cred_rev_id: entry.index },
+          maxRedirects: 0,
+        });
 
-      if (response.data?.result?.state === 'revoked') {
-        (result[entry.statusListId] ??= []).push(entry.index);
+        if (response.data?.result?.state === 'revoked') {
+          (confirmed[entry.statusListId] ??= []).push(entry.index);
+        } else if (wasClaimed) {
+          hasPendingEndorsement = true;
+        }
+      } catch (error) {
+        const mapped = this.mapHttpError(error, context, {
+          treatAuthAsUnavailable: true,
+        });
+        this.logger.warn(
+          `Failed to verify revocation record ${entry.statusListId}#${entry.index} on connector ${context.connectorId}: ${mapped.message}`,
+        );
       }
     }
 
-    return result;
+    if (hasPendingEndorsement && Object.keys(confirmed).length === 0) {
+      return { status: 'pending', published: {} };
+    }
+
+    return { status: 'published', published: confirmed };
   }
 
   private parsePublishRevocationsResponse(
     data: { readonly rrid2crid?: unknown } | undefined,
-  ): PublishRevocationsResult {
+  ): Readonly<Record<string, readonly string[]>> {
     const rawPublishedMap = data?.rrid2crid;
     const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
       typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -714,11 +734,9 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
       return [registryId, rawIds.map(parseRevocationId)];
     };
 
-    const published = Object.fromEntries(
+    return Object.fromEntries(
       Object.entries(rawPublishedMap).map(parseRegistryEntry),
     );
-
-    return { status: 'published', published };
   }
 
   private notImplemented(method: string): NotImplementedException {

@@ -297,13 +297,17 @@ describe('Credential revocation publish (e2e)', () => {
       )
       .map(([config]) => config.data);
 
-  /** Echoes the requested rrid2crid back, as ACA-Py does on success. */
+  /** Echoes the requested rrid2crid back and marks records revoked, as ACA-Py does on success. */
   const acapyPublishesRequested = (): void => {
-    backendRequest.mockImplementation((config) =>
-      Promise.resolve({
-        data: config.url.endsWith('/publish-revocations') ? config.data : {},
-      }),
-    );
+    backendRequest.mockImplementation((config) => {
+      if (config.url.endsWith('/publish-revocations')) {
+        return Promise.resolve({ data: config.data });
+      }
+      if (config.url.endsWith('/credential-record')) {
+        return Promise.resolve({ data: { result: { state: 'revoked' } } });
+      }
+      return Promise.resolve({ data: {} });
+    });
   };
 
   const reload = async (credential: Credential): Promise<Credential> =>

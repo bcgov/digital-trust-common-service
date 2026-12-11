@@ -304,9 +304,10 @@ unpublished credential IDs in failure details. Credentials that cannot be
 published because they have no revocation identifiers also fail with explicit
 per-credential diagnostics and are not sent to Traction.
 
-Traction/ACA-Py holder notifications still depend on the agent configuration:
-run with `--notify-revocation` (or equivalent) for notification delivery.
-Without that flag, publish still succeeds but holder notifications are not sent.
+Traction/ACA-Py holder notifications are requested explicitly per credential:
+when the credential has an associated connection, the adapter sends
+`notify: true` with `connection_id` and `notify_version: 'v1_0'`; otherwise it
+sends `notify: false` so ACA-Py does not fail when no connection is available.
 
 Remote calls run outside database transactions. The identifiers must commit
 before the handler deletes the remote exchange using

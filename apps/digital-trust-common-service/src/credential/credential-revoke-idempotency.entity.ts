@@ -44,7 +44,7 @@ export class CredentialRevokeIdempotency {
   public requestHash!: string;
 
   @Column({ name: 'response_status', type: 'smallint' })
-  public responseStatus!: HttpStatus.OK;
+  public responseStatus!: HttpStatus.OK | HttpStatus.ACCEPTED;
 
   @Column({ name: 'response_body', type: 'jsonb' })
   public responseBody!: StoredRevokeOperation;

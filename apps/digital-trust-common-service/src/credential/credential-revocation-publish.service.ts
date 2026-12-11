@@ -1,11 +1,21 @@
+import { createHash } from 'node:crypto';
+
 import { AdapterError } from '@app/credential-ports';
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  HttpStatus,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import { DataSource } from 'typeorm';
 
 import { AdapterRegistry } from '../adapter-registry/adapter-registry.service';
 import { AuditAction } from '../audit-log/audit-log.entity';
 import { DomainAuditService } from '../audit-log/domain-audit.service';
+import { isUniqueConstraintViolation } from '../common/postgres-error';
 import { IssuanceProfileRepository } from '../issuance-profile/issuance-profile.repository';
+import { OperationResponseDto } from '../operation/dto/operation-response.dto';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
 import { Operation } from '../operation/operation.entity';
 import { OperationService } from '../operation/operation.service';
@@ -15,6 +25,7 @@ import {
   buildPublishRevocationsOperationRequest,
   planCredentialRevocationPublish,
   PUBLISHABLE_CREDENTIAL_FORMATS,
+  resolvePublishStatus,
   resolveTargetPublishOutcome,
   summarizePublishOutcomes,
   TargetPublishStatus,
@@ -25,8 +36,20 @@ import type {
   PublishTarget,
   TargetPublishOutcome,
 } from './credential-revocation-publish.pure';
+import {
+  CREDENTIAL_REVOKE_IDEMPOTENCY_UNIQUE_INDEX,
+  CredentialRevokeIdempotency,
+} from './credential-revoke-idempotency.entity';
+import { CredentialRevokeIdempotencyRepository } from './credential-revoke-idempotency.repository';
 import { CredentialState } from './credential.entity';
 import { CredentialRepository } from './credential.repository';
+
+const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
+
+export interface PublishRevocationsSubmission {
+  statusCode: HttpStatus.OK | HttpStatus.ACCEPTED;
+  body: OperationResponseDto;
+}
 
 @Injectable()
 export class CredentialRevocationPublishService {
@@ -35,6 +58,7 @@ export class CredentialRevocationPublishService {
   public constructor(
     private readonly issuanceProfileRepository: IssuanceProfileRepository,
     private readonly credentialRepository: CredentialRepository,
+    private readonly idempotencyRepository: CredentialRevokeIdempotencyRepository,
     private readonly adapterRegistry: AdapterRegistry,
     private readonly operationService: OperationService,
     private readonly domainAudit: DomainAuditService,
@@ -42,6 +66,51 @@ export class CredentialRevocationPublishService {
   ) {}
 
   public async publish(
+    tenantId: string,
+    filter: PublishRevocationsFilter,
+    idempotencyKey?: string,
+  ): Promise<PublishRevocationsSubmission> {
+    const requestHash = createHash('sha256')
+      .update(
+        JSON.stringify({
+          operation: OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH,
+          issuance_profile_id: filter.issuanceProfileId,
+        }),
+      )
+      .digest('hex');
+    const now = new Date();
+
+    if (idempotencyKey !== undefined) {
+      await this.idempotencyRepository.deleteExpiredForTenant(tenantId, now);
+      const existing = await this.idempotencyRepository.findForTenant(
+        tenantId,
+        idempotencyKey,
+      );
+      if (existing) {
+        return this.replay(existing, requestHash, now);
+      }
+    }
+
+    const operation = await this.executePublish(tenantId, filter);
+    const submission: PublishRevocationsSubmission = {
+      statusCode: resolvePublishStatus(operation.state),
+      body: OperationResponseDto.fromEntity(operation),
+    };
+
+    if (idempotencyKey !== undefined) {
+      return this.persistIdempotencyOrReplay(
+        tenantId,
+        idempotencyKey,
+        requestHash,
+        submission,
+        now,
+      );
+    }
+
+    return submission;
+  }
+
+  private async executePublish(
     tenantId: string,
     filter: PublishRevocationsFilter,
   ): Promise<Operation> {
@@ -108,6 +177,82 @@ export class CredentialRevocationPublishService {
 
     await this.emitAudit(tenantId, filter, settledOperation.id, summary);
     return settledOperation;
+  }
+
+  private async persistIdempotencyOrReplay(
+    tenantId: string,
+    idempotencyKey: string,
+    requestHash: string,
+    submission: PublishRevocationsSubmission,
+    now: Date,
+  ): Promise<PublishRevocationsSubmission> {
+    const { body, statusCode } = submission;
+    const record = this.idempotencyRepository.create({
+      tenantId,
+      idempotencyKey,
+      requestHash,
+      responseStatus: statusCode,
+      responseBody: {
+        ...body,
+        createdAt: body.createdAt.toISOString(),
+        updatedAt: body.updatedAt.toISOString(),
+      },
+      expiresAt: new Date(now.getTime() + IDEMPOTENCY_TTL_MS),
+    });
+
+    try {
+      await this.idempotencyRepository.save(record);
+      return submission;
+    } catch (error) {
+      if (
+        isUniqueConstraintViolation(
+          error,
+          CREDENTIAL_REVOKE_IDEMPOTENCY_UNIQUE_INDEX,
+        )
+      ) {
+        const existing = await this.idempotencyRepository.findForTenant(
+          tenantId,
+          idempotencyKey,
+        );
+        if (existing && existing.expiresAt.getTime() > now.getTime()) {
+          return this.replay(existing, requestHash, now);
+        }
+      }
+      throw error;
+    }
+  }
+
+  private replay(
+    record: CredentialRevokeIdempotency,
+    requestHash: string,
+    now: Date,
+  ): PublishRevocationsSubmission {
+    if (record.expiresAt.getTime() <= now.getTime()) {
+      throw new Error('Expired idempotency record was not removed');
+    }
+    if (record.requestHash !== requestHash) {
+      throw new ConflictException({
+        code: 'IDEMPOTENCY_KEY_REUSED',
+        message:
+          'Idempotency-Key was already used with a different request body',
+      });
+    }
+
+    const stored = record.responseBody;
+    if (typeof stored.id !== 'string') {
+      throw new ConflictException({
+        code: 'IDEMPOTENCY_KEY_REUSED',
+        message: 'Idempotency-Key cannot be replayed; use a new key',
+      });
+    }
+    const body = Object.assign(new OperationResponseDto(), stored, {
+      createdAt: new Date(stored.createdAt),
+      updatedAt: new Date(stored.updatedAt),
+    });
+    return {
+      statusCode: record.responseStatus,
+      body,
+    };
   }
 
   private async executeTarget(

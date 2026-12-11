@@ -2,7 +2,11 @@ import {
   ConnectorUnavailableError,
   CredentialFormat,
 } from '@app/credential-ports';
-import { NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  HttpStatus,
+  NotFoundException,
+} from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 
@@ -16,6 +20,7 @@ import { Operation, OperationState } from '../operation/operation.entity';
 import { OperationService } from '../operation/operation.service';
 
 import { CredentialRevocationPublishService } from './credential-revocation-publish.service';
+import { CredentialRevokeIdempotencyRepository } from './credential-revoke-idempotency.repository';
 import { CredentialState } from './credential.entity';
 import { CredentialRepository } from './credential.repository';
 
@@ -30,12 +35,19 @@ describe('CredentialRevocationPublishService', () => {
   let mockCreateCompleted: jest.Mock;
   let mockTransitionState: jest.Mock;
   let mockAuditEmit: jest.Mock;
+  let mockDeleteExpiredIdempotency: jest.Mock;
+  let mockFindIdempotency: jest.Mock;
+  let mockCreateIdempotency: jest.Mock;
+  let mockSaveIdempotency: jest.Mock;
+  let mockTransaction: jest.Mock;
   const manager = { name: 'tx-manager' };
 
   const tenantId = '123e4567-e89b-12d3-a456-426614174001';
   const profileId = '123e4567-e89b-12d3-a456-426614174002';
   const connectorId = '123e4567-e89b-12d3-a456-426614174004';
   const secondConnectorId = '123e4567-e89b-12d3-a456-426614174005';
+  const idempotencyKey = '11111111-1111-4111-8111-111111111111';
+  const createdAt = new Date('2024-01-01T00:00:00.000Z');
   const connectorContext = {
     connectorId,
     tenantId,
@@ -66,9 +78,16 @@ describe('CredentialRevocationPublishService', () => {
     ({
       id: 'op-publish-1',
       tenantId,
+      batchId: null,
       type: OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH,
       state,
+      request: { method: 'POST', path: '/publish', body: {} },
       result,
+      externalId: null,
+      viewedAt: null,
+      expiresAt: new Date('2024-01-04T00:00:00.000Z'),
+      createdAt,
+      updatedAt: createdAt,
     }) as Operation;
 
   beforeEach(async () => {
@@ -95,6 +114,15 @@ describe('CredentialRevocationPublishService', () => {
           Promise.resolve(makeOperation(state, result)),
       );
     mockAuditEmit = jest.fn();
+    mockDeleteExpiredIdempotency = jest.fn().mockResolvedValue(undefined);
+    mockFindIdempotency = jest.fn().mockResolvedValue(null);
+    mockCreateIdempotency = jest.fn((record: unknown) => record);
+    mockSaveIdempotency = jest
+      .fn()
+      .mockImplementation((record: unknown) => Promise.resolve(record));
+    mockTransaction = jest.fn(
+      (work: (txManager: unknown) => Promise<unknown>) => work(manager),
+    );
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -108,6 +136,15 @@ describe('CredentialRevocationPublishService', () => {
           useValue: {
             findPendingRevocationPublish: mockFindPending,
             updateStateIfForward: mockUpdateStateIfForward,
+          },
+        },
+        {
+          provide: CredentialRevokeIdempotencyRepository,
+          useValue: {
+            deleteExpiredForTenant: mockDeleteExpiredIdempotency,
+            findForTenant: mockFindIdempotency,
+            create: mockCreateIdempotency,
+            save: mockSaveIdempotency,
           },
         },
         {
@@ -129,9 +166,7 @@ describe('CredentialRevocationPublishService', () => {
         {
           provide: DataSource,
           useValue: {
-            transaction: jest.fn(
-              (work: (txManager: unknown) => Promise<unknown>) => work(manager),
-            ),
+            transaction: mockTransaction,
           },
         },
       ],
@@ -152,10 +187,11 @@ describe('CredentialRevocationPublishService', () => {
       published: { 'rev-reg-1': ['1', '2'] },
     });
 
-    const operation = await service.publish(tenantId, {
+    const { statusCode, body: operation } = await service.publish(tenantId, {
       issuanceProfileId: profileId,
     });
 
+    expect(statusCode).toBe(HttpStatus.OK);
     expect(mockFindProfileForTenant).toHaveBeenCalledWith(tenantId, profileId);
     expect(mockFindPending).toHaveBeenCalledWith(tenantId, {
       formats: [CredentialDefinitionFormat.ANONCREDS],
@@ -224,7 +260,7 @@ describe('CredentialRevocationPublishService', () => {
         published: { 'rev-reg-2': ['5'] },
       });
 
-    const operation = await service.publish(tenantId, {
+    const { body: operation } = await service.publish(tenantId, {
       issuanceProfileId: null,
     });
 
@@ -254,7 +290,7 @@ describe('CredentialRevocationPublishService', () => {
       published: { 'rev-reg-1': ['1'] },
     });
 
-    const operation = await service.publish(tenantId, {
+    const { body: operation } = await service.publish(tenantId, {
       issuanceProfileId: null,
     });
 
@@ -286,7 +322,7 @@ describe('CredentialRevocationPublishService', () => {
       pendingCredential('cred-1', null, null),
     ]);
 
-    const operation = await service.publish(tenantId, {
+    const { body: operation } = await service.publish(tenantId, {
       issuanceProfileId: null,
     });
 
@@ -309,7 +345,7 @@ describe('CredentialRevocationPublishService', () => {
       jobId: 'job-1',
     });
 
-    const operation = await service.publish(tenantId, {
+    const { body: operation } = await service.publish(tenantId, {
       issuanceProfileId: null,
     });
 
@@ -328,10 +364,11 @@ describe('CredentialRevocationPublishService', () => {
   });
 
   it('completes as a noop when nothing is pending', async () => {
-    const operation = await service.publish(tenantId, {
+    const { statusCode, body: operation } = await service.publish(tenantId, {
       issuanceProfileId: null,
     });
 
+    expect(statusCode).toBe(HttpStatus.OK);
     expect(mockCreateOperation).not.toHaveBeenCalled();
     expect(mockResolveAdapter).not.toHaveBeenCalled();
     expect(operation.state).toBe(OperationState.COMPLETED);
@@ -370,7 +407,7 @@ describe('CredentialRevocationPublishService', () => {
         }),
       );
 
-    const operation = await service.publish(tenantId, {
+    const { body: operation } = await service.publish(tenantId, {
       issuanceProfileId: null,
     });
 
@@ -395,7 +432,7 @@ describe('CredentialRevocationPublishService', () => {
     ]);
     mockPublishRevocations.mockRejectedValue(new Error('boom'));
 
-    const operation = await service.publish(tenantId, {
+    const { body: operation } = await service.publish(tenantId, {
       issuanceProfileId: null,
     });
 
@@ -405,5 +442,93 @@ describe('CredentialRevocationPublishService', () => {
       expect.objectContaining({ code: 'UNEXPECTED_ERROR' }),
     );
     expect(operation.state).toBe(OperationState.FAILED);
+  });
+
+  it('records UNEXPECTED_ERROR when persisting revoked state fails after publish', async () => {
+    mockFindPending.mockResolvedValue([
+      pendingCredential('cred-1', 'rev-reg-1', '1'),
+    ]);
+    mockPublishRevocations.mockResolvedValue({
+      status: 'published',
+      published: { 'rev-reg-1': ['1'] },
+    });
+    mockTransaction.mockRejectedValueOnce(new Error('db write failed'));
+
+    const { body: operation } = await service.publish(tenantId, {
+      issuanceProfileId: null,
+    });
+
+    expect(operation.state).toBe(OperationState.FAILED);
+    expect(operation.result).toMatchObject({
+      code: 'UNEXPECTED_ERROR',
+      publishedCount: 0,
+      revokedCredentialIds: [],
+      failures: [
+        expect.objectContaining({
+          code: 'UNEXPECTED_ERROR',
+          credentialIds: ['cred-1'],
+        }),
+      ],
+    });
+  });
+
+  it('stores and replays a response when the same Idempotency-Key is reused with the same filter', async () => {
+    mockFindPending.mockResolvedValue([
+      pendingCredential('cred-1', 'rev-reg-1', '1'),
+    ]);
+    mockPublishRevocations.mockResolvedValue({
+      status: 'published',
+      published: { 'rev-reg-1': ['1'] },
+    });
+
+    const first = await service.publish(
+      tenantId,
+      { issuanceProfileId: profileId },
+      idempotencyKey,
+    );
+
+    expect(mockSaveIdempotency).toHaveBeenCalledTimes(1);
+    const savedRecord = mockSaveIdempotency.mock.calls[0][0] as {
+      requestHash: string;
+      responseStatus: HttpStatus.OK | HttpStatus.ACCEPTED;
+      responseBody: Record<string, unknown>;
+      expiresAt: Date;
+    };
+    mockFindIdempotency.mockResolvedValueOnce(savedRecord);
+
+    const replay = await service.publish(
+      tenantId,
+      { issuanceProfileId: profileId },
+      idempotencyKey,
+    );
+
+    expect(replay).toEqual(first);
+    expect(mockPublishRevocations).toHaveBeenCalledTimes(1);
+    expect(mockCreateOperation).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a reused Idempotency-Key with a different request filter with 409', async () => {
+    const first = await service.publish(
+      tenantId,
+      { issuanceProfileId: null },
+      idempotencyKey,
+    );
+    expect(first.statusCode).toBe(HttpStatus.OK);
+    const savedRecord = mockSaveIdempotency.mock.calls[0][0] as {
+      requestHash: string;
+      responseStatus: HttpStatus.OK | HttpStatus.ACCEPTED;
+      responseBody: Record<string, unknown>;
+      expiresAt: Date;
+    };
+    mockFindIdempotency.mockResolvedValueOnce(savedRecord);
+
+    await expect(
+      service.publish(
+        tenantId,
+        { issuanceProfileId: profileId },
+        idempotencyKey,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(mockFindPending).toHaveBeenCalledTimes(1);
   });
 });
