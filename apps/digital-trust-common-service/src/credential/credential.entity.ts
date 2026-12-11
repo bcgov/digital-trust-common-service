@@ -31,6 +31,9 @@ export enum CredentialState {
 @Index('idx_credential_issuance_profile_id', ['issuanceProfileId'])
 @Index('idx_credential_connection_id', ['connectionId'])
 @Index('idx_credential_connector_id', ['connectorId'])
+@Index('idx_credential_tenant_revocation_pending', ['tenantId'], {
+  where: '"revocation_requested_at" IS NOT NULL AND "revoked_at" IS NULL',
+})
 export class Credential {
   @ApiProperty({ description: 'Local credential exchange ID', nullable: true })
   @Column({ name: 'exchange_id', type: 'uuid', nullable: true })
@@ -149,8 +152,7 @@ export class Credential {
   public operation!: Operation;
 
   @ApiProperty({
-    description:
-      'Adapter-specific metadata (legacy mode may store credential_definition_id here)',
+    description: 'Adapter-specific metadata and durable workflow data',
     example: {},
   })
   @Column({ type: 'jsonb', default: () => "'{}'" })
@@ -163,6 +165,18 @@ export class Credential {
   })
   @Column({ name: 'issued_at', type: 'timestamptz', nullable: true })
   public issuedAt?: Date | null;
+
+  @ApiProperty({
+    description: 'When revocation was requested',
+    required: false,
+    nullable: true,
+  })
+  @Column({
+    name: 'revocation_requested_at',
+    type: 'timestamptz',
+    nullable: true,
+  })
+  public revocationRequestedAt?: Date | null;
 
   @ApiProperty({
     description: 'When the credential was revoked',

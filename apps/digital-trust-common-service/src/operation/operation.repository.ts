@@ -53,6 +53,27 @@ export class OperationRepository {
     return (manager ?? this.repo.manager).save(entity);
   }
 
+  public async insertMany(
+    operations: Operation[],
+    manager: EntityManager,
+  ): Promise<void> {
+    if (operations.length > 0) {
+      await manager.query(
+        `INSERT INTO operation
+          (id, tenant_id, type, request, batch_id, external_id, exchange_id,
+           state, result, steps, expires_at)
+         SELECT id, "tenantId", type, request, "batchId", "externalId",
+                "exchangeId", state::operation_state, result, steps, "expiresAt"
+         FROM jsonb_to_recordset($1::jsonb) AS operation_data(
+           id uuid, "tenantId" uuid, type text, request jsonb, "batchId" uuid,
+           "externalId" text, "exchangeId" uuid, state text, result jsonb,
+           steps jsonb, "expiresAt" timestamptz
+         )`,
+        [JSON.stringify(operations)],
+      );
+    }
+  }
+
   public findById(
     id: string,
     manager?: EntityManager,

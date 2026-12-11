@@ -1889,21 +1889,21 @@ paths:
         A missing credential and a credential belonging to another tenant are
         indistinguishable item failures.
 
-        A pending result includes the ID of an individual `credential.revoke` operation.
-        Poll that operation using `GET /operations/{operationId}`. A completed operation
-        means the credential was marked for revocation; a failed operation means marking
-        failed, and its result contains the standard `{ code, message }` error. Marking a
-        credential does not mean its revocation has been published unless the request
-        sets `publish: true`. Publish pending revocations separately with
-        `POST /credentials/publish-revocations`.
+        Returns a `credential.revoke-batch` Operation whose `result.results` contains
+        one outcome per requested credential, in request order. Each outcome includes
+        a child `credential.revoke` operation ID. The batch is completed when all items
+        succeed and failed when any item fails; both states retain all item outcomes.
+        Poll the batch or its child operations using `GET /operations/{operationId}`.
+        Marking does not publish a revocation. The `publish` option is currently ignored;
+        publishing pending revocations separately is not yet implemented.
 
         For this endpoint, idempotency keys are scoped to the tenant and retained for
         24 hours. Repeating the same key with the same request body during that period
-        replays the original status and response body, including an original 202 response.
-        Reusing the key with a different body returns 409. Poll operation IDs to retrieve
-        current outcomes.
+        replays the original status and response body. Reusing the key with a
+        different body returns 409.
 
-        A response is 202 if any result is pending, and 200 if all results are final.
+        Requests are processed synchronously and return 200, even when individual
+        items fail.
       tags: [Credentials]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1920,29 +1920,11 @@ paths:
                 - "33333333-3333-4333-8333-333333333333"
       responses:
         "200":
-          description: All credential results are final; individual results may have failed
+          description: Settled batch Operation
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/RevokeCredentialsResponse"
-        "202":
-          description: At least one credential is pending marking for revocation
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/RevokeCredentialsResponse"
-              example:
-                results:
-                  - credential_id: "11111111-1111-4111-8111-111111111111"
-                    status: marked_for_revocation
-                  - credential_id: "22222222-2222-4222-8222-222222222222"
-                    status: failed
-                    error:
-                      code: CREDENTIAL_NOT_FOUND
-                      message: Credential not found
-                  - credential_id: "33333333-3333-4333-8333-333333333333"
-                    status: pending
-                    operation_id: "44444444-4444-4444-8444-444444444444"
+                $ref: "#/components/schemas/Operation"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -1950,7 +1932,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
-          description: The Idempotency-Key was already used with a different request body
+          description: The Idempotency-Key was used with a different body or its response cannot be replayed
           content:
             application/json:
               schema:
@@ -2171,6 +2153,7 @@ paths:
       operationId: createConnection
       summary: Create or accept a connection
       description: |
+        Connections use AnonCreds and DIDComm v1; the protocol is not supplied in the request.
         Two modes based on request body:
         - **Create invitation** (no `invitation_url`): generates a new invitation URL.
         - **Accept invitation** (`invitation_url` provided): accepts an existing invitation from another party.
@@ -2237,10 +2220,6 @@ paths:
           in: query
           schema:
             $ref: "#/components/schemas/ConnectionState"
-        - name: protocol
-          in: query
-          schema:
-            $ref: "#/components/schemas/ConnectionProtocol"
         - name: connector_id
           in: query
           description: Filter connections by connector UUID
@@ -2358,8 +2337,10 @@ paths:
         whose totals survive child purge. Older completed parents without a snapshot
         fall back to counting retained children. Failed parents without settlement
         counts retain the ordinary { code, message } parent-level failure shape.
-        At most 100 retained child errors are included; use /items?state=failed for
-        all retained failures. Failure details remain subject to child TTL.
+        For settled credential.revoke-batch operations, the stored summary includes
+        ordered per-credential outcomes even after child operations expire. Other
+        batches include at most 100 retained child errors; use /items?state=failed
+        for all retained failures. Their failure details remain subject to child TTL.
         Prefer: wait=30 checks this operation's state and steps once per second
         until either changes or the timeout expires. The wait is capped at 30 seconds;
         terminal operations return immediately. Timeout returns HTTP 200 with
@@ -4626,10 +4607,10 @@ components:
         publish:
           type: boolean
           description: |
-            Publish the revocation immediately after marking. Defaults to false, in which
-            case credentials are only marked and published later via the
-            publish-revocations endpoint. The default is described here rather than with
-            `default:` because the type generator would make the field required.
+            Request immediate publication after marking. Defaults to false; publication
+            is not yet implemented and this option is currently ignored. The default is
+            described here rather than with `default:` because the type generator would
+            make the field required.
 
     PublishRevocationsRequest:
       type: object
@@ -4641,18 +4622,6 @@ components:
           description: |
             Publish only pending revocations for credentials issued under this profile.
             Omit to publish all pending revocations for the tenant.
-
-    RevokeCredentialsResponse:
-      type: object
-      required: [results]
-      properties:
-        results:
-          type: array
-          description: One result for each requested ID, in request order.
-          minItems: 1
-          maxItems: 500
-          items:
-            $ref: "#/components/schemas/RevokeCredentialResult"
 
     RevokeCredentialResult:
       description: Outcome of one request to mark a credential for revocation.
@@ -4666,6 +4635,10 @@ components:
             status:
               type: string
               const: marked_for_revocation
+            operation_id:
+              type: string
+              format: uuid
+              description: Child operation created for this result, when available.
         - type: object
           required: [credential_id, status]
           properties:
@@ -4698,6 +4671,10 @@ components:
             status:
               type: string
               const: failed
+            operation_id:
+              type: string
+              format: uuid
+              description: Child operation created for this result, when available.
             error:
               type: object
               required: [code, message]
@@ -4846,11 +4823,11 @@ components:
 
     CreateConnectionRequest:
       type: object
+      additionalProperties: false
       description: |
         Creates a new connection. Two modes:
         - **Create invitation**: omit `invitation_url` — generates a new invitation.
         - **Accept invitation**: provide `invitation_url` — accepts an existing invitation from another party.
-      required: [protocol]
       properties:
         connector_id:
           description: |
@@ -4867,8 +4844,6 @@ components:
           type: string
           format: uri
           description: URL of an existing invitation to accept. If provided, creates a connection by accepting this invitation rather than generating a new one.
-        protocol:
-          $ref: "#/components/schemas/ConnectionProtocol"
         metadata:
           type: object
           description: |
@@ -4986,6 +4961,11 @@ components:
               $ref: "#/components/schemas/IssuanceProfile"
             registration:
               $ref: "#/components/schemas/CredentialDefinitionRegistrationProgress"
+            results:
+              type: array
+              description: Ordered credential outcomes for a settled credential.revoke-batch.
+              items:
+                $ref: "#/components/schemas/RevokeCredentialResult"
           description: |
             State-dependent result:
             - pending/processing: usually null; credential-definition.register
@@ -4996,7 +4976,9 @@ components:
               retains credential_definition_id, external_id, and registration
               progress/correlation identifiers.
             - batch processing: { total, pending, processing, completed, failed }
-            - settled batch (completed, or failed with stored settlement counts):
+            - settled credential.revoke-batch: { total, completed, failed, errors,
+              results }, including ordered per-credential outcomes
+            - other settled batches (completed, or failed with stored settlement counts):
               { total, completed, failed, errors: [{ id, code, message }] }
               with settled counts preserved when available and errors capped at 100;
               use /items?state=failed for all retained failures. Child failure details
@@ -5361,6 +5343,11 @@ components:
           type: string
           format: date-time
           nullable: true
+        revocation_requested_at:
+          type: string
+          format: date-time
+          nullable: true
+          description: When revocation was requested.
         revoked_at:
           type: string
           format: date-time

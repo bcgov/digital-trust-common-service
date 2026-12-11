@@ -260,6 +260,7 @@ describe('credential reads', () => {
       operation_id: operationA,
       metadata: {},
       issued_at: '2026-01-01T00:00:00.123Z',
+      revocation_requested_at: null,
       revoked_at: null,
       created_at: '2026-01-01T00:00:00.123Z',
       updated_at: credential.updated_at,
@@ -315,14 +316,20 @@ describe('credential reads', () => {
   });
 
   it('filters internal issuance metadata from both detail and list responses', async () => {
+    const revokeOperationId = randomUUID();
     const metadata = {
       retained: true,
+      revocation_request: { operation_id: revokeOperationId },
       _issuance: { rev_reg_id: 'registry', cred_rev_id: '12' },
     };
+    const requestedAt = new Date('2026-02-01T00:00:00.000Z');
     await runner.manager.update(
       Credential,
       { tenantId: tenantA, id: matchingIds[0] },
-      { metadata },
+      {
+        metadata,
+        revocationRequestedAt: requestedAt,
+      },
     );
     try {
       const detail = await request(app.getHttpServer())
@@ -330,16 +337,33 @@ describe('credential reads', () => {
         .expect(200);
       expect((detail.body as { metadata: unknown }).metadata).toEqual({
         retained: true,
+        revocation_request: { operation_id: revokeOperationId },
+      });
+      expect(detail.body).toMatchObject({
+        revocation_requested_at: requestedAt.toISOString(),
       });
       const list = await request(app.getHttpServer()).get(base).expect(200);
       const items = (
         list.body as {
-          data: { id: string; metadata: unknown }[];
+          data: {
+            id: string;
+            metadata: unknown;
+            revocation_requested_at: string | null;
+          }[];
         }
       ).data;
       expect(
         items.find((item) => item.id === matchingIds[0])?.metadata,
-      ).toEqual({ retained: true });
+      ).toEqual({
+        retained: true,
+        revocation_request: { operation_id: revokeOperationId },
+      });
+      expect(items.find((item) => item.id === matchingIds[0])).toMatchObject({
+        revocation_requested_at: requestedAt.toISOString(),
+      });
+      expect(items.find((item) => item.id === matchingIds[1])).toMatchObject({
+        revocation_requested_at: null,
+      });
       const stored = await runner.manager.findOneByOrFail(Credential, {
         tenantId: tenantA,
         id: matchingIds[0],
@@ -349,7 +373,10 @@ describe('credential reads', () => {
       await runner.manager.update(
         Credential,
         { tenantId: tenantA, id: matchingIds[0] },
-        { metadata: {} },
+        {
+          metadata: {},
+          revocationRequestedAt: null,
+        },
       );
     }
   });

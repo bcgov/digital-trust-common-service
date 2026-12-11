@@ -276,8 +276,12 @@ When a credential transitions to issued, the same database transaction enqueues
 AnonCreds exchanges on Traction. It reads
 `GET /issue-credential-2.0/records/{cred_ex_id}` and saves the AnonCreds detail
 record's `rev_reg_id` and `cred_rev_id` under credential metadata `_issuance`.
-That namespace is internal and omitted from credential list/detail responses;
-other metadata, including revocation-request markers, remains visible.
+That namespace is internal and omitted from credential list/detail responses.
+The revocation request timestamp is stored as `revocation_requested_at`, and
+its operation ID remains in `metadata.revocation_request.operation_id`; both
+are visible on credentials. The operation ID is retained even after the
+corresponding operation expires. Rolling back the timestamp migration is
+refused while any revocation request timestamps remain.
 
 Remote calls run outside database transactions. The identifiers must commit
 before the handler deletes the remote exchange using
@@ -435,6 +439,8 @@ reads do not reconstruct steps from stage strings or live exchange rows.
 
 The delivery connection is a tenant-owned local UUID, not Traction's ID. New
 connections pin the connector used to create them.
+Connection creation and invitation acceptance use AnonCreds with DIDComm v1;
+the request does not include a `protocol` field.
 `POST /api/v1/tenants/{tenantId}/connections` accepts an optional `connector_id`:
 a tenant-owned active connector UUID selects that connector; omitting it or
 using `"default"` selects the tenant's configured default, falling back to the

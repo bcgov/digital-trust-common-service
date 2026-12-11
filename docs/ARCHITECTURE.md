@@ -415,6 +415,13 @@ POST /api/v1/tenants/:tenantId/profiles/verification   → Create verification p
 GET  /api/v1/issuers/:tenantSlug/.well-known/openid-credential-issuer → Public discovery
 ```
 
+Credential revocation batches read the tenant's operation TTL configuration once
+per new batch transaction. All batch and child operations use that snapshot;
+concurrent configuration changes do not affect a batch already in progress.
+Matching credential rows are locked in UUID order, and child operations and
+revocation marks are written in bulk. Each newly marked credential still emits
+its own audit event within the transaction.
+
 Issuance-profile create, update, publish, and deprecate return the profile
 directly. Profile reads and mutations use the same profile representation.
 

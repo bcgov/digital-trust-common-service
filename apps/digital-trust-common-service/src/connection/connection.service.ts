@@ -5,6 +5,7 @@ import {
   ConnectionState as AdapterConnectionState,
   type Connection as AdapterConnection,
   type ConnectorContext,
+  CredentialFormat,
   type Invitation,
 } from '@app/credential-ports';
 import { JOB_QUEUES } from '@app/pg-boss';
@@ -150,7 +151,7 @@ export class ConnectionService {
         : dto.connectorId?.toLowerCase();
     const { adapter, connector, context } = await this.adapterRegistry.resolve(
       tenantId,
-      undefined,
+      CredentialFormat.AnonCreds,
       { connectorId, callerSelectedConnector: true },
     );
 
@@ -158,7 +159,7 @@ export class ConnectionService {
       tenantId,
       connectorType: connector.connectorType,
       connectorId: connector.id,
-      protocol: dto.protocol,
+      protocol: ConnectionProtocol.DIDCOMM_V1,
       state: dto.invitationUrl
         ? ConnectionState.REQUESTED
         : ConnectionState.INVITED,
@@ -573,14 +574,13 @@ export class ConnectionService {
   public async findByTenantIdAndFilters(
     tenantId: string,
     state: ConnectionState | undefined,
-    protocol?: ConnectionProtocol,
     options: {
       limit?: number;
       cursor?: string | null;
       connectorId?: string;
     } = {},
   ): Promise<PaginatedConnections> {
-    return this.findPage(tenantId, options, state, protocol);
+    return this.findPage(tenantId, options, state);
   }
 
   /**
@@ -595,7 +595,6 @@ export class ConnectionService {
       connectorId?: string;
     },
     state?: ConnectionState,
-    protocol?: ConnectionProtocol,
   ): Promise<PaginatedConnections> {
     const limit = options.limit ?? 20;
     const cursor = options.cursor ? decodeCursor(options.cursor) : null;
@@ -604,7 +603,6 @@ export class ConnectionService {
       limit,
       cursor,
       state,
-      protocol,
       connectorId: options.connectorId,
     });
 
