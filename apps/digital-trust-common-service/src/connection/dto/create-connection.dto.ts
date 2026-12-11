@@ -1,15 +1,12 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiPropertyOptional } from '@nestjs/swagger';
 import { Expose } from 'class-transformer';
 import {
-  IsEnum,
   IsObject,
   IsOptional,
   IsUrl,
   IsUUID,
   ValidateIf,
 } from 'class-validator';
-
-import { ConnectionProtocol } from '../connection.entity';
 
 /**
  * create() resolves the selected or default tenant connector via AdapterRegistry.
@@ -41,15 +38,6 @@ export class CreateConnectionDto {
   )
   @IsUUID()
   public connectorId?: string;
-
-  @Expose()
-  @ApiProperty({
-    description: 'The DIDComm protocol version to use for the connection',
-    enum: ConnectionProtocol,
-    example: ConnectionProtocol.DIDCOMM_V2,
-  })
-  @IsEnum(ConnectionProtocol)
-  public protocol!: ConnectionProtocol;
 
   @Expose({ name: 'invitation_url' })
   @ApiPropertyOptional({

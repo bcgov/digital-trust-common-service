@@ -2,6 +2,7 @@ import { TenantAccessDeniedException } from '@app/auth';
 import {
   BackendNotFoundError,
   ConnectorUnavailableError,
+  CredentialFormat,
   TimeoutError,
 } from '@app/credential-ports';
 import {
@@ -590,7 +591,6 @@ describe('ConnectionService', () => {
 
   describe('create', () => {
     const dto: CreateConnectionDto = {
-      protocol: mockConnection.protocol,
       metadata: { key: 'value', alias: 'acme-partner', label: 'Acme Corp' },
     };
 
@@ -627,14 +627,14 @@ describe('ConnectionService', () => {
 
       expect(mockResolve).toHaveBeenCalledWith(
         mockConnection.tenantId,
-        undefined,
+        CredentialFormat.AnonCreds,
         { connectorId: undefined, callerSelectedConnector: true },
       );
       expect(mockCreate).toHaveBeenCalledWith({
         tenantId: mockConnection.tenantId,
         connectorType: mockConnector.connectorType,
         connectorId: mockConnector.id,
-        protocol: dto.protocol,
+        protocol: ConnectionProtocol.DIDCOMM_V1,
         state: ConnectionState.INVITED,
         metadata: dto.metadata,
       });
@@ -704,7 +704,7 @@ describe('ConnectionService', () => {
 
         expect(mockResolve).toHaveBeenCalledWith(
           mockConnection.tenantId,
-          undefined,
+          CredentialFormat.AnonCreds,
           { connectorId: undefined, callerSelectedConnector: true },
         );
         expect(mockCreate).toHaveBeenCalledWith(
@@ -750,7 +750,7 @@ describe('ConnectionService', () => {
 
         expect(mockResolve).toHaveBeenCalledWith(
           mockConnection.tenantId,
-          undefined,
+          CredentialFormat.AnonCreds,
           { connectorId: selectedConnector.id, callerSelectedConnector: true },
         );
         expect(mockCreate).toHaveBeenCalledWith(
@@ -815,7 +815,6 @@ describe('ConnectionService', () => {
 
     it('accepts an invitation, adopts the remote connection state, and returns the completed operation', async () => {
       const acceptDto: CreateConnectionDto = {
-        protocol: mockConnection.protocol,
         invitationUrl: 'https://example.com/invitations/abc123',
       };
       const remote = {
@@ -837,7 +836,7 @@ describe('ConnectionService', () => {
         tenantId: mockConnection.tenantId,
         connectorType: mockConnector.connectorType,
         connectorId: mockConnector.id,
-        protocol: acceptDto.protocol,
+        protocol: ConnectionProtocol.DIDCOMM_V1,
         state: ConnectionState.REQUESTED,
         metadata: {},
       });
@@ -981,7 +980,6 @@ describe('ConnectionService', () => {
           limit: 20,
           cursor: null,
           state: undefined,
-          protocol: undefined,
           connectorId: undefined,
         },
       );
@@ -1014,7 +1012,6 @@ describe('ConnectionService', () => {
           limit: 1,
           cursor: null,
           state: undefined,
-          protocol: undefined,
           connectorId: undefined,
         },
       );
@@ -1044,7 +1041,6 @@ describe('ConnectionService', () => {
           limit: 20,
           cursor,
           state: undefined,
-          protocol: undefined,
           connectorId: undefined,
         },
       );
@@ -1066,7 +1062,6 @@ describe('ConnectionService', () => {
           limit: 20,
           cursor: null,
           state: undefined,
-          protocol: undefined,
           connectorId,
         },
       );
@@ -1101,7 +1096,6 @@ describe('ConnectionService', () => {
           limit: 20,
           cursor: null,
           state: mockConnection.state,
-          protocol: undefined,
           connectorId: undefined,
         },
       );
@@ -1113,58 +1107,7 @@ describe('ConnectionService', () => {
       });
     });
 
-    it('passes the protocol filter as a direct parameter, not a nested option', async () => {
-      mockFindPageForTenant.mockResolvedValue({
-        items: [mockConnection],
-        nextCursor: null,
-        hasMore: false,
-      });
-
-      await service.findByTenantIdAndFilters(
-        mockConnection.tenantId,
-        mockConnection.state,
-        mockConnection.protocol,
-        { limit: 5 },
-      );
-
-      expect(mockFindPageForTenant).toHaveBeenCalledWith(
-        mockConnection.tenantId,
-        {
-          limit: 5,
-          cursor: null,
-          state: mockConnection.state,
-          protocol: mockConnection.protocol,
-          connectorId: undefined,
-        },
-      );
-    });
-
-    it('filters by protocol alone, with no state given', async () => {
-      mockFindPageForTenant.mockResolvedValue({
-        items: [mockConnection],
-        nextCursor: null,
-        hasMore: false,
-      });
-
-      await service.findByTenantIdAndFilters(
-        mockConnection.tenantId,
-        undefined,
-        mockConnection.protocol,
-      );
-
-      expect(mockFindPageForTenant).toHaveBeenCalledWith(
-        mockConnection.tenantId,
-        {
-          limit: 20,
-          cursor: null,
-          state: undefined,
-          protocol: mockConnection.protocol,
-          connectorId: undefined,
-        },
-      );
-    });
-
-    it('passes connectorId alongside state and protocol filters', async () => {
+    it('passes connectorId alongside the state filter', async () => {
       const connectorId = '123e4567-e89b-12d3-a456-426614174002';
       mockFindPageForTenant.mockResolvedValue({
         items: [],
@@ -1175,7 +1118,6 @@ describe('ConnectionService', () => {
       await service.findByTenantIdAndFilters(
         mockConnection.tenantId,
         mockConnection.state,
-        mockConnection.protocol,
         { connectorId },
       );
 
@@ -1185,7 +1127,6 @@ describe('ConnectionService', () => {
           limit: 20,
           cursor: null,
           state: mockConnection.state,
-          protocol: mockConnection.protocol,
           connectorId,
         },
       );
