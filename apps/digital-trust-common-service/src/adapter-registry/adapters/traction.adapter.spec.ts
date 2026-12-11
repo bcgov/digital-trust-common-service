@@ -1126,6 +1126,8 @@ describe('TractionAdapter', () => {
       'https://traction.example.com/anoncreds/revocation/publish-revocations';
     const recordUrl =
       'https://traction.example.com/anoncreds/revocation/credential-record';
+    const indyRecsUrl = (revRegId: string): string =>
+      `https://traction.example.com/anoncreds/revocation/registry/${encodeURIComponent(revRegId)}/issued/indy_recs`;
     const axiosError = (status: number): Error =>
       Object.assign(new Error('Traction error'), {
         isAxiosError: true,
@@ -1153,6 +1155,16 @@ describe('TractionAdapter', () => {
         }
         if (url === recordUrl) {
           return { result: { state: 'revoked' } };
+        }
+        if (url === indyRecsUrl('rev-reg-1')) {
+          return {
+            rev_reg_delta: { value: { revoked: ['1', '2'] } },
+          };
+        }
+        if (url === indyRecsUrl('rev-reg-2')) {
+          return {
+            rev_reg_delta: { value: { revoked: ['3'] } },
+          };
         }
         return {};
       });
@@ -1215,7 +1227,7 @@ describe('TractionAdapter', () => {
         },
         false,
       );
-      expect(mockRequest).toHaveBeenCalledTimes(7);
+      expect(mockRequest).toHaveBeenCalledTimes(9);
       expect(result).toEqual({
         status: 'published',
         published: { 'rev-reg-1': ['1', '2'], 'rev-reg-2': ['3'] },
@@ -1239,6 +1251,11 @@ describe('TractionAdapter', () => {
                       : 'issued',
                 },
               },
+            });
+          }
+          if (config.url === indyRecsUrl('rev-reg-1')) {
+            return Promise.resolve({
+              data: { rev_reg_delta: { value: { revoked: ['1'] } } },
             });
           }
           return Promise.resolve({
@@ -1315,6 +1332,11 @@ describe('TractionAdapter', () => {
             },
           });
         }
+        if (config.url === indyRecsUrl('rev-reg-1')) {
+          return Promise.resolve({
+            data: { rev_reg_delta: { value: { revoked: ['7'] } } },
+          });
+        }
         return Promise.resolve({ data: {} });
       });
 
@@ -1367,6 +1389,11 @@ describe('TractionAdapter', () => {
             }
             return Promise.resolve({ data: { result: { state: 'revoked' } } });
           }
+          if (config.url === indyRecsUrl('rev-reg-1')) {
+            return Promise.resolve({
+              data: { rev_reg_delta: { value: { revoked: ['1'] } } },
+            });
+          }
           return Promise.resolve({ data: {} });
         },
       );
@@ -1396,6 +1423,9 @@ describe('TractionAdapter', () => {
             },
           };
         }
+        if (url === indyRecsUrl('rev-reg-1')) {
+          return { rev_reg_delta: { value: { revoked: ['1'] } } };
+        }
         return {};
       });
 
@@ -1417,6 +1447,27 @@ describe('TractionAdapter', () => {
         status: 'published',
         published: { 'rev-reg-1': ['1'] },
       });
+    });
+
+    it('returns pending when credential-record is revoked but ledger finality is not confirmed yet', async () => {
+      respond(({ url }) => {
+        if (url === publishUrl) {
+          return { rrid2crid: { 'rev-reg-1': ['1'] } };
+        }
+        if (url === recordUrl) {
+          return { result: { state: 'revoked' } };
+        }
+        if (url === indyRecsUrl('rev-reg-1')) {
+          return { rev_reg_delta: { value: { revoked: [] } } };
+        }
+        return {};
+      });
+
+      await expect(
+        adapter.publishRevocations(context, {
+          entries: [{ statusListId: 'rev-reg-1', index: '1' }],
+        }),
+      ).resolves.toEqual({ status: 'pending', published: {} });
     });
 
     it('throws ValidationError when Traction returns a malformed publish response', async () => {

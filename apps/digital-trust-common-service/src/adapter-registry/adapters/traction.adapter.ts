@@ -627,15 +627,18 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
   }
 
   /**
-   * Verifies each requested entry against its ACA-Py issuer revocation record.
+   * Verifies each requested entry against its ACA-Py issuer revocation record
+   * and the current ledger revocation delta.
    * This serves two purposes:
    * 1. On endorsement-backed agents, `publish-revocations` still returns
    *    `rrid2crid` even when the ledger write is waiting for endorsement
-   *    (`STATE_WAIT`); checking `result.state === 'revoked'` prevents treating
-   *    unendorsed writes as published.
+   *    (`STATE_WAIT`); requiring both `result.state === 'revoked'` and the
+   *    revocation to appear in the ledger delta prevents treating unendorsed
+   *    writes as published.
    * 2. On retries after a previously completed publish, ACA-Py may omit the
    *    entry from `rrid2crid` or reject `/revoke` with 400; checking the
-   *    credential record reconciles those already-revoked entries.
+   *    credential record and ledger delta reconciles those already-revoked
+   *    entries.
    * Per-entry lookup errors are logged and skipped so confirmed entries are
    * never discarded.
    */
@@ -645,7 +648,7 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
     entries: readonly RevocationEntry[],
     claimedPublished: Readonly<Record<string, readonly string[]>>,
   ): Promise<PublishRevocationsResult> {
-    const confirmed: Record<string, string[]> = {};
+    const recordCandidates = new Map<string, Set<string>>();
     let hasPendingEndorsement = false;
 
     for (const entry of entries) {
@@ -664,7 +667,10 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
         });
 
         if (response.data?.result?.state === 'revoked') {
-          (confirmed[entry.statusListId] ??= []).push(entry.index);
+          const candidates =
+            recordCandidates.get(entry.statusListId) ?? new Set<string>();
+          candidates.add(entry.index);
+          recordCandidates.set(entry.statusListId, candidates);
         } else if (wasClaimed) {
           hasPendingEndorsement = true;
         }
@@ -678,11 +684,118 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
       }
     }
 
-    if (hasPendingEndorsement && Object.keys(confirmed).length === 0) {
+    const { confirmed, hasUnconfirmedCandidates } =
+      await this.confirmLedgerFinality(context, headers, recordCandidates);
+
+    if (
+      (hasPendingEndorsement || hasUnconfirmedCandidates) &&
+      Object.keys(confirmed).length === 0
+    ) {
       return { status: 'pending', published: {} };
     }
 
     return { status: 'published', published: confirmed };
+  }
+
+  private async confirmLedgerFinality(
+    context: ConnectorContext,
+    headers: Readonly<Record<string, string>>,
+    recordCandidates: ReadonlyMap<string, ReadonlySet<string>>,
+  ): Promise<{
+    confirmed: Record<string, string[]>;
+    hasUnconfirmedCandidates: boolean;
+  }> {
+    const confirmed: Record<string, string[]> = {};
+    let hasUnconfirmedCandidates = false;
+
+    for (const [statusListId, indices] of recordCandidates.entries()) {
+      try {
+        const response = await this.httpClient.request<{
+          readonly rev_reg_delta?: unknown;
+        }>({
+          method: 'GET',
+          url: `${context.endpointUrl}/anoncreds/revocation/registry/${encodeURIComponent(statusListId)}/issued/indy_recs`,
+          headers,
+          maxRedirects: 0,
+        });
+
+        const ledgerRevoked = this.parseLedgerRevokedIndices(response.data);
+        const ledgerConfirmed = [...indices].filter((index) =>
+          ledgerRevoked.has(index),
+        );
+        if (ledgerConfirmed.length > 0) {
+          confirmed[statusListId] = ledgerConfirmed;
+        }
+        if (ledgerConfirmed.length !== indices.size) {
+          hasUnconfirmedCandidates = true;
+        }
+      } catch (error) {
+        const mapped = this.mapHttpError(error, context, {
+          treatAuthAsUnavailable: true,
+        });
+        this.logger.warn(
+          `Failed to verify ledger finality for revocation registry ${statusListId} on connector ${context.connectorId}: ${mapped.message}`,
+        );
+        hasUnconfirmedCandidates = true;
+      }
+    }
+
+    return { confirmed, hasUnconfirmedCandidates };
+  }
+
+  private parseLedgerRevokedIndices(
+    data: { readonly rev_reg_delta?: unknown } | undefined,
+  ): Set<string> {
+    const revRegDelta = data?.rev_reg_delta;
+    const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+      typeof value === 'object' && value !== null && !Array.isArray(value);
+
+    if (!isPlainRecord(revRegDelta)) {
+      throw new ValidationError(
+        ['Expected rev_reg_delta to be an object'],
+        'Invalid ledger revocation response from Traction',
+      );
+    }
+
+    const rawValue = revRegDelta.value;
+    if (!isPlainRecord(rawValue)) {
+      throw new ValidationError(
+        ['Expected rev_reg_delta.value to be an object'],
+        'Invalid ledger revocation response from Traction',
+      );
+    }
+
+    const rawRevoked = rawValue.revoked;
+    if (rawRevoked === undefined) {
+      return new Set();
+    }
+    if (!Array.isArray(rawRevoked)) {
+      throw new ValidationError(
+        ['Expected rev_reg_delta.value.revoked to be an array'],
+        'Invalid ledger revocation response from Traction',
+      );
+    }
+
+    const parseIndex = (entry: unknown): string => {
+      if (typeof entry === 'string' && entry.length > 0) {
+        return entry;
+      }
+      if (
+        typeof entry === 'number' &&
+        Number.isSafeInteger(entry) &&
+        entry >= 0
+      ) {
+        return String(entry);
+      }
+      throw new ValidationError(
+        [
+          'Expected revoked entries to be non-empty strings or non-negative safe integers',
+        ],
+        'Invalid ledger revocation response from Traction',
+      );
+    };
+
+    return new Set(rawRevoked.map(parseIndex));
   }
 
   private parsePublishRevocationsResponse(
