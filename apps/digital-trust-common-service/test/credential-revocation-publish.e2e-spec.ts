@@ -600,7 +600,10 @@ describe('Credential revocation publish (e2e)', () => {
       revRegId: null,
       credRevId: null,
     });
-    await markForRevocation(primaryFixture.tenant.id, [nonRevocable]);
+    await credentialRepo.update(
+      { id: nonRevocable.id },
+      { revocationRequestedAt: new Date() },
+    );
 
     const response = await request(app.getHttpServer())
       .post(publishPath(primaryFixture.tenant.id))
