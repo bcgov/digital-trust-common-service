@@ -1,4 +1,8 @@
-import { RevocationResult } from '../dto/revocation-result.dto';
+import {
+  PublishRevocationsRequest,
+  PublishRevocationsResult,
+  RevocationResult,
+} from '../dto/revocation-result.dto';
 
 import { ConnectorContext } from './connector-context';
 
@@ -25,4 +29,15 @@ export abstract class RevocationPort {
     context: ConnectorContext,
     ids: readonly string[],
   ): Promise<RevocationResult[]>;
+
+  /**
+   * Revokes the requested entries and publishes them to their status lists.
+   * Resolves with the entries now published; requested entries missing from
+   * the result were not revoked and should be retried.
+   * May reject with ConnectorUnavailableError, TimeoutError, or ValidationError.
+   */
+  public abstract publishRevocations(
+    context: ConnectorContext,
+    request: PublishRevocationsRequest,
+  ): Promise<PublishRevocationsResult>;
 }

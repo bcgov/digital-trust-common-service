@@ -10,7 +10,11 @@ import { CredentialExchange } from '../dto/credential-exchange.dto';
 import { OfferCredentialRequest } from '../dto/offer-credential-request.dto';
 import { PresentationExchange } from '../dto/presentation-exchange.dto';
 import { PresentationRequest } from '../dto/presentation-request.dto';
-import { RevocationResult } from '../dto/revocation-result.dto';
+import {
+  PublishRevocationsRequest,
+  PublishRevocationsResult,
+  RevocationResult,
+} from '../dto/revocation-result.dto';
 import { ConnectorType } from '../enums/connector-type.enum';
 import { CredentialFormat } from '../enums/credential-format.enum';
 import {
@@ -377,6 +381,17 @@ export class MockAdapter implements AgentAdapter {
   ): Promise<RevocationResult[]> {
     return this.execute('batchRevoke', [context, ids], () =>
       ids.map((id) => this.createOrGetRevocationResult(id)),
+    );
+  }
+
+  public async publishRevocations(
+    context: ConnectorContext,
+    request: PublishRevocationsRequest,
+  ): Promise<PublishRevocationsResult> {
+    return this.execute(
+      'publishRevocations',
+      [context, request],
+      (): PublishRevocationsResult => ({ status: 'published', published: {} }),
     );
   }
 

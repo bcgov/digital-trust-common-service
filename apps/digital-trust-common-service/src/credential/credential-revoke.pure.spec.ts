@@ -75,6 +75,22 @@ describe('classifyRevocation', () => {
     });
   });
 
+  it('rejects AnonCreds credentials explicitly recorded as non-revocable', () => {
+    expect(
+      classifyRevocation(
+        credential({
+          metadata: { _issuance: { rev_reg_id: null, cred_rev_id: null } },
+        }),
+      ),
+    ).toEqual({
+      kind: RevocationClassificationKind.FAILED,
+      error: {
+        code: 'REVOCATION_NOT_SUPPORTED',
+        message: 'Credential was issued without revocation support',
+      },
+    });
+  });
+
   it.each([null, ''])('rejects a missing external ID: %s', (externalId) => {
     expect(classifyRevocation(credential({ externalId }))).toEqual({
       kind: RevocationClassificationKind.FAILED,

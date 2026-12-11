@@ -10,7 +10,11 @@ import { CredentialExchange } from '../dto/credential-exchange.dto';
 import { OfferCredentialRequest } from '../dto/offer-credential-request.dto';
 import { PresentationExchange } from '../dto/presentation-exchange.dto';
 import { PresentationRequest } from '../dto/presentation-request.dto';
-import { RevocationResult } from '../dto/revocation-result.dto';
+import {
+  PublishRevocationsRequest,
+  PublishRevocationsResult,
+  RevocationResult,
+} from '../dto/revocation-result.dto';
 import { ConnectorType } from '../enums/connector-type.enum';
 import { CredentialFormat } from '../enums/credential-format.enum';
 import { AgentAdapter, SupportedFormats } from '../ports/agent-adapter';
@@ -159,6 +163,17 @@ export class StubAdapter implements AgentAdapter {
   ): Promise<RevocationResult[]> {
     return Promise.reject(
       new NotImplementedException('StubAdapter.batchRevoke not implemented'),
+    );
+  }
+
+  public publishRevocations(
+    _context: ConnectorContext,
+    _request: PublishRevocationsRequest,
+  ): Promise<PublishRevocationsResult> {
+    return Promise.reject(
+      new NotImplementedException(
+        'StubAdapter.publishRevocations not implemented',
+      ),
     );
   }
 }

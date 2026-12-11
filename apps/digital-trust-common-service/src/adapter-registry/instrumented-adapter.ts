@@ -41,7 +41,7 @@ const PORT_METHODS_BY_PORT = {
     'getById',
     'deleteById',
   ],
-  revocation: ['revoke', 'batchRevoke'],
+  revocation: ['revoke', 'batchRevoke', 'publishRevocations'],
 } as const;
 
 const PORT_METHODS = Object.values(PORT_METHODS_BY_PORT).flat();

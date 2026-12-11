@@ -1111,4 +1111,431 @@ describe('TractionAdapter', () => {
       ).resolves.toBeUndefined();
     });
   });
+
+  describe('publishRevocations', () => {
+    const context = {
+      connectorId: 'connector-1',
+      tenantId: 'tenant-1',
+      endpointUrl: 'https://traction.example.com',
+      credentials: { apiKey: 'key-1', tractionTenantId: 'traction-tenant-1' },
+    };
+    const headers = { Authorization: 'Bearer token-1' };
+    const revokeUrl =
+      'https://traction.example.com/anoncreds/revocation/revoke';
+    const publishUrl =
+      'https://traction.example.com/anoncreds/revocation/publish-revocations';
+    const recordUrl =
+      'https://traction.example.com/anoncreds/revocation/credential-record';
+    const indyRecsUrl = (revRegId: string): string =>
+      `https://traction.example.com/anoncreds/revocation/registry/${encodeURIComponent(revRegId)}/issued/indy_recs`;
+    const axiosError = (status: number): Error =>
+      Object.assign(new Error('Traction error'), {
+        isAxiosError: true,
+        response: { status },
+      });
+
+    type RequestConfig = { method: string; url: string; data?: unknown };
+    const respond = (handler: (config: RequestConfig) => unknown): void => {
+      mockRequest.mockImplementation((config: RequestConfig) =>
+        Promise.resolve({ data: handler(config) }),
+      );
+    };
+
+    it('does not call Traction when there are no entries', async () => {
+      await expect(
+        adapter.publishRevocations(context, { entries: [] }),
+      ).resolves.toEqual({ status: 'published', published: {} });
+      expect(mockRequest).not.toHaveBeenCalled();
+    });
+
+    it('queues each entry with an explicit notify flag, then publishes only those entries', async () => {
+      respond(({ url }) => {
+        if (url === publishUrl) {
+          return { rrid2crid: { 'rev-reg-1': ['1', '2'], 'rev-reg-2': [3] } };
+        }
+        if (url === recordUrl) {
+          return { result: { state: 'revoked' } };
+        }
+        if (url === indyRecsUrl('rev-reg-1')) {
+          return {
+            rev_reg_delta: { value: { revoked: ['1', '2'] } },
+          };
+        }
+        if (url === indyRecsUrl('rev-reg-2')) {
+          return {
+            rev_reg_delta: { value: { revoked: ['3'] } },
+          };
+        }
+        return {};
+      });
+
+      const result = await adapter.publishRevocations(context, {
+        entries: [
+          {
+            statusListId: 'rev-reg-1',
+            index: '1',
+            notifyConnectionId: 'conn-1',
+          },
+          { statusListId: 'rev-reg-1', index: '2' },
+          { statusListId: 'rev-reg-2', index: '3' },
+        ],
+      });
+
+      expect(mockGetToken).toHaveBeenCalledWith(context);
+      expect(mockRequest).toHaveBeenNthCalledWith(
+        1,
+        {
+          method: 'POST',
+          url: revokeUrl,
+          headers,
+          data: {
+            rev_reg_id: 'rev-reg-1',
+            cred_rev_id: '1',
+            publish: false,
+            notify: true,
+            connection_id: 'conn-1',
+            notify_version: 'v1_0',
+          },
+          maxRedirects: 0,
+        },
+        false,
+      );
+      expect(mockRequest).toHaveBeenNthCalledWith(
+        2,
+        {
+          method: 'POST',
+          url: revokeUrl,
+          headers,
+          data: {
+            rev_reg_id: 'rev-reg-1',
+            cred_rev_id: '2',
+            publish: false,
+            notify: false,
+          },
+          maxRedirects: 0,
+        },
+        false,
+      );
+      expect(mockRequest).toHaveBeenNthCalledWith(
+        4,
+        {
+          method: 'POST',
+          url: publishUrl,
+          headers,
+          data: { rrid2crid: { 'rev-reg-1': ['1', '2'], 'rev-reg-2': ['3'] } },
+          maxRedirects: 0,
+        },
+        false,
+      );
+      expect(mockRequest).toHaveBeenCalledTimes(9);
+      expect(result).toEqual({
+        status: 'published',
+        published: { 'rev-reg-1': ['1', '2'], 'rev-reg-2': ['3'] },
+      });
+    });
+
+    it('skips entries Traction rejects and publishes the rest', async () => {
+      mockRequest.mockImplementation(
+        (config: RequestConfig & { params?: { rev_reg_id?: string } }) => {
+          const data = config.data as { rev_reg_id?: string } | undefined;
+          if (config.url === revokeUrl && data?.rev_reg_id === 'unknown') {
+            return Promise.reject(axiosError(400));
+          }
+          if (config.url === recordUrl) {
+            return Promise.resolve({
+              data: {
+                result: {
+                  state:
+                    config.params?.rev_reg_id === 'rev-reg-1'
+                      ? 'revoked'
+                      : 'issued',
+                },
+              },
+            });
+          }
+          if (config.url === indyRecsUrl('rev-reg-1')) {
+            return Promise.resolve({
+              data: { rev_reg_delta: { value: { revoked: ['1'] } } },
+            });
+          }
+          return Promise.resolve({
+            data:
+              config.url === publishUrl
+                ? { rrid2crid: { 'rev-reg-1': ['1'] } }
+                : {},
+          });
+        },
+      );
+
+      const result = await adapter.publishRevocations(context, {
+        entries: [
+          { statusListId: 'unknown', index: '9' },
+          { statusListId: 'rev-reg-1', index: '1' },
+        ],
+      });
+
+      expect(mockRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: publishUrl,
+          data: { rrid2crid: { 'rev-reg-1': ['1'] } },
+        }),
+        false,
+      );
+      expect(result).toEqual({
+        status: 'published',
+        published: { 'rev-reg-1': ['1'] },
+      });
+    });
+
+    it('treats revoke auth failures as connector outages and does not publish', async () => {
+      mockRequest.mockImplementation((config: RequestConfig) => {
+        const data = config.data as { rev_reg_id?: string } | undefined;
+        if (config.url === revokeUrl && data?.rev_reg_id === 'auth-fail') {
+          return Promise.reject(axiosError(401));
+        }
+        return Promise.resolve({
+          data:
+            config.url === publishUrl
+              ? { rrid2crid: { 'rev-reg-1': ['1'] } }
+              : {},
+        });
+      });
+
+      await expect(
+        adapter.publishRevocations(context, {
+          entries: [
+            { statusListId: 'auth-fail', index: '9' },
+            { statusListId: 'rev-reg-1', index: '1' },
+          ],
+        }),
+      ).rejects.toBeInstanceOf(ConnectorUnavailableError);
+
+      expect(mockRequest).not.toHaveBeenCalledWith(
+        expect.objectContaining({ url: publishUrl }),
+        false,
+      );
+    });
+
+    it('does not call publish-revocations when Traction rejects every entry, and reconciles already-revoked records', async () => {
+      mockRequest.mockImplementation((config: RequestConfig) => {
+        if (config.url === revokeUrl) {
+          return Promise.reject(axiosError(400));
+        }
+        if (config.url === recordUrl) {
+          const params = (config as { params?: { cred_rev_id?: string } })
+            .params;
+          return Promise.resolve({
+            data: {
+              result: {
+                state: params?.cred_rev_id === '7' ? 'revoked' : 'issued',
+              },
+            },
+          });
+        }
+        if (config.url === indyRecsUrl('rev-reg-1')) {
+          return Promise.resolve({
+            data: { rev_reg_delta: { value: { revoked: ['7'] } } },
+          });
+        }
+        return Promise.resolve({ data: {} });
+      });
+
+      await expect(
+        adapter.publishRevocations(context, {
+          entries: [
+            { statusListId: 'rev-reg-1', index: '7' },
+            { statusListId: 'unknown', index: '9' },
+          ],
+        }),
+      ).resolves.toEqual({
+        status: 'published',
+        published: { 'rev-reg-1': ['7'] },
+      });
+      expect(mockRequest).not.toHaveBeenCalledWith(
+        expect.objectContaining({ url: publishUrl }),
+        false,
+      );
+    });
+
+    it('returns pending when publish-revocations returns rrid2crid but records are not revoked yet (endorsement STATE_WAIT)', async () => {
+      respond(({ url }) => {
+        if (url === publishUrl) {
+          return { rrid2crid: { 'rev-reg-1': ['1'] } };
+        }
+        if (url === recordUrl) {
+          return { result: { state: 'issued' } };
+        }
+        return {};
+      });
+
+      await expect(
+        adapter.publishRevocations(context, {
+          entries: [{ statusListId: 'rev-reg-1', index: '1' }],
+        }),
+      ).resolves.toEqual({ status: 'pending', published: {} });
+    });
+
+    it('preserves confirmed entries when a credential-record lookup fails for another entry', async () => {
+      mockRequest.mockImplementation(
+        (config: RequestConfig & { params?: { cred_rev_id?: string } }) => {
+          if (config.url === publishUrl) {
+            return Promise.resolve({
+              data: { rrid2crid: { 'rev-reg-1': ['1'] } },
+            });
+          }
+          if (config.url === recordUrl) {
+            if (config.params?.cred_rev_id === '2') {
+              return Promise.reject(axiosError(404));
+            }
+            return Promise.resolve({ data: { result: { state: 'revoked' } } });
+          }
+          if (config.url === indyRecsUrl('rev-reg-1')) {
+            return Promise.resolve({
+              data: { rev_reg_delta: { value: { revoked: ['1'] } } },
+            });
+          }
+          return Promise.resolve({ data: {} });
+        },
+      );
+
+      await expect(
+        adapter.publishRevocations(context, {
+          entries: [
+            { statusListId: 'rev-reg-1', index: '1' },
+            { statusListId: 'rev-reg-1', index: '2' },
+          ],
+        }),
+      ).resolves.toEqual({
+        status: 'published',
+        published: { 'rev-reg-1': ['1'] },
+      });
+    });
+
+    it('reports entries an earlier attempt already published, using their revocation record', async () => {
+      respond(({ url, ...config }) => {
+        if (url === publishUrl) return { rrid2crid: {} };
+        if (url === recordUrl) {
+          const params = (config as { params?: { cred_rev_id?: string } })
+            .params;
+          return {
+            result: {
+              state: params?.cred_rev_id === '1' ? 'revoked' : 'issued',
+            },
+          };
+        }
+        if (url === indyRecsUrl('rev-reg-1')) {
+          return { rev_reg_delta: { value: { revoked: ['1'] } } };
+        }
+        return {};
+      });
+
+      const result = await adapter.publishRevocations(context, {
+        entries: [
+          { statusListId: 'rev-reg-1', index: '1' },
+          { statusListId: 'rev-reg-1', index: '2' },
+        ],
+      });
+
+      expect(mockRequest).toHaveBeenCalledWith({
+        method: 'GET',
+        url: recordUrl,
+        headers,
+        params: { rev_reg_id: 'rev-reg-1', cred_rev_id: '1' },
+        maxRedirects: 0,
+      });
+      expect(result).toEqual({
+        status: 'published',
+        published: { 'rev-reg-1': ['1'] },
+      });
+    });
+
+    it('returns pending when credential-record is revoked but ledger finality is not confirmed yet', async () => {
+      respond(({ url }) => {
+        if (url === publishUrl) {
+          return { rrid2crid: { 'rev-reg-1': ['1'] } };
+        }
+        if (url === recordUrl) {
+          return { result: { state: 'revoked' } };
+        }
+        if (url === indyRecsUrl('rev-reg-1')) {
+          return { rev_reg_delta: { value: { revoked: [] } } };
+        }
+        return {};
+      });
+
+      await expect(
+        adapter.publishRevocations(context, {
+          entries: [{ statusListId: 'rev-reg-1', index: '1' }],
+        }),
+      ).resolves.toEqual({ status: 'pending', published: {} });
+    });
+
+    it('throws ValidationError when Traction returns a malformed publish response', async () => {
+      respond(({ url }) =>
+        url === publishUrl ? { rrid2crid: 'invalid' } : {},
+      );
+
+      await expect(
+        adapter.publishRevocations(context, {
+          entries: [{ statusListId: 'rev-reg-1', index: '1' }],
+        }),
+      ).rejects.toBeInstanceOf(ValidationError);
+    });
+
+    it.each([
+      ['empty string', ['']],
+      ['negative integer', [-1]],
+      ['non-integer number', [1.5]],
+      ['unsafe integer', [Number.MAX_SAFE_INTEGER + 1]],
+    ])(
+      'throws ValidationError when rrid2crid contains an invalid %s entry',
+      async (_label, invalidEntries) => {
+        respond(({ url }) =>
+          url === publishUrl
+            ? { rrid2crid: { 'rev-reg-1': invalidEntries } }
+            : {},
+        );
+
+        await expect(
+          adapter.publishRevocations(context, {
+            entries: [{ statusListId: 'rev-reg-1', index: '1' }],
+          }),
+        ).rejects.toBeInstanceOf(ValidationError);
+      },
+    );
+
+    it.each([
+      [400, ValidationError],
+      [401, ConnectorUnavailableError],
+      [403, ConnectorUnavailableError],
+      [404, BackendNotFoundError],
+      [503, ConnectorUnavailableError],
+    ])(
+      'maps HTTP %s errors from the publish call to %p',
+      async (status, expectedError) => {
+        mockRequest.mockImplementation((config: RequestConfig) =>
+          config.url === publishUrl
+            ? Promise.reject(axiosError(status))
+            : Promise.resolve({ data: {} }),
+        );
+
+        await expect(
+          adapter.publishRevocations(context, {
+            entries: [{ statusListId: 'rev-reg-1', index: '1' }],
+          }),
+        ).rejects.toBeInstanceOf(expectedError);
+      },
+    );
+
+    it('propagates connector outages from the revoke call without publishing', async () => {
+      mockRequest.mockRejectedValue(axiosError(503));
+
+      await expect(
+        adapter.publishRevocations(context, {
+          entries: [{ statusListId: 'rev-reg-1', index: '1' }],
+        }),
+      ).rejects.toBeInstanceOf(ConnectorUnavailableError);
+      expect(mockRequest).toHaveBeenCalledTimes(1);
+    });
+  });
 });

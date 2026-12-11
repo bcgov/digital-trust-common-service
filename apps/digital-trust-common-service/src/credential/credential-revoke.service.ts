@@ -33,7 +33,7 @@ import type { RevokeCredentialResultData } from './dto/revoke-credentials-respon
 const IDEMPOTENCY_TTL_MS = 24 * 60 * 60 * 1000;
 
 export interface RevokeCredentialsSubmission {
-  statusCode: HttpStatus.OK;
+  statusCode: HttpStatus.OK | HttpStatus.ACCEPTED;
   body: OperationResponseDto;
 }
 
