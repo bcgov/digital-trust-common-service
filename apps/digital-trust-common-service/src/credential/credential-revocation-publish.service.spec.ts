@@ -40,7 +40,12 @@ describe('CredentialRevocationPublishService', () => {
   let mockCreateIdempotency: jest.Mock;
   let mockSaveIdempotency: jest.Mock;
   let mockTransaction: jest.Mock;
-  const manager = { name: 'tx-manager' };
+  let mockManagerQuery: jest.Mock;
+  const manager = {
+    name: 'tx-manager',
+    query: (...args: unknown[]): Promise<unknown> =>
+      mockManagerQuery(...args) as Promise<unknown>,
+  };
 
   const tenantId = '123e4567-e89b-12d3-a456-426614174001';
   const profileId = '123e4567-e89b-12d3-a456-426614174002';
@@ -120,6 +125,9 @@ describe('CredentialRevocationPublishService', () => {
     mockSaveIdempotency = jest
       .fn()
       .mockImplementation((record: unknown) => Promise.resolve(record));
+    mockManagerQuery = jest
+      .fn()
+      .mockResolvedValue([{ pg_advisory_xact_lock: '' }]);
     mockTransaction = jest.fn(
       (work: (txManager: unknown) => Promise<unknown>) => work(manager),
     );
@@ -505,6 +513,10 @@ describe('CredentialRevocationPublishService', () => {
     expect(replay).toEqual(first);
     expect(mockPublishRevocations).toHaveBeenCalledTimes(1);
     expect(mockCreateOperation).toHaveBeenCalledTimes(1);
+    expect(mockManagerQuery).toHaveBeenCalledWith(
+      'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
+      [tenantId, idempotencyKey],
+    );
   });
 
   it('rejects a reused Idempotency-Key with a different request filter with 409', async () => {

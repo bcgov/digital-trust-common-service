@@ -167,7 +167,14 @@ export const planCredentialRevocationPublish = (
     missing: [],
     not_revocable: [],
   };
-  const targets = new Map<string, PublishTarget>();
+  const targets = new Map<
+    string,
+    {
+      connectorId: string;
+      format: CredentialFormat;
+      entries: PublishTargetEntry[];
+    }
+  >();
 
   for (const credential of credentials) {
     const format = toPublishablePortFormat(credential.format);
@@ -190,12 +197,16 @@ export const planCredentialRevocationPublish = (
 
     const key = `${credential.connectorId}:${format}`;
     const existing = targets.get(key);
-    targets.set(
-      key,
-      existing
-        ? { ...existing, entries: [...existing.entries, entry] }
-        : { connectorId: credential.connectorId, format, entries: [entry] },
-    );
+    if (existing) {
+      existing.entries.push(entry);
+      continue;
+    }
+
+    targets.set(key, {
+      connectorId: credential.connectorId,
+      format,
+      entries: [entry],
+    });
   }
 
   const failures = (
@@ -206,7 +217,15 @@ export const planCredentialRevocationPublish = (
       : [],
   );
 
-  return { targets: [...targets.values()], failures };
+  const plannedTargets: PublishTarget[] = [...targets.values()].map(
+    ({ connectorId, format, entries }) => ({
+      connectorId,
+      format,
+      entries: entries as [PublishTargetEntry, ...PublishTargetEntry[]],
+    }),
+  );
+
+  return { targets: plannedTargets, failures };
 };
 
 /**

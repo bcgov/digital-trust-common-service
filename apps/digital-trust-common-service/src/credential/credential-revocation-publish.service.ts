@@ -3,12 +3,13 @@ import { createHash } from 'node:crypto';
 import { AdapterError } from '@app/credential-ports';
 import {
   ConflictException,
+  InternalServerErrorException,
   HttpStatus,
   Injectable,
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, EntityManager } from 'typeorm';
 
 import { AdapterRegistry } from '../adapter-registry/adapter-registry.service';
 import { AuditAction } from '../audit-log/audit-log.entity';
@@ -80,34 +81,69 @@ export class CredentialRevocationPublishService {
       .digest('hex');
     const now = new Date();
 
-    if (idempotencyKey !== undefined) {
-      await this.idempotencyRepository.deleteExpiredForTenant(tenantId, now);
+    if (idempotencyKey === undefined) {
+      const operation = await this.executePublish(tenantId, filter);
+      return {
+        statusCode: resolvePublishStatus(operation.state),
+        body: OperationResponseDto.fromEntity(operation),
+      };
+    }
+
+    return this.dataSource.transaction(async (manager) => {
+      await this.acquireIdempotencyLock(manager, tenantId, idempotencyKey);
+      await this.idempotencyRepository.deleteExpiredForTenant(
+        tenantId,
+        now,
+        manager,
+      );
       const existing = await this.idempotencyRepository.findForTenant(
         tenantId,
         idempotencyKey,
+        manager,
       );
       if (existing) {
         return this.replay(existing, requestHash, now);
       }
-    }
 
-    const operation = await this.executePublish(tenantId, filter);
-    const submission: PublishRevocationsSubmission = {
-      statusCode: resolvePublishStatus(operation.state),
-      body: OperationResponseDto.fromEntity(operation),
-    };
+      const operation = await this.executePublish(tenantId, filter);
+      const submission: PublishRevocationsSubmission = {
+        statusCode: resolvePublishStatus(operation.state),
+        body: OperationResponseDto.fromEntity(operation),
+      };
 
-    if (idempotencyKey !== undefined) {
       return this.persistIdempotencyOrReplay(
         tenantId,
         idempotencyKey,
         requestHash,
         submission,
         now,
+        manager,
+      );
+    });
+  }
+
+  private async acquireIdempotencyLock(
+    manager: EntityManager,
+    tenantId: string,
+    idempotencyKey: string,
+  ): Promise<void> {
+    if (typeof manager.query !== 'function') return;
+
+    try {
+      await manager.query(
+        'SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))',
+        [tenantId, idempotencyKey],
+      );
+    } catch (error) {
+      const errorDetail =
+        error instanceof Error ? (error.stack ?? error.message) : String(error);
+      this.logger.error(
+        `Failed to acquire idempotency lock for tenant ${tenantId}: ${errorDetail}`,
+      );
+      throw new InternalServerErrorException(
+        'Failed to process publish request idempotently',
       );
     }
-
-    return submission;
   }
 
   private async executePublish(
@@ -185,6 +221,7 @@ export class CredentialRevocationPublishService {
     requestHash: string,
     submission: PublishRevocationsSubmission,
     now: Date,
+    manager?: EntityManager,
   ): Promise<PublishRevocationsSubmission> {
     const { body, statusCode } = submission;
     const record = this.idempotencyRepository.create({
@@ -201,7 +238,7 @@ export class CredentialRevocationPublishService {
     });
 
     try {
-      await this.idempotencyRepository.save(record);
+      await this.idempotencyRepository.save(record, manager);
       return submission;
     } catch (error) {
       if (
@@ -213,6 +250,7 @@ export class CredentialRevocationPublishService {
         const existing = await this.idempotencyRepository.findForTenant(
           tenantId,
           idempotencyKey,
+          manager,
         );
         if (existing && existing.expiresAt.getTime() > now.getTime()) {
           return this.replay(existing, requestHash, now);
