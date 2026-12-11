@@ -6,6 +6,7 @@ import { setAuthHandlers } from '@/lib/api/client';
 import i18n from '@/lib/i18n';
 
 import {
+  resetConnectionMocks,
   resetCredentialDefinitionMocks,
   resetIssuanceProfileMocks,
 } from '@/mocks/handlers';
@@ -42,6 +43,7 @@ beforeAll(async () => {
 afterEach(() => {
   cleanup();
   server.resetHandlers();
+  resetConnectionMocks();
   resetCredentialDefinitionMocks();
   resetIssuanceProfileMocks();
   sessionStorage.clear();

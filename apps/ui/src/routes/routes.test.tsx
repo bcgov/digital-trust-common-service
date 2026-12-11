@@ -59,6 +59,28 @@ describe('routing', () => {
     ).toHaveAttribute('aria-current', 'page');
   });
 
+  it('opens DIDComm connections from the primary navigation', async () => {
+    const user = userEvent.setup();
+    const router = renderAt('/dashboard');
+    await user.click(await screen.findByRole('button', { name: /sign in/i }));
+    await user.click(
+      await screen.findByRole('link', { name: 'DIDComm connections' }),
+    );
+    expect(
+      await screen.findByRole('heading', {
+        name: 'DIDComm connections',
+        level: 1,
+      }),
+    ).toBeVisible();
+    expect(router.state.location.pathname).toBe(
+      `/tenants/${mockTenants[0]?.id}/connections`,
+    );
+    expect(
+      screen.getByRole('link', { name: 'DIDComm connections' }),
+    ).toHaveAttribute('aria-current', 'page');
+    expect(await screen.findByText('did:example:alice')).toBeVisible();
+  });
+
   it('opens API integrations from the sidebar', async () => {
     const user = userEvent.setup();
     const router = renderAt(`/tenants/${mockTenants[0]?.id}/api-clients`);

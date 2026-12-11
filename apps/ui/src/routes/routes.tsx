@@ -139,11 +139,9 @@ export const routes: RouteObject[] = [
                   },
                   {
                     path: 'connections',
-                    element: (
-                      <PlaceholderPage
-                        title="placeholder.connections"
-                        issue={87}
-                      />
+                    lazy: lazyPage(
+                      () => import('@/pages/connections-page'),
+                      'ConnectionsPage',
                     ),
                   },
                   {

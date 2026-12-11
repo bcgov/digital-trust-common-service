@@ -42,6 +42,7 @@ describe('AppShell', () => {
       'Connectors',
       'Credential configurations',
       'Issuance profiles',
+      'DIDComm connections',
       'API integrations',
       'Manage Users',
     ]);
@@ -64,6 +65,12 @@ describe('AppShell', () => {
     ).toHaveAttribute(
       'href',
       `/tenants/${MOCK_AUTH_TENANTS[0].id}/credential-definitions`,
+    );
+    expect(
+      screen.getByRole('link', { name: 'DIDComm connections' }),
+    ).toHaveAttribute(
+      'href',
+      `/tenants/${MOCK_AUTH_TENANTS[0].id}/connections`,
     );
     expect(screen.getByText('page content')).toBeInTheDocument();
     await userEvent.click(

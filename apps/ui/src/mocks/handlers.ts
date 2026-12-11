@@ -6,7 +6,10 @@ import type {
   CreateApiClient,
   UpdateApiClient,
 } from '@/lib/api/resources/api-clients';
-import type { Connection } from '@/lib/api/resources/connections';
+import type {
+  Connection,
+  CreateInvitationRequest,
+} from '@/lib/api/resources/connections';
 import type { Connector } from '@/lib/api/resources/connectors';
 import type {
   CreateCredentialDefinitionRequest,
@@ -159,6 +162,7 @@ export const mockConnections: Connection[] = [
     id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
     tenant_id: '11111111-1111-4111-8111-111111111111',
     their_label: 'Alice',
+    their_did: 'did:example:alice',
     state: 'active',
     connector_type: 'traction',
     protocol: 'didcomm-v1',
@@ -166,6 +170,12 @@ export const mockConnections: Connection[] = [
     updated_at: '2026-05-01T10:00:00.000Z',
   },
 ];
+
+let connections = structuredClone(mockConnections);
+
+export function resetConnectionMocks() {
+  connections = structuredClone(mockConnections);
+}
 
 // The first row's id is the mock auth client's `sub`, so the users page sees
 // its own membership. The disabled row has no display name on purpose.
@@ -766,11 +776,110 @@ export const handlers = [
       ),
     }),
   ),
-  http.get(`${API_BASE_PATH}/tenants/:id/connections`, ({ params }) =>
-    HttpResponse.json({
-      data: mockConnections.filter((c) => c.tenant_id === params.id),
-      pagination: { next_cursor: null, has_more: false },
-    }),
+  http.get(
+    `${API_BASE_PATH}/tenants/:id/connections`,
+    ({ params, request }) => {
+      const query = new URL(request.url).searchParams;
+      return HttpResponse.json({
+        data: connections
+          .filter(
+            (connection) =>
+              connection.tenant_id === params.id &&
+              (!query.has('state') || connection.state === query.get('state')),
+          )
+          .sort(
+            (a, b) =>
+              (b.created_at ?? '').localeCompare(a.created_at ?? '') ||
+              (b.id ?? '').localeCompare(a.id ?? ''),
+          ),
+        pagination: { next_cursor: null, has_more: false },
+      });
+    },
+  ),
+  http.get(
+    `${API_BASE_PATH}/tenants/:id/connections/:connectionId`,
+    ({ params }) => {
+      const connection = connections.find(
+        (item) =>
+          item.tenant_id === params.id && item.id === params.connectionId,
+      );
+      return connection
+        ? HttpResponse.json(connection)
+        : new HttpResponse(null, { status: 404 });
+    },
+  ),
+  http.delete(
+    `${API_BASE_PATH}/tenants/:id/connections/:connectionId`,
+    ({ params }) => {
+      const index = connections.findIndex(
+        (item) =>
+          item.tenant_id === params.id && item.id === params.connectionId,
+      );
+      if (index === -1) return new HttpResponse(null, { status: 404 });
+      connections.splice(index, 1);
+      return new HttpResponse(null, { status: 204 });
+    },
+  ),
+  http.post(
+    `${API_BASE_PATH}/tenants/:id/connections`,
+    async ({ params, request }) => {
+      const body = (await request.json()) as CreateInvitationRequest;
+      const tenant = mockTenants.find((item) => item.id === params.id);
+      if (!tenant) return new HttpResponse(null, { status: 404 });
+      const active = mockConnectors.filter(
+        (connector) => connector.tenant_id === params.id && connector.active,
+      );
+      const selectedId =
+        body.connector_id && body.connector_id !== 'default'
+          ? body.connector_id
+          : tenant.config?.default_connector;
+      const connector = selectedId
+        ? active.find((item) => item.id === selectedId)
+        : active.length === 1
+          ? active[0]
+          : undefined;
+      if (!connector) {
+        return HttpResponse.json(
+          {
+            error: {
+              code: 'CONNECTOR_SELECTION_INVALID',
+              message:
+                'Select an active connector or configure a tenant default.',
+            },
+          },
+          { status: 400 },
+        );
+      }
+      const id = crypto.randomUUID();
+      const now = new Date().toISOString();
+      const invitationUrl = `https://wallet.example.test/invite/${id}`;
+      connections.push({
+        id,
+        tenant_id: String(params.id),
+        connector_id: connector.id,
+        connector_type: connector.connector_type,
+        protocol: 'didcomm-v1',
+        state: 'invited',
+        metadata: {
+          ...body.metadata,
+          invitationId: id,
+          invitationUrl,
+          multiUse: body.metadata?.multiUse === true,
+        },
+        created_at: now,
+        updated_at: now,
+      });
+      return HttpResponse.json({
+        id: crypto.randomUUID(),
+        batch_id: null,
+        type: 'connection.create',
+        state: 'completed',
+        steps: [],
+        created_at: now,
+        updated_at: now,
+        result: { connection_id: id, invitation_url: invitationUrl },
+      });
+    },
   ),
   // Envelope, scoped by tenant like the API. Mutations answer statically;
   // tests that need a body or a conflict override them.

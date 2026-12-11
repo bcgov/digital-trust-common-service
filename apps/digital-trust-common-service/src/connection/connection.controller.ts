@@ -127,7 +127,8 @@ export class ConnectionController {
 
   @Get()
   @ApiOkResponse({
-    description: 'Paginated list of connections for the specified tenant',
+    description:
+      'Paginated connections, newest first (created_at DESC, id DESC)',
     type: PaginatedConnectionsResponseDto,
   })
   @ApiQuery({

@@ -27,6 +27,7 @@ export function TenantLayout() {
     'connectors',
     'credential-definitions',
     'issuance-profiles',
+    'connections',
     'api-clients',
   ].some((section) =>
     location.pathname.startsWith(`/tenants/${tenantId}/${section}`),

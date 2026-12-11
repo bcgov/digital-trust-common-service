@@ -135,8 +135,40 @@ published through this wizard. This UI restriction does not change the API's for
 Attribute names must be unique after trimming whitespace before a draft can be saved or
 the configuration can be reviewed and published.
 
+The tenant's DIDComm connections page requires `connections:manage` and lists
+DIDComm v1 connections newest first by creation time across cursor pages, showing
+label, DID, state, and last updated time.
+The list refreshes every two seconds while the page and browser tab are visible.
+Polling stops when navigating away or hiding the tab. Returning to the page or
+tab refreshes the cached list immediately, including any loaded cursor pages.
+The Invitation column shows Single use or Multi use while invitation ID or URL
+metadata remains, leaving the cell empty for other connections. Select the
+outlined invitation button with its popup icon to
+open its QR code and copyable URL without creating another invitation. If only
+an invitation ID remains, the dialog reports that the URL is unavailable.
+Invitation rows leave the label and DID cells empty.
+Peer connections created from a multi-use invitation are not themselves
+invitations.
+The API does not expose a connection completion timestamp.
+Each connection's actions menu opens a read-only details drawer with its current
+label, DID, state, and creation time, fetched from the tenant-scoped detail API.
+Opening the drawer always refreshes its details, even when cached data is fresh.
+The same menu allows deleting a connection in any state after confirmation.
+Successful deletion refreshes the tenant's list and clears its cached details.
+Use Create invitation to generate a single-use invitation, or select Multi-use
+invitation to allow multiple parties to connect using the same invitation.
+Tenant administrators can select an active connector; other connection managers
+use the server-resolved
+tenant default (or the only active connector). The optional invitation label is
+shown to the other party, not used as their connection label. The connector picker
+shares the credential configuration wizard's styling, with connector names,
+types, and endpoint descriptions. The result shows a
+locally generated QR code and a copyable invitation URL, and refreshes the list.
+Mock mode simulates invitation creation in memory; its URLs are for UI demos and
+do not establish real connections.
+
 The issuance profiles page (`/issuance-profiles`) requires
-`profiles:manage`. It lists profiles across cursor pages, displaying `deprecated` profiles
+`profiles:manage`. It lists profiles across cursor pages, displaying `deprecated` prWofiles
 as Archived. Credential definition names and formats require `tenants:admin`, matching
 the definition API; other profile managers see definition IDs instead. Mock mode returns
 an initially empty profile list and supports draft creation, publication, archival, and deletion
