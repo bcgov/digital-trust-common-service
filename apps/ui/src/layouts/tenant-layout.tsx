@@ -1,4 +1,4 @@
-import { InlineAlert } from '@bcgov/design-system-react-components';
+import { InlineAlert, Link } from '@bcgov/design-system-react-components';
 import { useTranslation } from 'react-i18next';
 import {
   Navigate,
@@ -9,8 +9,10 @@ import {
 } from 'react-router';
 
 import { AccessDenied } from '@/components/common/access-denied';
+import { ArrowUpRightFromSquareIcon } from '@/components/common/icons';
 import { TenantStatusTag } from '@/components/tenant/tenant-status-badge';
 import { Skeleton } from '@/components/common/skeleton';
+import { getLogViewerSignInUrl } from '@/lib/config';
 import { ApiError } from '@/lib/api/errors';
 import { useTenant } from '@/lib/api/queries/tenants';
 import { useAuth } from '@/lib/auth/context';
@@ -22,6 +24,8 @@ export function TenantLayout() {
   const { t } = useTranslation();
   const { tenantId } = useParams();
   const location = useLocation();
+  const logViewerUrl = getLogViewerSignInUrl();
+  const isTenantDashboard = useMatch('/tenants/:tenantId') !== null;
   const isUsersPage = useMatch('/tenants/:tenantId/users') !== null;
   const isResourcePage = [
     'connectors',
@@ -93,17 +97,35 @@ export function TenantLayout() {
       )}
       {!isUsersPage && !isResourcePage && (
         <>
-          <div className="flex items-center gap-(--layout-margin-medium)">
-            {isLoading ? (
-              <Skeleton className="h-12 w-64" />
-            ) : (
-              <>
-                <h1 className="text-h1 font-bold text-black">
-                  {tenant?.name ?? t('tenant.title')}
-                </h1>
-                {tenant?.status && <TenantStatusTag status={tenant.status} />}
-              </>
-            )}
+          <div className="flex items-center justify-between gap-(--layout-margin-medium)">
+            <div className="flex items-center gap-(--layout-margin-medium)">
+              {isLoading ? (
+                <Skeleton className="h-12 w-64" />
+              ) : (
+                <>
+                  <h1 className="text-h1 font-bold text-black">
+                    {tenant?.name ?? t('tenant.title')}
+                  </h1>
+                  {tenant?.status && <TenantStatusTag status={tenant.status} />}
+                </>
+              )}
+            </div>
+            {isTenantDashboard &&
+              !isLoading &&
+              !viewingAnotherTenant &&
+              logViewerUrl && (
+                <div className="shrink-0">
+                  <Link
+                    href={logViewerUrl}
+                    target="_blank"
+                    iconRight={
+                      <ArrowUpRightFromSquareIcon className="size-5" />
+                    }
+                  >
+                    {t('overview.viewTenantLogs')}
+                  </Link>
+                </div>
+              )}
           </div>
         </>
       )}
