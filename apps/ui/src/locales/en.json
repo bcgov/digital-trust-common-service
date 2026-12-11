@@ -87,6 +87,74 @@
     "signOut": "Sign out",
     "unknownTenant": "Unknown tenant"
   },
+  "connections": {
+    "title": "DIDComm connections",
+    "subtitle": "View your tenant's DIDComm connections.",
+    "label": "Label",
+    "did": "DID",
+    "state": "State",
+    "lastUpdated": "Last updated",
+    "invitation": "Invitation",
+    "singleUse": "Single use",
+    "multiUse": "Multi use",
+    "invitationUrlUnavailable": "The invitation URL is not available for this connection.",
+    "loading": "Loading connections...",
+    "loadMore": "Load more",
+    "loadFailed": "Could not load connections.",
+    "membershipsLoadFailed": "Could not load your tenant memberships.",
+    "noActiveTenant": "Select an active tenant to view connections.",
+    "forbidden": "You need the connections:manage scope to view connections.",
+    "emptyTitle": "No DIDComm connections yet",
+    "emptyBody": "Your DIDComm connections will appear here.",
+    "actionsFor": "Actions for connection {{name}}",
+    "delete": {
+      "title": "Delete connection?",
+      "confirm": "Delete connection {{name}}? This action cannot be undone.",
+      "deleting": "Deleting...",
+      "failed": "Could not delete the connection. Try again."
+    },
+    "details": {
+      "title": "Connection details",
+      "loading": "Loading connection details...",
+      "loadFailed": "Could not load connection details.",
+      "notFound": "Connection not found."
+    },
+    "create": {
+      "title": "Create invitation",
+      "intro": "Create a DIDComm invitation to connect with another party.",
+      "multiUse": "Multi-use invitation",
+      "multiUseHelp": "Allow multiple parties to use this invitation. Leave unchecked for a single-use invitation.",
+      "connector": "Connector",
+      "defaultConnector": "Tenant default",
+      "defaultHelp": "The tenant default is used unless you select a connector. Without a configured default, exactly one active connector is required. Ask a tenant administrator if a default needs to be configured.",
+      "loadingConnectors": "Loading connectors...",
+      "connectorsFailed": "Could not load connectors.",
+      "noConnectors": "An active connector is required to create an invitation.",
+      "manageConnectors": "Manage connectors",
+      "label": "Invitation label",
+      "labelHelp": "The name shown to the other party. Leave blank to use the connector's default label.",
+      "creating": "Creating invitation...",
+      "created": "Invitation created",
+      "share": "Scan this QR code with a compatible wallet, or share the invitation URL.",
+      "url": "Invitation URL",
+      "copy": "Copy invitation URL",
+      "copied": "Invitation URL copied.",
+      "copyFailed": "Could not copy the invitation URL. Select and copy it manually.",
+      "qrAlt": "DIDComm invitation QR code",
+      "qrLoading": "Generating QR code...",
+      "qrFailed": "Could not generate the QR code. You can still copy and share the invitation URL.",
+      "failed": "Could not create the invitation.",
+      "invalidResponse": "The API did not return a completed invitation with a URL. Check the connections list before trying again."
+    },
+    "states": {
+      "invited": "Invited",
+      "requested": "Requested",
+      "responded": "Responded",
+      "active": "Active",
+      "completed": "Completed",
+      "abandoned": "Abandoned"
+    }
+  },
   "notFound": {
     "message": "That page does not exist."
   },
@@ -741,9 +809,6 @@
       "chooseConnector": "Choose a connector",
       "connector": "Connector",
       "connectorDescription": "A connector determines which credential formats are available. It's also the service responsible for issuing or verifying this credential.",
-      "noActiveConnectors": "No active connectors",
-      "connectorLabel": "{{name}} — {{type}}",
-      "connectorDisplay": "<name>{{name}}</name> — {{type}}",
       "format": "Credential format",
       "anoncreds": "Anoncreds",
       "anoncredsDescription": "For maximum privacy; share proofs, not data.",
@@ -751,6 +816,11 @@
     }
   },
   "connectors": {
+    "select": {
+      "empty": "No active connectors",
+      "optionLabel": "{{name}} — {{type}}",
+      "optionDisplay": "<name>{{name}}</name> — {{type}}"
+    },
     "actionsFor": "Actions for {{type}} connector at {{endpoint}}",
     "activeTenantFailed": "Could not load the active tenant.",
     "add": "Add connector",

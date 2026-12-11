@@ -1157,7 +1157,10 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** List connections */
+        /**
+         * List connections
+         * @description Returns connections newest first, ordered by created_at DESC then id DESC.
+         */
         get: operations["listConnections"];
         put?: never;
         /**
@@ -2623,7 +2626,9 @@ export interface components {
             state?: components["schemas"]["ConnectionState"];
             connector_type?: components["schemas"]["ConnectorType"];
             protocol?: components["schemas"]["ConnectionProtocol"];
-            metadata?: Record<string, never>;
+            metadata?: {
+                [key: string]: unknown;
+            };
             /** Format: date-time */
             created_at?: string;
             /** Format: date-time */
@@ -2664,7 +2669,9 @@ export interface components {
              *       "multiUse": false
              *     }
              */
-            metadata?: Record<string, never>;
+            metadata?: {
+                [key: string]: unknown;
+            };
         };
         /** @description Durable protocol interaction; IDs are local, never backend exchange IDs. */
         CredentialExchange: {

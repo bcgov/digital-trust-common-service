@@ -2212,6 +2212,7 @@ paths:
     get:
       operationId: listConnections
       summary: List connections
+      description: Returns connections newest first, ordered by created_at DESC then id DESC.
       tags: [Connections]
       parameters:
         - $ref: "#/components/parameters/Cursor"
@@ -4806,6 +4807,7 @@ components:
           $ref: "#/components/schemas/ConnectionProtocol"
         metadata:
           type: object
+          additionalProperties: true
         created_at:
           type: string
           format: date-time
@@ -4852,6 +4854,7 @@ components:
             configure it: `alias` (string, internal label), `label` (string, shown to
             the other party), `goalCode` (string), `multiUse` (boolean, defaults to
             false).
+          additionalProperties: true
           example:
             alias: acme-partner
             label: Acme Corp

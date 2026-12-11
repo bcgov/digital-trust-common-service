@@ -234,7 +234,7 @@ describe('ConnectionRepository', () => {
         createdAt: new Date(createdAt),
       }) as Connection;
 
-    it('scopes to the tenant, orders by created_at then id, and takes limit + 1', async () => {
+    it('scopes to the tenant, orders newest first with descending id ties, and takes limit + 1', async () => {
       mockQb.getMany.mockResolvedValue([
         makeConnection('c1', '2026-07-15T12:00:00.000Z'),
       ]);
@@ -252,9 +252,9 @@ describe('ConnectionRepository', () => {
       );
       expect(mockQb.orderBy).toHaveBeenCalledWith(
         'connection.created_at',
-        'ASC',
+        'DESC',
       );
-      expect(mockQb.addOrderBy).toHaveBeenCalledWith('connection.id', 'ASC');
+      expect(mockQb.addOrderBy).toHaveBeenCalledWith('connection.id', 'DESC');
       expect(mockQb.take).toHaveBeenCalledWith(21);
       expect(page.hasMore).toBe(false);
       expect(page.nextCursor).toBeNull();
@@ -288,14 +288,14 @@ describe('ConnectionRepository', () => {
       );
     });
 
-    it('adds a CAST-based cursor predicate when a cursor is given', async () => {
+    it('continues to older rows with a descending timestamp and id cursor', async () => {
       await repository.findPageForTenant('t1', {
         limit: 20,
         cursor: { createdAt: '2026-07-15T12:00:00.000Z', id: 'c1' },
       });
 
       expect(mockQb.andWhere).toHaveBeenCalledWith(
-        '(connection.created_at, connection.id) > (CAST(:cursorCreatedAt AS timestamptz), CAST(:cursorId AS uuid))',
+        '(connection.created_at, connection.id) < (CAST(:cursorCreatedAt AS timestamptz), CAST(:cursorId AS uuid))',
         {
           cursorCreatedAt: '2026-07-15T12:00:00.000Z',
           cursorId: 'c1',
@@ -305,8 +305,8 @@ describe('ConnectionRepository', () => {
 
     it('reports has_more and a next cursor when more rows exist than the limit', async () => {
       mockQb.getMany.mockResolvedValue([
-        makeConnection('c1', '2026-07-15T12:00:00.000Z'),
-        makeConnection('c2', '2026-07-15T12:01:00.000Z'),
+        makeConnection('c1', '2026-07-15T12:01:00.000Z'),
+        makeConnection('c2', '2026-07-15T12:00:00.000Z'),
       ]);
 
       const page = await repository.findPageForTenant('t1', { limit: 1 });
@@ -315,7 +315,7 @@ describe('ConnectionRepository', () => {
       expect(page.items[0].id).toBe('c1');
       expect(page.hasMore).toBe(true);
       expect(page.nextCursor).toEqual({
-        createdAt: '2026-07-15T12:00:00.000Z',
+        createdAt: '2026-07-15T12:01:00.000Z',
         id: 'c1',
       });
     });

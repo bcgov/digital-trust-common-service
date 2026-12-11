@@ -264,9 +264,6 @@
       "chooseConnector": "Choisir un connecteur",
       "connector": "Connecteur",
       "connectorDescription": "Un connecteur détermine les formats de justificatifs disponibles. C'est aussi le service responsable de la délivrance ou de la vérification de ce justificatif.",
-      "noActiveConnectors": "Aucun connecteur actif",
-      "connectorLabel": "{{name}} — {{type}}",
-      "connectorDisplay": "<name>{{name}}</name> — {{type}}",
       "format": "Format du justificatif",
       "anoncreds": "Anoncreds",
       "anoncredsDescription": "Pour une confidentialité maximale, partagez des preuves, pas des données.",
@@ -350,6 +347,74 @@
     "primary": "Primary",
     "signOut": "Sign out",
     "unknownTenant": "Unknown tenant"
+  },
+  "connections": {
+    "title": "Connexions DIDComm",
+    "subtitle": "Consultez les connexions DIDComm de votre locataire.",
+    "label": "Étiquette",
+    "did": "DID",
+    "state": "État",
+    "lastUpdated": "Dernière mise à jour",
+    "invitation": "Invitation",
+    "singleUse": "Usage unique",
+    "multiUse": "Réutilisable",
+    "invitationUrlUnavailable": "L'URL de l'invitation n'est pas disponible pour cette connexion.",
+    "loading": "Chargement des connexions...",
+    "loadMore": "Afficher plus",
+    "loadFailed": "Impossible de charger les connexions.",
+    "membershipsLoadFailed": "Impossible de charger vos adhésions aux locataires.",
+    "noActiveTenant": "Sélectionnez un locataire actif pour afficher les connexions.",
+    "forbidden": "La portée connections:manage est nécessaire pour afficher les connexions.",
+    "emptyTitle": "Aucune connexion DIDComm",
+    "emptyBody": "Vos connexions DIDComm apparaîtront ici.",
+    "actionsFor": "Actions pour la connexion {{name}}",
+    "delete": {
+      "title": "Supprimer la connexion?",
+      "confirm": "Supprimer la connexion {{name}}? Cette action est irréversible.",
+      "deleting": "Suppression...",
+      "failed": "Impossible de supprimer la connexion. Réessayez."
+    },
+    "details": {
+      "title": "Détails de la connexion",
+      "loading": "Chargement des détails de la connexion...",
+      "loadFailed": "Impossible de charger les détails de la connexion.",
+      "notFound": "Connexion introuvable."
+    },
+    "create": {
+      "title": "Créer une invitation",
+      "intro": "Créez une invitation DIDComm pour vous connecter à une autre partie.",
+      "multiUse": "Invitation réutilisable",
+      "multiUseHelp": "Autorisez plusieurs parties à utiliser cette invitation. Laissez cette option décochée pour une invitation à usage unique.",
+      "connector": "Connecteur",
+      "defaultConnector": "Connecteur par défaut du locataire",
+      "defaultHelp": "Le connecteur par défaut du locataire est utilisé, sauf si vous en sélectionnez un autre. Sans connecteur par défaut configuré, un seul connecteur actif est requis. Demandez à un administrateur du locataire de configurer le connecteur par défaut au besoin.",
+      "loadingConnectors": "Chargement des connecteurs...",
+      "connectorsFailed": "Impossible de charger les connecteurs.",
+      "noConnectors": "Un connecteur actif est nécessaire pour créer une invitation.",
+      "manageConnectors": "Gérer les connecteurs",
+      "label": "Étiquette de l'invitation",
+      "labelHelp": "Le nom affiché à l'autre partie. Laissez ce champ vide pour utiliser l'étiquette par défaut du connecteur.",
+      "creating": "Création de l'invitation...",
+      "created": "Invitation créée",
+      "share": "Scannez ce code QR avec un portefeuille compatible ou partagez l'URL de l'invitation.",
+      "url": "URL de l'invitation",
+      "copy": "Copier l'URL de l'invitation",
+      "copied": "URL de l'invitation copiée.",
+      "copyFailed": "Impossible de copier l'URL de l'invitation. Sélectionnez-la et copiez-la manuellement.",
+      "qrAlt": "Code QR de l'invitation DIDComm",
+      "qrLoading": "Génération du code QR...",
+      "qrFailed": "Impossible de générer le code QR. Vous pouvez toujours copier et partager l'URL de l'invitation.",
+      "failed": "Impossible de créer l'invitation.",
+      "invalidResponse": "L'API n'a pas renvoyé d'invitation terminée avec une URL. Vérifiez la liste des connexions avant de réessayer."
+    },
+    "states": {
+      "invited": "Invité",
+      "requested": "Demandé",
+      "responded": "Répondu",
+      "active": "Actif",
+      "completed": "Terminé",
+      "abandoned": "Abandonné"
+    }
   },
   "notFound": {
     "message": "That page does not exist."
@@ -751,6 +816,11 @@
     }
   },
   "connectors": {
+    "select": {
+      "empty": "Aucun connecteur actif",
+      "optionLabel": "{{name}} — {{type}}",
+      "optionDisplay": "<name>{{name}}</name> — {{type}}"
+    },
     "actionsFor": "Actions for {{type}} connector at {{endpoint}}",
     "activeTenantFailed": "Could not load the active tenant.",
     "add": "Add connector",
