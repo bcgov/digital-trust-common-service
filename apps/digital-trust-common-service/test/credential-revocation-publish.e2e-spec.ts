@@ -297,14 +297,45 @@ describe('Credential revocation publish (e2e)', () => {
       )
       .map(([config]) => config.data);
 
-  /** Echoes the requested rrid2crid back and marks records revoked, as ACA-Py does on success. */
+  const extractRegistryFromIndyRecsUrl = (url: string): string | null => {
+    const marker = '/anoncreds/revocation/registry/';
+    const markerIndex = url.indexOf(marker);
+    if (markerIndex < 0) return null;
+    const suffix = '/issued/indy_recs';
+    const suffixIndex = url.indexOf(suffix, markerIndex + marker.length);
+    if (suffixIndex < 0) return null;
+    const encoded = url.slice(markerIndex + marker.length, suffixIndex);
+    return decodeURIComponent(encoded);
+  };
+
+  /**
+   * Echoes requested `rrid2crid` and reflects those indices in ledger deltas so
+   * both record state and ledger finality checks pass.
+   */
   const acapyPublishesRequested = (): void => {
+    let lastPublishedByRegistry: Record<string, readonly unknown[]> = {};
     backendRequest.mockImplementation((config) => {
       if (config.url.endsWith('/publish-revocations')) {
+        const published =
+          typeof config.data === 'object' &&
+          config.data !== null &&
+          'rrid2crid' in config.data
+            ? (config.data as { rrid2crid: Record<string, readonly unknown[]> })
+                .rrid2crid
+            : {};
+        lastPublishedByRegistry = published;
         return Promise.resolve({ data: config.data });
       }
       if (config.url.endsWith('/credential-record')) {
         return Promise.resolve({ data: { result: { state: 'revoked' } } });
+      }
+      const revRegId = extractRegistryFromIndyRecsUrl(config.url);
+      if (revRegId !== null) {
+        const revoked =
+          (lastPublishedByRegistry[revRegId] ?? []).map(String) ?? [];
+        return Promise.resolve({
+          data: { rev_reg_delta: { value: { revoked } } },
+        });
       }
       return Promise.resolve({ data: {} });
     });
@@ -580,6 +611,12 @@ describe('Credential revocation publish (e2e)', () => {
       if (config.url.endsWith('/credential-record')) {
         return Promise.resolve({ data: { result: { state: 'revoked' } } });
       }
+      const revRegId = extractRegistryFromIndyRecsUrl(config.url);
+      if (revRegId === 'rev-reg-1') {
+        return Promise.resolve({
+          data: { rev_reg_delta: { value: { revoked: ['5'] } } },
+        });
+      }
       return Promise.resolve({ data: {} });
     });
 
@@ -593,6 +630,56 @@ describe('Credential revocation publish (e2e)', () => {
       result: { published: { 'rev-reg-1': ['5'] }, publishedCount: 1 },
     });
     expect((await reload(credential)).state).toBe(CredentialState.REVOKED);
+  });
+
+  it('keeps credentials pending when record state is revoked but ledger finality is missing', async () => {
+    const credential = await seedIssuedCredential(primaryFixture, {
+      revRegId: 'rev-reg-1',
+      credRevId: '6',
+    });
+    await markForRevocation(primaryFixture.tenant.id, [credential]);
+    backendRequest.mockImplementation((config) => {
+      if (config.url.endsWith('/publish-revocations')) {
+        return Promise.resolve({
+          data: { rrid2crid: { 'rev-reg-1': ['6'] } },
+        });
+      }
+      if (config.url.endsWith('/credential-record')) {
+        return Promise.resolve({ data: { result: { state: 'revoked' } } });
+      }
+      const revRegId = extractRegistryFromIndyRecsUrl(config.url);
+      if (revRegId === 'rev-reg-1') {
+        return Promise.resolve({
+          data: { rev_reg_delta: { value: { revoked: [] } } },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    const response = await request(app.getHttpServer())
+      .post(publishPath(primaryFixture.tenant.id))
+      .send({})
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      state: OperationState.FAILED,
+      result: {
+        code: 'ASYNC_PUBLISH_UNSUPPORTED',
+        published: {},
+        publishedCount: 0,
+        failures: [
+          expect.objectContaining({
+            code: 'ASYNC_PUBLISH_UNSUPPORTED',
+            connectorId: primaryFixture.connector.id,
+            credentialIds: [credential.id],
+          }),
+        ],
+      },
+    });
+    const stored = await reload(credential);
+    expect(stored.state).toBe(CredentialState.ISSUED);
+    expect(stored.revokedAt).toBeNull();
+    expect(stored.revocationRequestedAt).toBeInstanceOf(Date);
   });
 
   it('reports pending credentials without revocation identifiers instead of publishing them', async () => {
