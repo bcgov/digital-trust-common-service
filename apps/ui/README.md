@@ -168,7 +168,7 @@ Mock mode simulates invitation creation in memory; its URLs are for UI demos and
 do not establish real connections.
 
 The issuance profiles page (`/issuance-profiles`) requires
-`profiles:manage`. It lists profiles across cursor pages, displaying `deprecated` prWofiles
+`profiles:manage`. It lists profiles across cursor pages, displaying `deprecated` profiles
 as Archived. Credential definition names and formats require `tenants:admin`, matching
 the definition API; other profile managers see definition IDs instead. Mock mode returns
 an initially empty profile list and supports draft creation, publication, archival, and deletion
