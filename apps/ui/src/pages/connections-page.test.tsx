@@ -136,6 +136,67 @@ describe('ConnectionsPage', () => {
     expect(requested).toHaveBeenCalledTimes(6);
   });
 
+  it('rebuilds loaded page boundaries after insertions and deletions', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    focusManager.setFocused(true);
+    let names = ['Alice', 'Bob', 'Carol', 'Dave'];
+    const requested = vi.fn();
+    server.use(
+      http.get(`${API_BASE_PATH}/tenants/:id/connections`, ({ request }) => {
+        const cursor = new URL(request.url).searchParams.get('cursor');
+        requested(cursor);
+        const start = cursor ? names.indexOf(cursor) + 1 : 0;
+        const page = names.slice(start, start + 2);
+        const hasMore = start + page.length < names.length;
+        return HttpResponse.json({
+          data: page.map((name) => ({
+            ...mockConnections[0],
+            id: name,
+            their_label: name,
+            metadata: {},
+          })),
+          pagination: {
+            has_more: hasMore,
+            next_cursor: hasMore ? page.at(-1) : null,
+          },
+        });
+      }),
+    );
+    await renderPage();
+    await screen.findByText('Alice');
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+    await screen.findByText('Dave');
+
+    const rowNames = () =>
+      within(screen.getByRole('table', { name: 'DIDComm connections' }))
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => within(row).getAllByRole('cell')[0].textContent);
+
+    expect(rowNames()).toEqual(['Alice', 'Bob', 'Carol', 'Dave']);
+    names = ['New', ...names];
+    await act(async () => vi.advanceTimersByTimeAsync(2_000));
+    await waitFor(() =>
+      expect(rowNames()).toEqual(['New', 'Alice', 'Bob', 'Carol']),
+    );
+    expect(requested.mock.calls).toEqual([[null], ['Bob'], [null], ['Alice']]);
+
+    act(() => focusManager.setFocused(false));
+    names = ['New', 'Bob', 'Carol', 'Dave'];
+    act(() => focusManager.setFocused(true));
+    await waitFor(() =>
+      expect(rowNames()).toEqual(['New', 'Bob', 'Carol', 'Dave']),
+    );
+    expect(requested.mock.calls).toEqual([
+      [null],
+      ['Bob'],
+      [null],
+      ['Alice'],
+      [null],
+      ['Bob'],
+    ]);
+  });
+
   it('refreshes a fresh cached list when navigating back to the page', async () => {
     let established = false;
     const requested = vi.fn();
