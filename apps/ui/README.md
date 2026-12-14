@@ -90,10 +90,11 @@ bundle, which is exactly what one-image-everywhere forbids.
 missing or invalid file is a full-page error rather than a silent fallback, so
 a broken deployment says so instead of failing later on the provider's page.
 
-| Key            | Default                                      | Purpose                                                                                                                                              |
-| -------------- | -------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `oidcClientId` | `dtsc-ui`                                    | client_id the SPA presents to `/oidc`. Each environment registers a public client under this id on the provider side (the dev seed does it locally). |
-| `oidcScopes`   | `openid profile email tenant offline_access` | Scopes requested at sign-in — see the caveat under [Auth](#auth).                                                                                    |
+| Key            | Default                                      | Purpose                                                                                                                                               |
+| -------------- | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `oidcClientId` | `dtsc-ui`                                    | client_id the SPA presents to `/oidc`. Each environment registers a public client under this id on the provider side (the dev seed does it locally).  |
+| `oidcScopes`   | `openid profile email tenant offline_access` | Scopes requested at sign-in — see the caveat under [Auth](#auth).                                                                                     |
+| `logViewerUrl` | unset                                        | Origin of the tenant Grafana. The "View tenant logs" link is shown only when set, and opens Grafana's sign-in route so it picks up the active tenant. |
 
 Locally the file is `public/config.json`: the dev server serves it and the
 build copies it into `dist/`, so the image ships the same defaults. The Helm

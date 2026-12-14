@@ -158,7 +158,19 @@ jobs:
           helm lint digital-trust-common-service -f digital-trust-common-service/ci/ci-values.yaml
           # Glob so new overlays (e.g. values-pr.yaml) are covered automatically
           for f in digital-trust-common-service/values-*.yaml; do
-            helm lint digital-trust-common-service -f "$f" \
+          # pr-deploy.yml injects these per PR; stand-ins let the overlay render.
+          pr_args=()
+          if [ "$(basename "$f")" = values-pr.yaml ]; then
+            pr_args=(
+              --set route.host=pr-0.example.test
+              --set config.APP_PUBLIC_URL=https://pr-0.example.test
+              --set grafana.route.host=pr-0-grafana.example.test
+              --set logGateway.route.host=pr-0-gateway.example.test
+              --set config.LOG_GATEWAY_AUDIENCE=https://pr-0-gateway.example.test
+              --set config.JWT_ADDITIONAL_AUDIENCES=https://pr-0-gateway.example.test
+            )
+          fi
+            helm lint digital-trust-common-service -f "$f" "${pr_args[@]}" \
               --set-file oidcSigning.keys=digital-trust-common-service/ci/placeholder-oidc-keys.json \
               --set-json connectorEncryption.keys='{"1":"ci-connector-encryption-key"}'
           done
@@ -170,7 +182,19 @@ jobs:
           # expect keys to be injected at deploy time. Supply placeholders so
           # smoke renders exercise the Secret templates instead of fail-closed guards.
           for f in digital-trust-common-service/values-*.yaml; do
-            helm template rel digital-trust-common-service -f "$f" \
+          # pr-deploy.yml injects these per PR; stand-ins let the overlay render.
+          pr_args=()
+          if [ "$(basename "$f")" = values-pr.yaml ]; then
+            pr_args=(
+              --set route.host=pr-0.example.test
+              --set config.APP_PUBLIC_URL=https://pr-0.example.test
+              --set grafana.route.host=pr-0-grafana.example.test
+              --set logGateway.route.host=pr-0-gateway.example.test
+              --set config.LOG_GATEWAY_AUDIENCE=https://pr-0-gateway.example.test
+              --set config.JWT_ADDITIONAL_AUDIENCES=https://pr-0-gateway.example.test
+            )
+          fi
+            helm template rel digital-trust-common-service -f "$f" "${pr_args[@]}" \
               --set-file oidcSigning.keys=digital-trust-common-service/ci/placeholder-oidc-keys.json \
               --set-json connectorEncryption.keys='{"1":"ci-connector-encryption-key"}' > /dev/null
           done

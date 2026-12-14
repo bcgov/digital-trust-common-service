@@ -23,6 +23,7 @@ import {
 import { CredentialDefinitionRepository } from '../credential-definition/credential-definition.repository';
 import { IssuanceProfile } from '../issuance-profile/issuance-profile.entity';
 import { IssuanceProfileRepository } from '../issuance-profile/issuance-profile.repository';
+import { GRAFANA_CLIENT_ID } from '../oauth-client/oauth-client.constants';
 import { OAuthClient } from '../oauth-client/oauth-client.entity';
 import { OAuthClientRepository } from '../oauth-client/oauth-client.repository';
 import { computeOperationExpiresAt } from '../operation/operation-ttl.util';
@@ -168,6 +169,10 @@ export class DevSeedService {
           summary.createdOAuthClients,
         );
         summary.platformOperators = await this.seedPlatformOperators(tenant);
+        summary.oauthClients += await this.upsertGrafanaClient(
+          tenant,
+          summary.createdOAuthClients,
+        );
       }
 
       if (!tenantDef.seedDemoData) {
@@ -383,6 +388,45 @@ export class DevSeedService {
     } as unknown as OAuthClient);
 
     createdClients.push(clientId);
+    return 1;
+  }
+
+  /**
+   * The tenant log viewer's public client, registered only when
+   * SEED_GRAFANA_URL is set. Mirrors the bootstrap CLI's registration.
+   */
+  private async upsertGrafanaClient(
+    tenant: Tenant,
+    createdClients: string[],
+  ): Promise<number> {
+    const grafanaUrl = this.config.get<string>('SEED_GRAFANA_URL');
+    if (!grafanaUrl) {
+      return 0;
+    }
+
+    const fields = {
+      name: 'Tenant log viewer (Grafana)',
+      tenantId: tenant.id,
+      scopes: ['openid', 'tenant', 'offline_access'],
+      redirectUris: [`${new URL(grafanaUrl).origin}/login/generic_oauth`],
+      postLogoutRedirectUris: [],
+      grantTypes: ['authorization_code', 'refresh_token'],
+      isPublic: true,
+      clientSecretHash: null,
+    };
+    const existing = await this.oauthClients.findByClientId(GRAFANA_CLIENT_ID);
+
+    if (existing) {
+      Object.assign(existing, fields, { revokedAt: null });
+      await this.oauthClients.update(existing);
+      return 1;
+    }
+
+    await this.oauthClients.create({
+      ...fields,
+      clientId: GRAFANA_CLIENT_ID,
+    } as unknown as OAuthClient);
+    createdClients.push(GRAFANA_CLIENT_ID);
     return 1;
   }
 

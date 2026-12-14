@@ -17,6 +17,7 @@ import {
 import { CredentialDefinitionRepository } from '../credential-definition/credential-definition.repository';
 import { IssuanceProfile } from '../issuance-profile/issuance-profile.entity';
 import { IssuanceProfileRepository } from '../issuance-profile/issuance-profile.repository';
+import { GRAFANA_CLIENT_ID } from '../oauth-client/oauth-client.constants';
 import { OAuthClientRepository } from '../oauth-client/oauth-client.repository';
 import { Operation } from '../operation/operation.entity';
 import { OperationRepository } from '../operation/operation.repository';
@@ -332,6 +333,29 @@ describe('DevSeedService', () => {
         isPublic: true,
         clientSecretHash: null,
         grantTypes: ['authorization_code', 'refresh_token'],
+      }),
+    );
+  });
+
+  it('seeds the Grafana client only when SEED_GRAFANA_URL is set', async () => {
+    oauthClientRepo.findByClientId.mockResolvedValue(null);
+
+    const without = await service.run();
+    expect(without.createdOAuthClients).not.toContain(GRAFANA_CLIENT_ID);
+
+    config.get.mockImplementation((key: string) =>
+      key === 'SEED_GRAFANA_URL' ? 'https://grafana.example.test/' : undefined,
+    );
+    const withUrl = await service.run();
+
+    expect(withUrl.createdOAuthClients).toContain(GRAFANA_CLIENT_ID);
+    expect(oauthClientRepo.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        clientId: GRAFANA_CLIENT_ID,
+        isPublic: true,
+        clientSecretHash: null,
+        scopes: ['openid', 'tenant', 'offline_access'],
+        redirectUris: ['https://grafana.example.test/login/generic_oauth'],
       }),
     );
   });

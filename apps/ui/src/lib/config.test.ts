@@ -105,4 +105,18 @@ describe('runtime config', () => {
       /openid, tenant, offline_access/,
     );
   });
+
+  it('points the log viewer link at the sign-in route, or hides it', async () => {
+    serveJson({ ...VALID, logViewerUrl: 'https://logs.example.test' });
+    const configured = await freshModule();
+    await configured.loadAppConfig();
+    expect(configured.getLogViewerSignInUrl()).toBe(
+      'https://logs.example.test/login/generic_oauth',
+    );
+
+    serveJson(VALID);
+    const unset = await freshModule();
+    await unset.loadAppConfig();
+    expect(unset.getLogViewerSignInUrl()).toBeNull();
+  });
 });
