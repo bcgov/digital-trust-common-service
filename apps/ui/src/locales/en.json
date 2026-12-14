@@ -193,6 +193,7 @@
     "tenantId": "Tenant ID",
     "tenantIdCopied": "Tenant ID copied.",
     "tenantIdCopyFailed": "Could not copy the tenant ID. Select it and copy it manually.",
+    "viewTenantLogs": "View tenant logs",
     "verifyPresentation": "Verify presentation",
     "token": {
       "get": "Get auth token",

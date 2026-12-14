@@ -13,6 +13,12 @@ outputs:
   route_host:
     description: "Route hostname for the PR environment"
     value: ${{ steps.names.outputs.route_host }}
+  grafana_host:
+    description: "Route hostname for the PR environment's tenant Grafana"
+    value: ${{ steps.names.outputs.grafana_host }}
+  log_gateway_host:
+    description: "Route hostname for the PR environment's log gateway"
+    value: ${{ steps.names.outputs.log_gateway_host }}
   db_name:
     description: "PostgreSQL database name for the PR environment (dc_pr_<N>)"
     value: ${{ steps.names.outputs.db_name }}
@@ -36,5 +42,7 @@ runs:
         {
           echo "release_name=pr-${PR_NUMBER}-${APP_NAME}"
           echo "route_host=pr-${PR_NUMBER}-${APP_NAME}-dev.apps.silver.devops.gov.bc.ca"
+          echo "grafana_host=pr-${PR_NUMBER}-${APP_NAME}-grafana-dev.apps.silver.devops.gov.bc.ca"
+          echo "log_gateway_host=pr-${PR_NUMBER}-${APP_NAME}-log-gateway-dev.apps.silver.devops.gov.bc.ca"
           echo "db_name=dc_pr_${PR_NUMBER}"
         } >> "${GITHUB_OUTPUT}"

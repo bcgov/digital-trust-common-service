@@ -1,6 +1,6 @@
 import { screen, waitFor } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { API_BASE_PATH } from '@/lib/api/constants';
 import { createMockAuthClient, MOCK_AUTH_TENANTS } from '@/lib/auth/mock-auth';
@@ -8,6 +8,10 @@ import { server } from '@/mocks/server';
 import { renderWithAuth } from '@/test/render-with-auth';
 
 import { TenantLayout } from './tenant-layout';
+
+vi.mock('@/lib/config', () => ({
+  getLogViewerSignInUrl: () => 'https://logs.example.test/login/generic_oauth',
+}));
 
 const routes = [
   {
@@ -36,9 +40,37 @@ describe('TenantLayout', () => {
     expect(
       await screen.findByRole('heading', { name: 'Acme Ministry' }),
     ).toBeInTheDocument();
+    const logsLink = screen.getByRole('link', { name: 'View tenant logs' });
+    expect(logsLink).toHaveAttribute(
+      'href',
+      'https://logs.example.test/login/generic_oauth',
+    );
+    expect(logsLink).toHaveAttribute('target', '_blank');
+    expect(logsLink).toHaveClass('bcds-react-aria-Link');
+    expect(logsLink.querySelector('svg')).toBeInTheDocument();
     expect(screen.getByText('overview content')).toBeInTheDocument();
     expect(
       screen.queryByRole('navigation', { name: 'Tenant sections' }),
+    ).not.toBeInTheDocument();
+  });
+
+  // Grafana follows the token's tenant, so the link would open another one.
+  it('hides the logs link for a platform admin viewing another tenant', async () => {
+    const client = createMockAuthClient();
+    await client.login();
+    const state = client.getState();
+    client.getState = () => ({
+      ...state,
+      user: state.user && { ...state.user, roles: ['platform-admin'] },
+    });
+    renderWithAuth(routes, {
+      client,
+      initialEntries: [`/tenants/${otherTenantId}`],
+    });
+
+    await screen.findByRole('heading');
+    expect(
+      screen.queryByRole('link', { name: 'View tenant logs' }),
     ).not.toBeInTheDocument();
   });
 
@@ -62,6 +94,9 @@ describe('TenantLayout', () => {
     });
     expect(router.state.historyAction).toBe('REPLACE');
     expect(await screen.findByText('connections content')).toBeInTheDocument();
+    expect(
+      screen.queryByRole('link', { name: 'View tenant logs' }),
+    ).not.toBeInTheDocument();
   });
 
   it('omits the tenant heading on the users page', async () => {

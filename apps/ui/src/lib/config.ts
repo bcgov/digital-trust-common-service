@@ -40,6 +40,9 @@ const appConfigSchema = z.object({
       },
       { message: `must include ${REQUIRED_SCOPES.join(', ')}` },
     ),
+
+  // Origin of the tenant Grafana; the logs link is hidden when unset.
+  logViewerUrl: z.url().optional(),
 });
 
 export type AppConfig = z.infer<typeof appConfigSchema>;
@@ -90,6 +93,17 @@ export async function loadAppConfig(): Promise<AppConfig> {
  * The loaded config. `main.tsx` awaits `loadAppConfig()` before rendering
  * anything, so by the time a component or the auth client asks, it is there.
  */
+/**
+ * Grafana's sign-in route: forces a fresh OAuth flow, so the viewer follows
+ * the active tenant instead of reusing a session bound to an earlier one.
+ */
+export function getLogViewerSignInUrl(): string | null {
+  const { logViewerUrl } = getAppConfig();
+  return logViewerUrl
+    ? new URL('/login/generic_oauth', logViewerUrl).toString()
+    : null;
+}
+
 export function getAppConfig(): AppConfig {
   if (!appConfig) {
     throw new Error('App config read before loadAppConfig() resolved');

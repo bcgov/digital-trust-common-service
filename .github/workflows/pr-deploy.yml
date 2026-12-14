@@ -29,6 +29,8 @@ jobs:
       deploy: ${{ steps.gate.outputs.deploy }}
       release_name: ${{ steps.names.outputs.release_name }}
       route_host: ${{ steps.names.outputs.route_host }}
+      grafana_host: ${{ steps.names.outputs.grafana_host }}
+      log_gateway_host: ${{ steps.names.outputs.log_gateway_host }}
       db_name: ${{ steps.names.outputs.db_name }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -175,6 +177,8 @@ jobs:
         env:
           RELEASE_NAME: ${{ needs.preflight.outputs.release_name }}
           ROUTE_HOST: ${{ needs.preflight.outputs.route_host }}
+          GRAFANA_HOST: ${{ needs.preflight.outputs.grafana_host }}
+          LOG_GATEWAY_HOST: ${{ needs.preflight.outputs.log_gateway_host }}
           DB_NAME: ${{ needs.preflight.outputs.db_name }}
           DB_HOST: ${{ vars.PR_DB_HOST }}
           OPERATOR_EMAILS: ${{ vars.PR_ENV_OPERATOR_EMAILS }}
@@ -230,6 +234,11 @@ jobs:
             --set config.DB_NAME="${DB_NAME}" \
             --set route.host="${ROUTE_HOST}" \
             --set config.APP_PUBLIC_URL="https://${ROUTE_HOST}" \
+            --set grafana.route.host="${GRAFANA_HOST}" \
+            --set logGateway.route.host="${LOG_GATEWAY_HOST}" \
+            --set config.SEED_GRAFANA_URL="https://${GRAFANA_HOST}" \
+            --set config.LOG_GATEWAY_AUDIENCE="https://${LOG_GATEWAY_HOST}" \
+            --set config.JWT_ADDITIONAL_AUDIENCES="https://${LOG_GATEWAY_HOST}" \
             --set otel.apiServiceName="${RELEASE_NAME}" \
             --set otel.workerServiceName="${RELEASE_NAME}-worker" \
             "${EXTRA_ARGS[@]}" \
