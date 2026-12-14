@@ -92,6 +92,7 @@ x-tagGroups:
       - Health
       - Tenants
       - Admin
+      - Webhook Ingestion
 
   - name: "🏢 Tenant Management"
     description: |
@@ -109,6 +110,7 @@ x-tagGroups:
       - Webhooks
       - Audit Logs
       - Events
+      - Webhook Ingestion
 
   - name: "🔐 Digital Credential Operations"
     description: |
@@ -121,7 +123,6 @@ x-tagGroups:
       - Connections
       - Operations
       - Discovery
-      - Webhook Ingestion
 
 tags:
   # ── Authentication ──────────────────────────────────────────────────────
@@ -597,7 +598,7 @@ paths:
     get:
       operationId: getTenant
       summary: Get tenant details
-      tags: [Tenants]
+      tags: [Tenants, Tenant Settings]
       responses:
         "200":
           description: Tenant details
@@ -614,7 +615,7 @@ paths:
     patch:
       operationId: updateTenant
       summary: Update tenant
-      tags: [Tenants]
+      tags: [Tenants, Tenant Settings]
       requestBody:
         required: true
         content:
@@ -3178,7 +3179,7 @@ paths:
     get:
       operationId: listScopes
       summary: List available scopes
-      tags: [Admin]
+      tags: [Admin, Tenant Settings]
       responses:
         "200":
           description: Scope list
