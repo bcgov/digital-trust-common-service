@@ -1219,6 +1219,7 @@ describe('ConnectionService', () => {
         ConnectionState.ACTIVE,
         [ConnectionState.RESPONDED],
         undefined,
+        {},
       );
       expect(result).toBe(connection);
       expect(result?.state).toBe(ConnectionState.ACTIVE);
@@ -1256,6 +1257,7 @@ describe('ConnectionService', () => {
         ConnectionState.ACTIVE,
         [ConnectionState.RESPONDED],
         manager,
+        {},
       );
       expect(mockEmit).toHaveBeenCalledWith(
         {
@@ -1268,17 +1270,231 @@ describe('ConnectionService', () => {
       );
     });
 
-    it('returns null and skips the audit when another delivery already won the race', async () => {
-      mockUpdateStateIfForward.mockResolvedValue(false);
-      const connection = { ...mockConnection, state: ConnectionState.ACTIVE };
+    it.each([ConnectionState.ACTIVE, ConnectionState.COMPLETED])(
+      'persists peer details and removes only single-use invitation metadata on %s',
+      async (state) => {
+        mockUpdateStateIfForward.mockResolvedValue(true);
+        const connection = {
+          ...mockConnection,
+          connectorId: mockConnector.id,
+          state: ConnectionState.RESPONDED,
+          metadata: {
+            invitationId: 'invitation-1',
+            invitationUrl: 'https://example.test/invite',
+            multiUse: false,
+            label: 'Issuer',
+          },
+        };
+        const details = {
+          externalConnectionId: 'peer-1',
+          theirDid: 'did:example:peer',
+          theirLabel: 'Peer',
+        };
+
+        const result = await service.applyProtocolStateIfForward(
+          connection,
+          state,
+          [ConnectionState.RESPONDED],
+          undefined,
+          details,
+        );
+
+        expect(mockUpdateStateIfForward).toHaveBeenCalledWith(
+          connection.id,
+          connection.tenantId,
+          state,
+          [ConnectionState.RESPONDED],
+          undefined,
+          { ...details, clearInvitationMetadata: true },
+        );
+        expect(result).toMatchObject({
+          ...details,
+          state,
+          metadata: { label: 'Issuer' },
+        });
+      },
+    );
+
+    it.each([
+      { metadata: { invitationId: 'invitation-1' }, details: undefined },
+      {
+        metadata: { invitationUrl: 'https://example.test/invite' },
+        details: {},
+      },
+    ])(
+      'clears single-use invitation metadata independently of details: %p',
+      async ({ metadata, details }) => {
+        mockUpdateStateIfForward.mockResolvedValue(true);
+        const connection = {
+          ...mockConnection,
+          connectorId: mockConnector.id,
+          state: ConnectionState.RESPONDED,
+          metadata: { ...metadata, multiUse: false, label: 'Issuer' },
+        };
+
+        const result = await service.applyProtocolStateIfForward(
+          connection,
+          ConnectionState.ACTIVE,
+          [ConnectionState.RESPONDED],
+          undefined,
+          details,
+        );
+
+        expect(mockUpdateStateIfForward).toHaveBeenCalledWith(
+          connection.id,
+          connection.tenantId,
+          ConnectionState.ACTIVE,
+          [ConnectionState.RESPONDED],
+          undefined,
+          { clearInvitationMetadata: true },
+        );
+        expect(result?.metadata).toEqual({ label: 'Issuer' });
+      },
+    );
+
+    it.each([ConnectionState.ACTIVE, ConnectionState.COMPLETED])(
+      'retains legacy invitation correlation until the connector is verified on %s',
+      async (state) => {
+        mockUpdateStateIfForward.mockResolvedValue(true);
+        const metadata = { invitationId: 'invitation-1', multiUse: false };
+        const connection = { ...mockConnection, connectorId: null, metadata };
+        const details = { externalConnectionId: 'peer-1' };
+
+        const result = await service.applyProtocolStateIfForward(
+          connection,
+          state,
+          [ConnectionState.RESPONDED],
+          undefined,
+          details,
+        );
+
+        expect(mockUpdateStateIfForward).toHaveBeenCalledWith(
+          connection.id,
+          connection.tenantId,
+          state,
+          [ConnectionState.RESPONDED],
+          undefined,
+          details,
+        );
+        expect(result?.metadata).toEqual(metadata);
+      },
+    );
+
+    it('does not request metadata cleanup without invitation keys even with details', async () => {
+      mockUpdateStateIfForward.mockResolvedValue(true);
+      const metadata = { label: 'Issuer', multiUse: false };
+      const connection = {
+        ...mockConnection,
+        connectorId: mockConnector.id,
+        metadata,
+      };
+      const details = { theirLabel: 'Peer' };
 
       const result = await service.applyProtocolStateIfForward(
         connection,
         ConnectionState.ACTIVE,
         [ConnectionState.RESPONDED],
+        undefined,
+        details,
+      );
+
+      expect(mockUpdateStateIfForward).toHaveBeenCalledWith(
+        connection.id,
+        connection.tenantId,
+        ConnectionState.ACTIVE,
+        [ConnectionState.RESPONDED],
+        undefined,
+        details,
+      );
+      expect(result?.metadata).toEqual(metadata);
+    });
+
+    it('preserves known peer details and invitation metadata before establishment', async () => {
+      mockUpdateStateIfForward.mockResolvedValue(true);
+      const connection = {
+        ...mockConnection,
+        connectorId: mockConnector.id,
+        theirDid: 'did:example:known',
+        theirLabel: 'Known peer',
+        metadata: { invitationId: 'invitation-1', multiUse: false },
+      };
+      const result = await service.applyProtocolStateIfForward(
+        connection,
+        ConnectionState.REQUESTED,
+        [ConnectionState.INVITED],
+        undefined,
+        { externalConnectionId: 'peer-1' },
+      );
+      expect(mockUpdateStateIfForward).toHaveBeenLastCalledWith(
+        connection.id,
+        connection.tenantId,
+        ConnectionState.REQUESTED,
+        [ConnectionState.INVITED],
+        undefined,
+        { externalConnectionId: 'peer-1' },
+      );
+      expect(result?.theirDid).toBe('did:example:known');
+      expect(result?.theirLabel).toBe('Known peer');
+      expect(result?.metadata).toEqual({
+        invitationId: 'invitation-1',
+        multiUse: false,
+      });
+    });
+
+    it('preserves multi-use template metadata', async () => {
+      mockUpdateStateIfForward.mockResolvedValue(true);
+      const metadata = { invitationId: 'invitation-1', multiUse: true };
+      const connection = {
+        ...mockConnection,
+        connectorId: mockConnector.id,
+        metadata,
+      };
+      await service.applyProtocolStateIfForward(
+        connection,
+        ConnectionState.ACTIVE,
+        [ConnectionState.RESPONDED],
+        undefined,
+        { externalConnectionId: 'peer-1' },
+      );
+      expect(connection.metadata).toEqual(metadata);
+      expect(mockUpdateStateIfForward).toHaveBeenLastCalledWith(
+        connection.id,
+        connection.tenantId,
+        ConnectionState.ACTIVE,
+        [ConnectionState.RESPONDED],
+        undefined,
+        { externalConnectionId: 'peer-1' },
+      );
+    });
+
+    it('returns null and skips mutations and audit when another delivery already won the race', async () => {
+      mockUpdateStateIfForward.mockResolvedValue(false);
+      const metadata = { invitationId: 'invitation-1', multiUse: false };
+      const connection = {
+        ...mockConnection,
+        state: ConnectionState.ACTIVE,
+        metadata,
+      };
+
+      const result = await service.applyProtocolStateIfForward(
+        connection,
+        ConnectionState.ACTIVE,
+        [ConnectionState.RESPONDED],
+        undefined,
+        {
+          externalConnectionId: 'peer-1',
+          theirDid: 'did:example:peer',
+          theirLabel: 'Peer',
+        },
       );
 
       expect(result).toBeNull();
+      expect(connection.metadata).toEqual(metadata);
+      expect(connection.externalConnectionId).toBe(
+        mockConnection.externalConnectionId,
+      );
+      expect(connection.theirDid).toBe(mockConnection.theirDid);
+      expect(connection.theirLabel).toBe(mockConnection.theirLabel);
       expect(mockEmit).not.toHaveBeenCalled();
     });
   });
@@ -1311,6 +1527,7 @@ describe('ConnectionService', () => {
         ConnectionState.REQUESTED,
         'did:example:456',
         manager,
+        'Peer',
       );
 
       expect(mockCreate).toHaveBeenCalledWith(
@@ -1322,6 +1539,7 @@ describe('ConnectionService', () => {
           state: ConnectionState.REQUESTED,
           externalConnectionId: 'ext-1',
           theirDid: 'did:example:456',
+          theirLabel: 'Peer',
           metadata: { multiUse: true },
         },
         manager,

@@ -136,6 +136,35 @@ describe('ConnectionRepository', () => {
       });
     });
 
+    it.each([
+      ConnectionState.INVITED,
+      ConnectionState.ACTIVE,
+      ConnectionState.COMPLETED,
+    ])(
+      'clears invitation metadata after verified binding from %s',
+      async (state) => {
+        Object.assign(row!, {
+          state,
+          metadata: {
+            invitationId: 'invitation-1',
+            invitationUrl: 'https://example.test/invite',
+            multiUse: false,
+            label: 'Issuer',
+          },
+        });
+
+        expect(await reconcile()).toMatchObject({
+          connection: {
+            connectorId: 'wallet-1',
+            externalConnectionId: remote.id,
+            state: ConnectionState.COMPLETED,
+            metadata: { label: 'Issuer' },
+          },
+        });
+        expect(row!.metadata).toEqual({ label: 'Issuer' });
+      },
+    );
+
     it('preserves abandoned local state after a late successful handshake', async () => {
       row!.state = ConnectionState.ABANDONED;
       expect(await reconcile()).toMatchObject({
@@ -293,6 +322,45 @@ describe('ConnectionRepository', () => {
   });
 
   describe('updateStateIfForward', () => {
+    it('writes peer details and metadata atomically with the tenant-scoped state transition', async () => {
+      mockManagerUpdate.mockResolvedValue({ affected: 1 });
+      const updates = {
+        externalConnectionId: 'peer-1',
+        theirDid: 'did:example:peer',
+        theirLabel: 'Peer',
+        clearInvitationMetadata: true,
+      };
+      await repository.updateStateIfForward(
+        'conn-1',
+        't1',
+        ConnectionState.ACTIVE,
+        [ConnectionState.RESPONDED],
+        undefined,
+        updates,
+      );
+      expect(mockManagerUpdate).toHaveBeenCalledWith(
+        Connection,
+        {
+          id: 'conn-1',
+          tenantId: 't1',
+          state: In([ConnectionState.RESPONDED]),
+        },
+        {
+          externalConnectionId: updates.externalConnectionId,
+          theirDid: updates.theirDid,
+          theirLabel: updates.theirLabel,
+          state: ConnectionState.ACTIVE,
+          metadata: expect.any(Function),
+        },
+      );
+      const patch = mockManagerUpdate.mock.calls[0][2] as {
+        metadata: () => string;
+      };
+      expect(patch.metadata()).toBe(
+        `COALESCE("metadata", '{}'::jsonb) - 'invitationId' - 'invitationUrl' - 'multiUse'`,
+      );
+    });
+
     it('updates via a guarded write scoped to the given tenant and prior states', async () => {
       mockManagerUpdate.mockResolvedValue({ affected: 1 });
 

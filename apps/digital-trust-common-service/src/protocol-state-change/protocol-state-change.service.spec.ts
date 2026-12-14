@@ -747,6 +747,7 @@ describe('ProtocolStateChangeService', () => {
       ConnectionState.ACTIVE,
       connectionStatesBelow(ConnectionState.ACTIVE),
       mockManager,
+      { externalConnectionId: 'ext-1' },
     );
     expect(eventEmitter.emit).toHaveBeenCalledWith('connection.established', {
       tenantId: TENANT_ID,
@@ -771,6 +772,7 @@ describe('ProtocolStateChangeService', () => {
       ConnectionState.COMPLETED,
       connectionStatesBelow(ConnectionState.COMPLETED),
       mockManager,
+      { externalConnectionId: 'ext-1' },
     );
     expect(eventEmitter.emit).not.toHaveBeenCalled();
     expect(jobsService.sendInTransaction).toHaveBeenCalledWith(
@@ -836,7 +838,10 @@ describe('ProtocolStateChangeService', () => {
       baseData({
         topic: 'connections',
         protocolState: 'active',
-        payload: { invitation_msg_id: 'invi-msg-1' },
+        payload: {
+          invitation_msg_id: 'invi-msg-1',
+          their_label: 'Peer',
+        },
       }),
     );
 
@@ -849,6 +854,7 @@ describe('ProtocolStateChangeService', () => {
       ConnectionState.ACTIVE,
       undefined,
       mockManager,
+      'Peer',
     );
     expect(
       connectionService.applyProtocolStateIfForward,
@@ -882,34 +888,79 @@ describe('ProtocolStateChangeService', () => {
     ).not.toHaveBeenCalled();
   });
 
-  it('updates a single-use invitation connection directly when matched by invitation_msg_id, without cloning', async () => {
-    const invitationConnection = connection({
-      id: 'invitation-conn-1',
-      externalConnectionId: undefined,
-      metadata: { multiUse: false },
-    });
-    connectionService.findByInvitationMsgIdForTenant.mockResolvedValue(
-      invitationConnection,
-    );
+  it.each([true, false])(
+    'updates a single-use connection with peer details (matched by invitation: %s)',
+    async (byInvitation) => {
+      const invitationConnection = connection({
+        id: 'invitation-conn-1',
+        externalConnectionId: undefined,
+        metadata: { multiUse: false },
+      });
+      if (byInvitation) {
+        connectionService.findByInvitationMsgIdForTenant.mockResolvedValue(
+          invitationConnection,
+        );
+      } else {
+        connectionService.findByExternalConnectionIdForTenant.mockResolvedValue(
+          invitationConnection,
+        );
+      }
 
-    await service.process(
-      baseData({
-        topic: 'connections',
-        protocolState: 'active',
-        payload: { invitation_msg_id: 'invi-msg-1' },
-      }),
-    );
+      await service.process(
+        baseData({
+          topic: 'connections',
+          protocolState: 'active',
+          payload: {
+            invitation_msg_id: 'invi-msg-1',
+            their_did: 'did:example:peer',
+            their_label: 'Peer',
+          },
+        }),
+      );
 
-    expect(
-      connectionService.createFromInvitationTemplate,
-    ).not.toHaveBeenCalled();
-    expect(connectionService.applyProtocolStateIfForward).toHaveBeenCalledWith(
-      invitationConnection,
-      ConnectionState.ACTIVE,
-      connectionStatesBelow(ConnectionState.ACTIVE),
-      mockManager,
-    );
-  });
+      expect(
+        connectionService.createFromInvitationTemplate,
+      ).not.toHaveBeenCalled();
+      expect(
+        connectionService.applyProtocolStateIfForward,
+      ).toHaveBeenCalledWith(
+        invitationConnection,
+        ConnectionState.ACTIVE,
+        connectionStatesBelow(ConnectionState.ACTIVE),
+        mockManager,
+        {
+          externalConnectionId: 'ext-1',
+          theirDid: 'did:example:peer',
+          theirLabel: 'Peer',
+        },
+      );
+    },
+  );
+
+  it.each([undefined, null, 123, '', '   '])(
+    'does not overwrite the peer label when the webhook label is %p',
+    async (theirLabel) => {
+      connectionService.findByExternalConnectionIdForTenant.mockResolvedValue(
+        connection({ theirLabel: 'Known peer' }),
+      );
+      await service.process(
+        baseData({
+          topic: 'connections',
+          protocolState: 'active',
+          payload: { their_label: theirLabel },
+        }),
+      );
+      expect(
+        connectionService.applyProtocolStateIfForward,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({ theirLabel: 'Known peer' }),
+        ConnectionState.ACTIVE,
+        connectionStatesBelow(ConnectionState.ACTIVE),
+        mockManager,
+        { externalConnectionId: 'ext-1' },
+      );
+    },
+  );
 
   it('marks a credential revoked on a revocation_registry event', async () => {
     credentialRepository.findByExternalId.mockResolvedValue(

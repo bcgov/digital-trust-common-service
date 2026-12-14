@@ -832,6 +832,12 @@ describe('Credential offer (e2e)', () => {
           await webhook();
         } else {
           await webhook();
+          expect(
+            await connectionRepo.findOneByOrFail({ id: connection.id }),
+          ).toMatchObject({
+            connectorId: null,
+            metadata: { invitationId: `invitation-${tenant.id}` },
+          });
           await reconcile();
         }
         await webhook();
@@ -848,9 +854,14 @@ describe('Credential offer (e2e)', () => {
             ([event]) => event === 'connection.established',
           ),
         ).toHaveLength(1);
-        expect(
-          (await connectionRepo.findOneByOrFail({ id: connection.id })).state,
-        ).toBe(ConnectionState.COMPLETED);
+        const saved = await connectionRepo.findOneByOrFail({
+          id: connection.id,
+        });
+        expect(saved).toMatchObject({
+          state: ConnectionState.COMPLETED,
+          connectorId: connection.connectorId,
+        });
+        expect(saved.metadata).toEqual({});
       } finally {
         emit.mockRestore();
       }

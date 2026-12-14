@@ -34,6 +34,7 @@ import { Operation, OperationState } from '../operation/operation.entity';
 import { OperationService } from '../operation/operation.service';
 import { connectionStatesBelow } from '../protocol-state-change/state-mapping';
 
+import { stripInvitationMetadata } from './connection-metadata';
 import {
   Connection,
   ConnectionProtocol,
@@ -65,24 +66,6 @@ function mapAdapterConnectionState(
     case AdapterConnectionState.Error:
       return ConnectionState.ABANDONED;
   }
-}
-
-/**
- * `invitationId`, `invitationUrl`, and `multiUse` are internal correlation
- * state the webhook worker trusts to decide whether to update or clone a
- * connection row (see applyConnectionOutcome) — a caller-supplied metadata
- * object must never be able to set them, or a crafted value could redirect
- * a later webhook onto (or clone from) an unrelated connection.
- */
-function sanitizeCallerMetadata(
-  metadata: Record<string, unknown>,
-): Record<string, unknown> {
-  const sanitized = { ...metadata };
-  delete sanitized.invitationId;
-  delete sanitized.invitationUrl;
-  delete sanitized.multiUse;
-
-  return sanitized;
 }
 
 type InvitationOptions = {
@@ -163,7 +146,7 @@ export class ConnectionService {
       state: dto.invitationUrl
         ? ConnectionState.REQUESTED
         : ConnectionState.INVITED,
-      metadata: sanitizeCallerMetadata(dto.metadata ?? {}),
+      metadata: stripInvitationMetadata(dto.metadata ?? {}),
     });
 
     await this.domainAudit.emit({
@@ -710,6 +693,7 @@ export class ConnectionService {
     state: ConnectionState,
     theirDid: string | undefined,
     manager: EntityManager,
+    theirLabel?: string,
   ): Promise<Connection> {
     // invitationUrl/invitationId only mean anything for the row that owns
     // the invitation (the template itself); the per-party row this spins
@@ -727,6 +711,7 @@ export class ConnectionService {
         state,
         externalConnectionId: externalId,
         theirDid,
+        theirLabel,
         metadata,
       },
       manager,
@@ -766,20 +751,44 @@ export class ConnectionService {
     state: ConnectionState,
     fromStates: ConnectionState[],
     manager?: EntityManager,
+    details?: Pick<
+      Connection,
+      'externalConnectionId' | 'theirDid' | 'theirLabel'
+    >,
   ): Promise<Connection | null> {
+    const clearInvitationMetadata =
+      Boolean(connection.connectorId) &&
+      Boolean(
+        connection.metadata?.invitationId || connection.metadata?.invitationUrl,
+      ) &&
+      !connection.metadata?.multiUse &&
+      [ConnectionState.ACTIVE, ConnectionState.COMPLETED].includes(state);
     const won = await this.connectionRepository.updateStateIfForward(
       connection.id,
       connection.tenantId,
       state,
       fromStates,
       manager,
+      {
+        ...details,
+        ...(clearInvitationMetadata ? { clearInvitationMetadata: true } : {}),
+      },
     );
 
     if (!won) {
       return null;
     }
 
-    connection.state = state;
+    const safeDetails =
+      details === undefined
+        ? undefined
+        : (Object.fromEntries(
+            Object.entries(details).filter(([, value]) => value !== undefined),
+          ) as typeof details);
+    Object.assign(connection, safeDetails, { state });
+    if (clearInvitationMetadata) {
+      connection.metadata = stripInvitationMetadata(connection.metadata ?? {});
+    }
 
     await this.domainAudit.emit(
       {
