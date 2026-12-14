@@ -1,6 +1,7 @@
 import {
   ConnectorUnavailableError,
   CredentialFormat,
+  PublishRevocationsStatus,
 } from '@app/credential-ports';
 import {
   ConflictException,
@@ -191,7 +192,7 @@ describe('CredentialRevocationPublishService', () => {
       pendingCredential('cred-2', 'rev-reg-1', '2'),
     ]);
     mockPublishRevocations.mockResolvedValue({
-      status: 'published',
+      status: PublishRevocationsStatus.PUBLISHED,
       published: { 'rev-reg-1': ['1', '2'] },
     });
 
@@ -260,11 +261,11 @@ describe('CredentialRevocationPublishService', () => {
     ]);
     mockPublishRevocations
       .mockResolvedValueOnce({
-        status: 'published',
+        status: PublishRevocationsStatus.PUBLISHED,
         published: { 'rev-reg-1': ['1'] },
       })
       .mockResolvedValueOnce({
-        status: 'published',
+        status: PublishRevocationsStatus.PUBLISHED,
         published: { 'rev-reg-2': ['5'] },
       });
 
@@ -294,7 +295,7 @@ describe('CredentialRevocationPublishService', () => {
       pendingCredential('cred-2', 'rev-reg-1', '2'),
     ]);
     mockPublishRevocations.mockResolvedValue({
-      status: 'published',
+      status: PublishRevocationsStatus.PUBLISHED,
       published: { 'rev-reg-1': ['1'] },
     });
 
@@ -348,7 +349,7 @@ describe('CredentialRevocationPublishService', () => {
       pendingCredential('cred-1', 'rev-reg-1', '1'),
     ]);
     mockPublishRevocations.mockResolvedValue({
-      status: 'pending',
+      status: PublishRevocationsStatus.PENDING,
       published: {},
       jobId: 'job-1',
     });
@@ -406,7 +407,7 @@ describe('CredentialRevocationPublishService', () => {
     ]);
     mockPublishRevocations
       .mockResolvedValueOnce({
-        status: 'published',
+        status: PublishRevocationsStatus.PUBLISHED,
         published: { 'rev-reg-1': ['1'] },
       })
       .mockRejectedValueOnce(
@@ -457,7 +458,7 @@ describe('CredentialRevocationPublishService', () => {
       pendingCredential('cred-1', 'rev-reg-1', '1'),
     ]);
     mockPublishRevocations.mockResolvedValue({
-      status: 'published',
+      status: PublishRevocationsStatus.PUBLISHED,
       published: { 'rev-reg-1': ['1'] },
     });
     mockTransaction.mockRejectedValueOnce(new Error('db write failed'));
@@ -485,7 +486,7 @@ describe('CredentialRevocationPublishService', () => {
       pendingCredential('cred-1', 'rev-reg-1', '1'),
     ]);
     mockPublishRevocations.mockResolvedValue({
-      status: 'published',
+      status: PublishRevocationsStatus.PUBLISHED,
       published: { 'rev-reg-1': ['1'] },
     });
 

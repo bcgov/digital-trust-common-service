@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import { AdapterError } from '@app/credential-ports';
+import { AdapterError, PublishRevocationsStatus } from '@app/credential-ports';
 import {
   ConflictException,
   InternalServerErrorException,
@@ -325,7 +325,7 @@ export class CredentialRevocationPublishService {
       });
 
       switch (publishResult.status) {
-        case 'published': {
+        case PublishRevocationsStatus.PUBLISHED: {
           const outcome = resolveTargetPublishOutcome(
             target,
             publishResult.published,
@@ -333,7 +333,7 @@ export class CredentialRevocationPublishService {
           await this.markRevoked(tenantId, outcome.revokedCredentialIds);
           return outcome;
         }
-        case 'pending':
+        case PublishRevocationsStatus.PENDING:
           this.logger.warn(
             `Connector ${target.connectorId} deferred revocation publishing for tenant ${tenantId}; asynchronous publishing is not supported yet`,
           );

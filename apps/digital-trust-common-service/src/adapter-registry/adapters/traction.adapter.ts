@@ -19,6 +19,7 @@ import {
   PresentationRequest,
   PublishRevocationsRequest,
   PublishRevocationsResult,
+  PublishRevocationsStatus,
   RevocationEntry,
   RevocationResult,
   SupportedFormats,
@@ -520,7 +521,7 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
     request: PublishRevocationsRequest,
   ): Promise<PublishRevocationsResult> {
     if (request.entries.length === 0) {
-      return { status: 'published', published: {} };
+      return { status: PublishRevocationsStatus.PUBLISHED, published: {} };
     }
 
     const token = await this.tokenManager.getToken(context);
@@ -691,10 +692,10 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
       (hasPendingEndorsement || hasUnconfirmedCandidates) &&
       Object.keys(confirmed).length === 0
     ) {
-      return { status: 'pending', published: {} };
+      return { status: PublishRevocationsStatus.PENDING, published: {} };
     }
 
-    return { status: 'published', published: confirmed };
+    return { status: PublishRevocationsStatus.PUBLISHED, published: confirmed };
   }
 
   private async confirmLedgerFinality(

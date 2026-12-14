@@ -44,13 +44,18 @@ export interface PublishRevocationsRequest {
  * not finished yet (e.g. endorser flows or Credo's `wait` state); `jobId`,
  * when present, identifies the agent-side job to track.
  */
+export enum PublishRevocationsStatus {
+  PUBLISHED = 'published',
+  PENDING = 'pending',
+}
+
 export type PublishRevocationsResult =
   | {
-      readonly status: 'published';
+      readonly status: PublishRevocationsStatus.PUBLISHED;
       readonly published: Readonly<Record<string, readonly string[]>>;
     }
   | {
-      readonly status: 'pending';
+      readonly status: PublishRevocationsStatus.PENDING;
       readonly published: Readonly<Record<string, readonly string[]>>;
       readonly jobId?: string;
     };

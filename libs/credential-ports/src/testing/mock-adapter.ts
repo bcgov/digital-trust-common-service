@@ -14,6 +14,7 @@ import {
   PublishRevocationsRequest,
   PublishRevocationsResult,
   RevocationResult,
+  PublishRevocationsStatus,
 } from '../dto/revocation-result.dto';
 import { ConnectorType } from '../enums/connector-type.enum';
 import { CredentialFormat } from '../enums/credential-format.enum';
@@ -391,7 +392,10 @@ export class MockAdapter implements AgentAdapter {
     return this.execute(
       'publishRevocations',
       [context, request],
-      (): PublishRevocationsResult => ({ status: 'published', published: {} }),
+      (): PublishRevocationsResult => ({
+        status: PublishRevocationsStatus.PUBLISHED,
+        published: {},
+      }),
     );
   }
 

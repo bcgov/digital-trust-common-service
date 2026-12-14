@@ -3,6 +3,7 @@ import {
   CredentialFormat,
   ConnectionState,
   ConnectorUnavailableError,
+  PublishRevocationsStatus,
   SubmissionRejectedError,
   TimeoutError,
   ValidationError,
@@ -1144,7 +1145,10 @@ describe('TractionAdapter', () => {
     it('does not call Traction when there are no entries', async () => {
       await expect(
         adapter.publishRevocations(context, { entries: [] }),
-      ).resolves.toEqual({ status: 'published', published: {} });
+      ).resolves.toEqual({
+        status: PublishRevocationsStatus.PUBLISHED,
+        published: {},
+      });
       expect(mockRequest).not.toHaveBeenCalled();
     });
 
@@ -1229,7 +1233,7 @@ describe('TractionAdapter', () => {
       );
       expect(mockRequest).toHaveBeenCalledTimes(9);
       expect(result).toEqual({
-        status: 'published',
+        status: PublishRevocationsStatus.PUBLISHED,
         published: { 'rev-reg-1': ['1', '2'], 'rev-reg-2': ['3'] },
       });
     });
@@ -1282,7 +1286,7 @@ describe('TractionAdapter', () => {
         false,
       );
       expect(result).toEqual({
-        status: 'published',
+        status: PublishRevocationsStatus.PUBLISHED,
         published: { 'rev-reg-1': ['1'] },
       });
     });
@@ -1348,7 +1352,7 @@ describe('TractionAdapter', () => {
           ],
         }),
       ).resolves.toEqual({
-        status: 'published',
+        status: PublishRevocationsStatus.PUBLISHED,
         published: { 'rev-reg-1': ['7'] },
       });
       expect(mockRequest).not.toHaveBeenCalledWith(
@@ -1372,7 +1376,10 @@ describe('TractionAdapter', () => {
         adapter.publishRevocations(context, {
           entries: [{ statusListId: 'rev-reg-1', index: '1' }],
         }),
-      ).resolves.toEqual({ status: 'pending', published: {} });
+      ).resolves.toEqual({
+        status: PublishRevocationsStatus.PENDING,
+        published: {},
+      });
     });
 
     it('preserves confirmed entries when a credential-record lookup fails for another entry', async () => {
@@ -1406,7 +1413,7 @@ describe('TractionAdapter', () => {
           ],
         }),
       ).resolves.toEqual({
-        status: 'published',
+        status: PublishRevocationsStatus.PUBLISHED,
         published: { 'rev-reg-1': ['1'] },
       });
     });
@@ -1444,7 +1451,7 @@ describe('TractionAdapter', () => {
         maxRedirects: 0,
       });
       expect(result).toEqual({
-        status: 'published',
+        status: PublishRevocationsStatus.PUBLISHED,
         published: { 'rev-reg-1': ['1'] },
       });
     });
@@ -1467,7 +1474,10 @@ describe('TractionAdapter', () => {
         adapter.publishRevocations(context, {
           entries: [{ statusListId: 'rev-reg-1', index: '1' }],
         }),
-      ).resolves.toEqual({ status: 'pending', published: {} });
+      ).resolves.toEqual({
+        status: PublishRevocationsStatus.PENDING,
+        published: {},
+      });
     });
 
     it('throws ValidationError when Traction returns a malformed publish response', async () => {
