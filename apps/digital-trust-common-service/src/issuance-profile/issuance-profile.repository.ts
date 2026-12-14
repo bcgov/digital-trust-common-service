@@ -58,6 +58,16 @@ export class IssuanceProfileRepository {
     ).findOne({ where: { id } });
   }
 
+  public async findByIdForTenant(
+    tenantId: string,
+    id: string,
+    manager?: EntityManager,
+  ): Promise<IssuanceProfile | null> {
+    return await (
+      manager?.getRepository(IssuanceProfile) ?? this.repository
+    ).findOne({ where: { id, tenantId } });
+  }
+
   public async findForUpdate(
     tenantId: string,
     id: string,

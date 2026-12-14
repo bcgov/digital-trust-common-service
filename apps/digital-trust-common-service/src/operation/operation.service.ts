@@ -599,7 +599,10 @@ export class OperationService {
     }
     if (!isTerminalOperationState(operation.state)) {
       operation.result = null;
-    } else if (operation.state === OperationState.FAILED) {
+    } else if (
+      operation.state === OperationState.FAILED &&
+      operation.type !== OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH
+    ) {
       operation.result = this.failureResult(operation);
     }
     return operation;

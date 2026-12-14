@@ -1,15 +1,49 @@
+import { CredentialFormat } from '@app/credential-ports';
+
+import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
 import { OperationState } from '../operation/operation.entity';
 
 import {
   buildPublishRevocationsOperationRequest,
   normalizePublishRevocationsFilter,
+  planCredentialRevocationPublish,
   resolvePublishStatus,
+  resolveTargetPublishOutcome,
+  summarizePublishOutcomes,
+  TargetPublishStatus,
+  toPublishablePortFormat,
+} from './credential-revocation-publish.pure';
+import type {
+  PendingRevocationCredential,
+  PublishTarget,
 } from './credential-revocation-publish.pure';
 
 describe('credential-revocation-publish pure core', () => {
   const tenantId = '123e4567-e89b-12d3-a456-426614174001';
   const profileId = '123e4567-e89b-12d3-a456-426614174002';
+  const connectorId = '123e4567-e89b-12d3-a456-426614174004';
+  const secondConnectorId = '123e4567-e89b-12d3-a456-426614174005';
+
+  const makeCredential = (
+    id: string,
+    overrides: Partial<PendingRevocationCredential> & {
+      revRegId?: string | null;
+      credRevId?: string | null;
+    } = {},
+  ): PendingRevocationCredential => {
+    const { revRegId = 'rev-reg-1', credRevId = '1', ...rest } = overrides;
+    return {
+      id,
+      connectorId,
+      format: CredentialDefinitionFormat.ANONCREDS,
+      metadata: {
+        _issuance: { rev_reg_id: revRegId, cred_rev_id: credRevId },
+      },
+      connection: null,
+      ...rest,
+    };
+  };
 
   describe('normalizePublishRevocationsFilter', () => {
     it('maps an omitted profile to a null filter', () => {
@@ -61,6 +95,224 @@ describe('credential-revocation-publish pure core', () => {
           issuanceProfileId: profileId,
         }).body,
       ).toEqual({ issuance_profile_id: profileId });
+    });
+  });
+
+  describe('toPublishablePortFormat', () => {
+    it('maps AnonCreds to the port credential format', () => {
+      expect(
+        toPublishablePortFormat(CredentialDefinitionFormat.ANONCREDS),
+      ).toBe(CredentialFormat.AnonCreds);
+    });
+
+    it.each([
+      CredentialDefinitionFormat.SD_JWT,
+      CredentialDefinitionFormat.MDL,
+      CredentialDefinitionFormat.W3C_VC,
+    ])('returns null for unsupported format %s', (format) => {
+      expect(toPublishablePortFormat(format)).toBeNull();
+    });
+  });
+
+  describe('planCredentialRevocationPublish', () => {
+    it('groups entries per connector and passes the holder connection for notification', () => {
+      const plan = planCredentialRevocationPublish([
+        makeCredential('cred-1', {
+          connection: { externalConnectionId: 'acapy-conn-1' },
+        }),
+        makeCredential('cred-2', { revRegId: 'rev-reg-2', credRevId: '4' }),
+        makeCredential('cred-3', { connectorId: secondConnectorId }),
+      ]);
+
+      expect(plan.failures).toEqual([]);
+      expect(plan.targets).toEqual([
+        {
+          connectorId,
+          format: CredentialFormat.AnonCreds,
+          entries: [
+            {
+              credentialId: 'cred-1',
+              statusListId: 'rev-reg-1',
+              index: '1',
+              notifyConnectionId: 'acapy-conn-1',
+            },
+            { credentialId: 'cred-2', statusListId: 'rev-reg-2', index: '4' },
+          ],
+        },
+        {
+          connectorId: secondConnectorId,
+          format: CredentialFormat.AnonCreds,
+          entries: [
+            { credentialId: 'cred-3', statusListId: 'rev-reg-1', index: '1' },
+          ],
+        },
+      ]);
+    });
+
+    it('reports credentials without a recorded status list entry as failures', () => {
+      const plan = planCredentialRevocationPublish([
+        makeCredential('no-metadata', { metadata: {} }),
+        makeCredential('partial', { credRevId: null }),
+        makeCredential('non-revocable', { revRegId: null, credRevId: null }),
+      ]);
+
+      expect(plan.targets).toEqual([]);
+      expect(plan.failures).toEqual([
+        expect.objectContaining({
+          code: 'REVOCATION_IDENTIFIERS_MISSING',
+          credentialIds: ['no-metadata', 'partial'],
+        }),
+        expect.objectContaining({
+          code: 'REVOCATION_NOT_SUPPORTED',
+          credentialIds: ['non-revocable'],
+        }),
+      ]);
+    });
+
+    it('ignores formats that cannot be published', () => {
+      expect(
+        planCredentialRevocationPublish([
+          makeCredential('sd-jwt', {
+            format: CredentialDefinitionFormat.SD_JWT,
+          }),
+        ]),
+      ).toEqual({ targets: [], failures: [] });
+    });
+  });
+
+  describe('resolveTargetPublishOutcome', () => {
+    const target: PublishTarget = {
+      connectorId,
+      format: CredentialFormat.AnonCreds,
+      entries: [
+        { credentialId: 'cred-1', statusListId: 'rev-reg-1', index: '1' },
+        { credentialId: 'cred-2', statusListId: 'rev-reg-1', index: '2' },
+      ],
+    };
+
+    it('maps published entries back to credentials and ignores unrequested ones', () => {
+      expect(
+        resolveTargetPublishOutcome(target, {
+          'rev-reg-1': ['1', '7'],
+          'rev-reg-9': ['2'],
+        }),
+      ).toEqual({
+        status: TargetPublishStatus.PUBLISHED,
+        connectorId,
+        format: CredentialFormat.AnonCreds,
+        published: { 'rev-reg-1': ['1'] },
+        revokedCredentialIds: ['cred-1'],
+        unpublishedCredentialIds: ['cred-2'],
+      });
+    });
+  });
+
+  describe('summarizePublishOutcomes', () => {
+    const filter = { issuanceProfileId: null };
+
+    it('completes with zero published revocations for an empty outcome list', () => {
+      expect(summarizePublishOutcomes([], filter)).toEqual({
+        state: OperationState.COMPLETED,
+        publishedCount: 0,
+        result: { publishedCount: 0, published: {}, revokedCredentialIds: [] },
+      });
+    });
+
+    it('counts revoked credentials and merges registries across targets', () => {
+      const summary = summarizePublishOutcomes(
+        [
+          {
+            status: TargetPublishStatus.PUBLISHED,
+            connectorId,
+            format: CredentialFormat.AnonCreds,
+            published: { 'rev-reg-1': ['1'] },
+            revokedCredentialIds: ['cred-1'],
+            unpublishedCredentialIds: [],
+          },
+          {
+            status: TargetPublishStatus.PUBLISHED,
+            connectorId: secondConnectorId,
+            format: CredentialFormat.AnonCreds,
+            published: { 'rev-reg-1': ['2'] },
+            revokedCredentialIds: ['cred-2'],
+            unpublishedCredentialIds: [],
+          },
+        ],
+        { issuanceProfileId: profileId },
+      );
+
+      expect(summary).toEqual({
+        state: OperationState.COMPLETED,
+        publishedCount: 2,
+        result: {
+          publishedCount: 2,
+          published: { 'rev-reg-1': ['1', '2'] },
+          revokedCredentialIds: ['cred-1', 'cred-2'],
+          issuanceProfileId: profileId,
+        },
+      });
+    });
+
+    it('fails while preserving partial results, unpublished entries and plan failures', () => {
+      const summary = summarizePublishOutcomes(
+        [
+          {
+            status: TargetPublishStatus.PUBLISHED,
+            connectorId,
+            format: CredentialFormat.AnonCreds,
+            published: { 'rev-reg-1': ['1'] },
+            revokedCredentialIds: ['cred-1'],
+            unpublishedCredentialIds: ['cred-2'],
+          },
+          {
+            status: TargetPublishStatus.FAILED,
+            connectorId: secondConnectorId,
+            format: CredentialFormat.AnonCreds,
+            code: 'CONNECTOR_UNAVAILABLE',
+            message: 'down',
+            credentialIds: ['cred-3'],
+          },
+        ],
+        filter,
+        [
+          {
+            code: 'REVOCATION_IDENTIFIERS_MISSING',
+            message: 'missing',
+            credentialIds: ['cred-4'],
+          },
+        ],
+      );
+
+      expect(summary.state).toBe(OperationState.FAILED);
+      expect(summary.publishedCount).toBe(1);
+      expect(summary.result).toEqual({
+        code: 'REVOCATION_IDENTIFIERS_MISSING',
+        message: 'missing',
+        publishedCount: 1,
+        published: { 'rev-reg-1': ['1'] },
+        revokedCredentialIds: ['cred-1'],
+        failures: [
+          {
+            code: 'REVOCATION_IDENTIFIERS_MISSING',
+            message: 'missing',
+            credentialIds: ['cred-4'],
+          },
+          {
+            code: 'REVOCATION_NOT_PUBLISHED',
+            message: 'Connector did not publish these revocations',
+            credentialIds: ['cred-2'],
+            connectorId,
+            format: CredentialFormat.AnonCreds,
+          },
+          {
+            code: 'CONNECTOR_UNAVAILABLE',
+            message: 'down',
+            credentialIds: ['cred-3'],
+            connectorId: secondConnectorId,
+            format: CredentialFormat.AnonCreds,
+          },
+        ],
+      });
     });
   });
 

@@ -1059,10 +1059,6 @@ export interface paths {
          *     Returns a `credential.revocation-publish` operation. A response is 202 while
          *     publishing is in flight (poll `GET /operations/{operationId}`) and 200 once the
          *     operation is final.
-         *
-         *     Idempotency keys are scoped to the tenant and retained for 24 hours. Repeating
-         *     the same key with the same request body replays the original status and response
-         *     body. Reusing the key with a different body returns 409.
          */
         post: operations["publishRevocations"];
         delete?: never;
@@ -5014,7 +5010,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description The Idempotency-Key was already used with a different request body */
+            /** @description The Idempotency-Key was used with a different body or its response cannot be replayed */
             409: {
                 headers: {
                     [name: string]: unknown;

@@ -1287,6 +1287,33 @@ describe('OperationService', () => {
       },
     );
 
+    it('preserves structured failure results for revocation publish operations', async () => {
+      const result = {
+        code: 'CONNECTOR_UNAVAILABLE',
+        message: 'Connector failed',
+        publishedCount: 1,
+        published: { 'rev-reg-1': ['1'] },
+        failures: [
+          {
+            connectorId: 'conn-2',
+            format: 'anoncreds',
+            code: 'CONNECTOR_UNAVAILABLE',
+            message: 'Connector failed',
+          },
+        ],
+      };
+      mockFindByIdForTenant.mockResolvedValue(
+        buildOperation({
+          type: OPERATION_TYPE.CREDENTIAL_REVOCATION_PUBLISH,
+          state: OperationState.FAILED,
+          viewedAt: new Date('2026-01-02T00:00:00.000Z'),
+          result,
+        }),
+      );
+
+      expect((await service.getForTenant('t1', 'op-1')).result).toEqual(result);
+    });
+
     it('computes processing batch counters without saving the summary', async () => {
       mockFindByIdForTenant.mockResolvedValue(
         buildOperation({

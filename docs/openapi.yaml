@@ -1958,10 +1958,6 @@ paths:
         Returns a `credential.revocation-publish` operation. A response is 202 while
         publishing is in flight (poll `GET /operations/{operationId}`) and 200 once the
         operation is final.
-
-        Idempotency keys are scoped to the tenant and retained for 24 hours. Repeating
-        the same key with the same request body replays the original status and response
-        body. Reusing the key with a different body returns 409.
       tags: [Credentials]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1995,7 +1991,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The Idempotency-Key was already used with a different request body
+          description: The Idempotency-Key was used with a different body or its response cannot be replayed
           content:
             application/json:
               schema:
