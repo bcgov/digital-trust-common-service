@@ -353,8 +353,8 @@ rather than hardcoding `/api/v1`.
 ### API Documentation Strategy (Multi-Document)
 
 The API is organized into three audience-scoped surfaces. A single NestJS application generates
-three separate OpenAPI documents at runtime using `SwaggerModule.createDocument` with `include:`
-filters — one document per surface, all from the same codebase.
+the full OpenAPI document (`/api/docs`, raw JSON at `/api/docs/json`) and one document per surface
+at runtime (`swagger/swagger.service.ts`), all from the same codebase.
 
 | Surface | Swagger UI | Raw JSON | Audience |
 |---|---|---|---|
@@ -362,38 +362,35 @@ filters — one document per surface, all from the same codebase.
 | **Tenant Management** | `/api/docs/tenant` | `/api/docs/tenant/json` | Tenant administrators |
 | **Digital Credential Operations** | `/api/docs/dc` | `/api/docs/dc/json` | App developers / API consumers |
 
-Each document includes only the NestJS modules relevant to that audience:
+Each surface's document is the full document filtered to the operations carrying one of its tags,
+so a controller serving several audiences tags each route separately (`TenantController` does).
+Tag names follow `openapi.yaml`:
 
-```typescript
-// main.ts (simplified)
-const adminDoc = SwaggerModule.createDocument(app, adminConfig, {
-  include: [HealthModule, TenantsModule, AdminModule, AuthModule],
-});
-SwaggerModule.setup('api/docs/admin', app, adminDoc);
+| Surface | Tags |
+|---|---|
+| Platform Administration | Tenants, Admin, Webhook Ingestion |
+| Tenant Management | Auth, Tenant Settings, Tenant Users, Connectors, Credential Definitions, Issuance Profiles, Verification Profiles, Clients, Webhooks, Audit Logs, Events, Webhook Ingestion |
+| Digital Credential Operations | Credentials, Presentations, Connections, Operations, Discovery |
 
-const tenantDoc = SwaggerModule.createDocument(app, tenantConfig, {
-  include: [
-    TenantSettingsModule, TenantUsersModule, ConnectorsModule,
-    CredentialDefinitionsModule, ProfilesModule, ClientsModule,
-    WebhooksModule, LogsModule, AuditLogsModule, EventsModule,
-  ],
-});
-SwaggerModule.setup('api/docs/tenant', app, tenantDoc);
+Placement rules:
 
-const dcDoc = SwaggerModule.createDocument(app, dcConfig, {
-  include: [
-    CredentialsModule, PresentationsModule, ConnectionsModule,
-    OperationsModule, DiscoveryModule, WebhookIngestionModule,
-  ],
-});
-SwaggerModule.setup('api/docs/dc', app, dcDoc);
-```
+- Platform-level routes (tenant lifecycle, `/admin/*`, the role and scope catalogs) go in the admin
+  document. Those a tenant also uses on itself (reading or updating its tenant, the scope catalog)
+  carry a second tag that adds them to the tenant document.
+- Tenant-scoped configuration goes in the tenant document; runtime credential flows go in `dc`.
+- Webhook ingestion is connector setup, so it is listed for platform operators and tenants, not in
+  `dc`.
+- Routes tagged only `App`, `Health`, or `OIDC` (the root, health probes, and sign-in redirects)
+  appear in the full document only. `POST /oidc/token` is added to every document.
 
-Shared component schemas (`$ref` targets) are included automatically by `@nestjs/swagger`
-whenever they are referenced by an included module — no manual deduplication needed.
+In a surface's document, a route shared with another surface keeps only that surface's tag, so it
+is listed once, and component schemas no remaining route references are dropped. Tags come only
+from `@ApiTags` (`autoTagControllers` is off), so a new controller without a tag from these lists
+appears in no surface document; the app e2e suite fails when that happens.
 
-Swagger UI endpoints are disabled in production (`SWAGGER_ENABLED=false`). The raw JSON endpoints
-can be kept enabled separately (`SWAGGER_JSON_ENABLED=true`) for client codegen pipelines.
+Swagger UI and the raw JSON endpoints are toggled separately with `SWAGGER_ENABLED` and
+`SWAGGER_JSON_ENABLED`, for example to keep the JSON for client codegen pipelines without the UI.
+The Helm chart enables both by default, and no environment values file overrides them.
 
 The hand-authored `openapi.yaml` in this repository is the **design-time source of truth**.
 Generated specs from the running app should be structurally equivalent to it; divergence

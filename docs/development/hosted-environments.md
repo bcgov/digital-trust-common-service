@@ -37,7 +37,8 @@ client, so a person with no membership yet lands in the bootstrap tenant as
 
 ### Obtain an API client token in Swagger UI
 
-Open `/api/docs` (or an audience-specific Swagger UI), select **Authorize**, and
+Open `/api/docs` (or an audience-specific Swagger UI: `/api/docs/admin`,
+`/api/docs/tenant`, or `/api/docs/dc`), select **Authorize**, and
 enter the confidential API client's ID and secret under `oidcClientBasic`.
 Under **OIDC**, select `POST /oidc/token`, then **Try it out**, and enter the
 desired space-separated client scopes. Execute the request, then copy the

@@ -1,6 +1,7 @@
 import { PgBossService } from '@app/pg-boss';
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { OpenAPIObject } from '@nestjs/swagger';
 import { Test, TestingModule } from '@nestjs/testing';
 import request from 'supertest';
 import { App } from 'supertest/types';
@@ -87,6 +88,149 @@ describe('AppController (e2e)', () => {
     // this is a deterministic 200 (not a redirect) — pinned to catch a
     // regression if the global prefix ever starts swallowing the docs mount.
     return request(app.getHttpServer()).get('/api/docs').expect(200);
+  });
+
+  describe('audience Swagger docs', () => {
+    const HTTP_METHODS = [
+      'get',
+      'put',
+      'post',
+      'delete',
+      'options',
+      'head',
+      'patch',
+      'trace',
+    ] as const;
+    // Root, health, and sign-in routes are documented in the full doc only.
+    const FULL_DOC_ONLY_TAGS = ['App', 'Health', 'OIDC'];
+
+    const fetchDocs = async (): Promise<
+      Record<'full' | 'admin' | 'tenant' | 'dc', OpenAPIObject>
+    > => {
+      const fetchDoc = async (path: string): Promise<OpenAPIObject> =>
+        (await request(app.getHttpServer()).get(path).expect(200))
+          .body as OpenAPIObject;
+      const [full, admin, tenant, dc] = await Promise.all([
+        fetchDoc('/api/docs/json'),
+        fetchDoc('/api/docs/admin/json'),
+        fetchDoc('/api/docs/tenant/json'),
+        fetchDoc('/api/docs/dc/json'),
+      ]);
+      return { full, admin, tenant, dc };
+    };
+
+    // Keyed by `METHOD /path`, valued by the operation's tags.
+    const operationTags = (document: OpenAPIObject): Map<string, string[]> =>
+      new Map(
+        Object.entries(document.paths).flatMap(([path, item]) =>
+          HTTP_METHODS.flatMap((method) => {
+            const operation = item[method];
+            return operation
+              ? [
+                  [
+                    `${method.toUpperCase()} ${path}`,
+                    operation.tags ?? [],
+                  ] as const,
+                ]
+              : [];
+          }),
+        ),
+      );
+
+    it('lists every documented route in at least one audience doc', async () => {
+      const { full, admin, tenant, dc } = await fetchDocs();
+      const inAudienceDoc = new Set(
+        [admin, tenant, dc].flatMap((doc) => [...operationTags(doc).keys()]),
+      );
+
+      const missing = [...operationTags(full)]
+        .filter(
+          ([, tags]) => !tags.some((tag) => FULL_DOC_ONLY_TAGS.includes(tag)),
+        )
+        .map(([operation]) => operation)
+        .filter((operation) => !inAudienceDoc.has(operation));
+
+      expect(missing).toEqual([]);
+    });
+
+    it('places platform-admin, shared, and connector routes in the right docs', async () => {
+      const { full, admin, tenant, dc } = await fetchDocs();
+      const adminOperations = operationTags(admin);
+      const tenantOperations = operationTags(tenant);
+      const platformAdminOnly = [
+        'POST /api/v1/tenants',
+        'PATCH /api/v1/tenants/{id}/status',
+        'DELETE /api/v1/tenants/{id}',
+        'POST /api/v1/tenants/{id}/restore',
+      ];
+      const shared = [
+        'GET /api/v1/tenants/{id}',
+        'PATCH /api/v1/tenants/{id}',
+        'GET /api/v1/scopes',
+        'POST /api/v1/connectors/{connectorId}/webhooks/traction/topic/{topic}',
+      ];
+      const tenantRoleOperations = [
+        'GET /api/v1/tenants/{tenantId}/roles',
+        'PATCH /api/v1/tenants/{tenantId}/roles/{role}/scopes',
+        'DELETE /api/v1/tenants/{tenantId}/roles/{role}/scopes',
+      ];
+
+      expect(
+        platformAdminOnly.filter(
+          (operation) => !adminOperations.has(operation),
+        ),
+      ).toEqual([]);
+      expect(
+        platformAdminOnly.filter((operation) =>
+          tenantOperations.has(operation),
+        ),
+      ).toEqual([]);
+      expect(
+        shared.filter(
+          (operation) =>
+            !adminOperations.has(operation) || !tenantOperations.has(operation),
+        ),
+      ).toEqual([]);
+      expect(
+        tenantRoleOperations.filter(
+          (operation) => !tenantOperations.has(operation),
+        ),
+      ).toEqual([]);
+      expect(
+        tenantRoleOperations.filter((operation) =>
+          adminOperations.has(operation),
+        ),
+      ).toEqual([]);
+      expect(adminOperations.has('GET /api/v1/roles')).toBe(true);
+      expect(tenantOperations.has('GET /api/v1/roles')).toBe(false);
+      expect(
+        [...operationTags(dc).keys()].filter(
+          (operation) =>
+            operation.includes('/connectors') ||
+            operation.includes('/webhooks'),
+        ),
+      ).toEqual([]);
+      // Tags come from @ApiTags alone, so no class-name tag joins these.
+      expect(operationTags(full).get('GET /api/v1/tenants/{id}')).toEqual([
+        'Tenants',
+        'Tenant Settings',
+      ]);
+    });
+
+    it('keeps every schema an audience doc references', async () => {
+      const { admin, tenant, dc } = await fetchDocs();
+
+      for (const document of [admin, tenant, dc]) {
+        const schemas = document.components?.schemas ?? {};
+        const dangling = (
+          JSON.stringify(document).match(/#\/components\/schemas\/[^"]+/g) ?? []
+        )
+          .map((ref) => ref.slice('#/components/schemas/'.length))
+          .filter((name) => !(name in schemas));
+
+        expect(dangling).toEqual([]);
+      }
+    });
   });
 
   it('/admin/operations/stats (GET) 404s without the mandatory /api/v1 version segment', () => {

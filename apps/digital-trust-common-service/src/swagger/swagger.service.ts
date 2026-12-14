@@ -1,22 +1,17 @@
 import { APP_JWT_BEARER_SCHEME } from '@app/auth/constants/app-jwt-bearer.constants';
-import { INestApplication, Type } from '@nestjs/common';
+import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { DocumentBuilder, OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
+import {
+  DocumentBuilder,
+  OpenAPIObject,
+  PathItemObject,
+  PathsObject,
+  SwaggerDocumentOptions,
+  SwaggerModule,
+} from '@nestjs/swagger';
 import { Response } from 'express';
 
-import { AdminModule } from '../admin/admin.module';
-import { AuditLogModule } from '../audit-log/audit-log.module';
-import { AuthApiModule } from '../auth/auth-api.module';
 import { API_BASE_PATH } from '../common/constants/api-version.constants';
-import { ConnectionModule } from '../connection/connection.module';
-import { ConnectorModule } from '../connector/connector.module';
-import { CredentialActionModule } from '../credential/credential-action.module';
-import { CredentialDefinitionModule } from '../credential-definition/credential-definition.module';
-import { OAuthClientModule } from '../oauth-client/oauth-client.module';
-import { OperationModule } from '../operation/operation.module';
-import { TenantModule } from '../tenant/tenant.module';
-import { TenantUserModule } from '../tenant-user/tenant-user.module';
-import { WebhookIngestionModule } from '../webhook-ingestion/webhook-ingestion.module';
 
 const FULL_DOC_TITLE = 'Digital Credential Common Service API';
 
@@ -95,19 +90,148 @@ function addOidcTokenEndpoint(document: OpenAPIObject): OpenAPIObject {
   return document;
 }
 
+const HTTP_METHODS = [
+  'get',
+  'put',
+  'post',
+  'delete',
+  'options',
+  'head',
+  'patch',
+  'trace',
+] as const;
+
+const SCHEMA_REF_PREFIX = '#/components/schemas/';
+
+/**
+ * Tags come only from `@ApiTags`. Otherwise Nest tags every route of a
+ * controller without a class-level `@ApiTags` with the class name, adding a
+ * stray `Tenant` tag to TenantController's per-route tags.
+ */
+const DOCUMENT_OPTIONS: SwaggerDocumentOptions = { autoTagControllers: false };
+
+/**
+ * Keeps the operations carrying one of the audience's tags. A shared
+ * operation keeps only this audience's tags so it is listed once, and
+ * schemas the remaining operations no longer reach are dropped.
+ */
+function filterDocumentByTags(
+  document: OpenAPIObject,
+  tags: ReadonlySet<string>,
+): OpenAPIObject {
+  const paths: PathsObject = {};
+
+  for (const [path, pathItem] of Object.entries(document.paths)) {
+    const filtered: PathItemObject = { ...pathItem };
+    let operationCount = 0;
+
+    for (const method of HTTP_METHODS) {
+      const operation = pathItem[method];
+      if (!operation) {
+        continue;
+      }
+
+      const audienceTags = (operation.tags ?? []).filter((tag) =>
+        tags.has(tag),
+      );
+      if (audienceTags.length === 0) {
+        delete filtered[method];
+        continue;
+      }
+
+      filtered[method] = { ...operation, tags: audienceTags };
+      operationCount += 1;
+    }
+
+    if (operationCount > 0) {
+      paths[path] = filtered;
+    }
+  }
+
+  return pruneUnreachableSchemas({ ...document, paths });
+}
+
+/**
+ * Drops component schemas that no operation references, directly or through
+ * other schemas. Any string with the schema prefix counts as a reference,
+ * which covers `$ref` and `discriminator.mapping` values.
+ */
+function pruneUnreachableSchemas(document: OpenAPIObject): OpenAPIObject {
+  const schemas = document.components?.schemas;
+  if (!schemas) {
+    return document;
+  }
+
+  const reachable = new Set<string>();
+  const visit = (node: unknown): void => {
+    if (typeof node === 'string') {
+      if (!node.startsWith(SCHEMA_REF_PREFIX)) {
+        return;
+      }
+      const name = node.slice(SCHEMA_REF_PREFIX.length);
+      if (!reachable.has(name)) {
+        reachable.add(name);
+        visit(schemas[name]);
+      }
+      return;
+    }
+    if (typeof node === 'object' && node !== null) {
+      Object.values(node).forEach(visit);
+    }
+  };
+  visit(document.paths);
+
+  return {
+    ...document,
+    components: {
+      ...document.components,
+      schemas: Object.fromEntries(
+        Object.entries(schemas).filter(([name]) => reachable.has(name)),
+      ),
+    },
+  };
+}
+
+function createAudienceDocument(
+  app: INestApplication,
+  config: Omit<OpenAPIObject, 'paths'>,
+  tags: readonly string[],
+): OpenAPIObject {
+  return addOidcTokenEndpoint(
+    filterDocumentByTags(
+      SwaggerModule.createDocument(app, config, DOCUMENT_OPTIONS),
+      new Set(tags),
+    ),
+  );
+}
+
+/**
+ * Audience documents select operations by tag rather than by module, so a
+ * module serving several audiences can be split per route. Tag names follow
+ * docs/openapi.yaml, where Webhooks, Events and Discovery are designed but not
+ * built yet. Operations tagged only App, Health or OIDC stay in the full
+ * document; a controller with none of these tags is in no audience document.
+ */
 const swaggerApps = [
   {
     name: 'tenant',
     title: 'Tenant API',
-    description: 'API endpoints for tenant and tenant user management',
+    description:
+      'API endpoints tenant administrators use to manage their tenant: settings, users, roles and scopes, connectors, credential definitions, profiles, API clients, and audit logs',
     version: '1.0',
-    modules: [
-      TenantModule,
-      TenantUserModule,
-      AuthApiModule,
-      CredentialDefinitionModule,
-      AuditLogModule,
-      OAuthClientModule,
+    tags: [
+      'Auth',
+      'Tenant Settings',
+      'Tenant Users',
+      'Connectors',
+      'Credential Definitions',
+      'Issuance Profiles',
+      'Verification Profiles',
+      'Clients',
+      'Webhooks',
+      'Audit Logs',
+      'Events',
+      'Webhook Ingestion',
     ],
   },
   {
@@ -115,12 +239,12 @@ const swaggerApps = [
     title: 'Digital Credential Operations API',
     description: 'API endpoints for Digital Credential operations',
     version: '1.0',
-    modules: [
-      ConnectionModule,
-      CredentialActionModule,
-      ConnectorModule,
-      OperationModule,
-      WebhookIngestionModule,
+    tags: [
+      'Credentials',
+      'Presentations',
+      'Connections',
+      'Operations',
+      'Discovery',
     ],
   },
   {
@@ -129,7 +253,7 @@ const swaggerApps = [
     description:
       'Cross-tenant platform administration endpoints for platform operators and internal tooling',
     version: '1.0',
-    modules: [AdminModule],
+    tags: ['Tenants', 'Admin', 'Webhook Ingestion'],
   },
 ];
 
@@ -199,7 +323,7 @@ export class SwaggerService {
         swaggerApp.title,
         swaggerApp.description,
         swaggerApp.version,
-        swaggerApp.modules,
+        swaggerApp.tags,
       );
     }
   }
@@ -216,7 +340,7 @@ export class SwaggerService {
         swaggerApp.title,
         swaggerApp.description,
         swaggerApp.version,
-        swaggerApp.modules,
+        swaggerApp.tags,
       );
     }
   }
@@ -234,7 +358,7 @@ export class SwaggerService {
     ).build();
 
     const document = addOidcTokenEndpoint(
-      SwaggerModule.createDocument(app, config),
+      SwaggerModule.createDocument(app, config, DOCUMENT_OPTIONS),
     );
     SwaggerModule.setup('api/docs', app, document);
 
@@ -258,7 +382,9 @@ export class SwaggerService {
 
     const docToUse =
       document ||
-      addOidcTokenEndpoint(SwaggerModule.createDocument(app, config));
+      addOidcTokenEndpoint(
+        SwaggerModule.createDocument(app, config, DOCUMENT_OPTIONS),
+      );
 
     // Expose JSON endpoint
     app
@@ -277,16 +403,14 @@ export class SwaggerService {
     title: string,
     description: string,
     version: string,
-    modules: Array<Type<unknown>> = [TenantModule, TenantUserModule],
+    tags: readonly string[],
   ): void {
     const config = buildDocumentConfig(title, description, version, {
       includeAppJwtBearerAuth:
         name === 'admin' || name === 'tenant' || name === 'dc',
     });
 
-    const document = addOidcTokenEndpoint(
-      SwaggerModule.createDocument(app, config, { include: modules }),
-    );
+    const document = createAudienceDocument(app, config, tags);
 
     SwaggerModule.setup(`api/docs/${name}`, app, document);
 
@@ -296,7 +420,7 @@ export class SwaggerService {
       title,
       description,
       version,
-      modules,
+      tags,
       document,
     );
   }
@@ -310,7 +434,7 @@ export class SwaggerService {
     title: string,
     description: string,
     version: string,
-    modules: Array<Type<unknown>> = [TenantModule, TenantUserModule],
+    tags: readonly string[],
     document?: ReturnType<typeof SwaggerModule.createDocument>,
   ): void {
     const config = buildDocumentConfig(title, description, version, {
@@ -318,11 +442,7 @@ export class SwaggerService {
         name === 'admin' || name === 'tenant' || name === 'dc',
     });
 
-    const docToUse =
-      document ||
-      addOidcTokenEndpoint(
-        SwaggerModule.createDocument(app, config, { include: modules }),
-      );
+    const docToUse = document || createAudienceDocument(app, config, tags);
 
     // Expose JSON endpoint
     app
