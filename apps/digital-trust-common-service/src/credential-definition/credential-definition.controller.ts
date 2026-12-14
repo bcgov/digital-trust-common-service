@@ -34,6 +34,7 @@ import {
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
+  ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 import type { Response } from 'express';
@@ -64,6 +65,7 @@ import { CredentialDefinitionResponseDto } from './dto/credential-definition-res
 import { UpdateCredentialDefinitionDto } from './dto/update-credential-definition.dto';
 
 @SkipAutoAudit()
+@ApiTags('Credential Definitions')
 @ApiJwtAuth()
 @ApiExtraModels(
   CredentialDefinitionOptionsBase,

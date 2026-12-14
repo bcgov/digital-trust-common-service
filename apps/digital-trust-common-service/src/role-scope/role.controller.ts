@@ -11,7 +11,7 @@ import { RoleScopeService } from './role-scope.service';
  * Platform default role→scope mappings. Tenant-specific mappings live at
  * `/tenants/{tenantId}/roles`, since this route carries no tenant.
  */
-@ApiTags('admin')
+@ApiTags('Admin')
 @ApiJwtAuth()
 @Controller({ path: 'roles', version: API_VERSION })
 @UseGuards(JwtGuard)

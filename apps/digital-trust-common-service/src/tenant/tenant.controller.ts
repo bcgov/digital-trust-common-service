@@ -55,7 +55,7 @@ import { TenantStatusGuard } from './tenant-status.guard';
 import { PaginatedTenants, TenantService } from './tenant.service';
 
 @SkipAutoAudit()
-@ApiTags('tenant')
+@ApiTags('Tenants')
 @ApiJwtAuth()
 @UseGuards(JwtGuard, ScopeGuard, TenantStatusGuard)
 @Controller({ path: 'tenants', version: API_VERSION })

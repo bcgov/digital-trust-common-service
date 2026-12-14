@@ -29,6 +29,7 @@ import {
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
+  ApiTags,
   ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
@@ -43,6 +44,7 @@ import { ConnectorResponseDto } from './dto/connector-response.dto';
 import { CreateConnectorCredentialDto } from './dto/create-connector.dto';
 import { UpdateConnectorCredentialDto } from './dto/update-connector.dto';
 
+@ApiTags('Connectors')
 @ApiJwtAuth()
 @UseGuards(
   JwtGuard,

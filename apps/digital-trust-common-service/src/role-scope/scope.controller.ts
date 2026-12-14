@@ -14,7 +14,7 @@ import { RoleScopeService } from './role-scope.service';
  * scope-gated endpoint would still narrow it further. Any
  * authenticated principal may read it, including `readonly`.
  */
-@ApiTags('admin')
+@ApiTags('Admin')
 @ApiJwtAuth()
 @Controller({ path: 'scopes', version: API_VERSION })
 @UseGuards(JwtGuard)

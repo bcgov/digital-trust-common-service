@@ -31,6 +31,7 @@ import {
   ApiNoContentResponse,
   ApiNotFoundResponse,
   ApiOperation,
+  ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 
@@ -53,6 +54,7 @@ import { TenantUser, TenantUserRole } from './tenant-user.entity';
 import { TenantUserService } from './tenant-user.service';
 
 @SkipAutoAudit()
+@ApiTags('Tenant Users')
 @ApiJwtAuth()
 @UseGuards(
   JwtGuard,
