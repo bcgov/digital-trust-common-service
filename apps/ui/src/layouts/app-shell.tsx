@@ -5,6 +5,7 @@ import {
   FileStack,
   KeyRound,
   LayoutDashboard,
+  Link2,
   LogOut,
   Share2,
   UsersRound,
@@ -70,6 +71,12 @@ const NAV_ITEMS: {
     label: 'issuanceProfiles.title',
     icon: FileStack,
     scope: 'profiles:manage',
+  },
+  {
+    to: '/connections',
+    label: 'connections.title',
+    icon: Link2,
+    scope: 'connections:manage',
   },
   {
     to: '/api-clients',

@@ -184,8 +184,8 @@ export class ConnectionRepository {
       .createQueryBuilder('connection')
       .leftJoinAndSelect('connection.tenant', 'tenant')
       .where('connection.tenant_id = :tenantId', { tenantId })
-      .orderBy('connection.created_at', 'ASC')
-      .addOrderBy('connection.id', 'ASC');
+      .orderBy('connection.created_at', 'DESC')
+      .addOrderBy('connection.id', 'DESC');
 
     if (options.state) {
       qb.andWhere('connection.state = :state', { state: options.state });
@@ -200,7 +200,7 @@ export class ConnectionRepository {
     if (options.cursor) {
       // Use CAST(...) — TypeORM mishandles `:param::type` binding.
       qb.andWhere(
-        '(connection.created_at, connection.id) > (CAST(:cursorCreatedAt AS timestamptz), CAST(:cursorId AS uuid))',
+        '(connection.created_at, connection.id) < (CAST(:cursorCreatedAt AS timestamptz), CAST(:cursorId AS uuid))',
         {
           cursorCreatedAt: options.cursor.createdAt,
           cursorId: options.cursor.id,
