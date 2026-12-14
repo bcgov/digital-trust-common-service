@@ -13,7 +13,7 @@ import { API_VERSION } from '../common/constants/api-version.constants';
 import { AdminOperationsService } from './admin-operations.service';
 import { OperationStatsResponseDto } from './dto/operation-stats-response.dto';
 
-@ApiTags('admin')
+@ApiTags('Admin')
 @ApiJwtAuth()
 @Controller({ path: 'admin/operations', version: API_VERSION })
 @RequireRoles(PLATFORM_ADMIN_ROLE)

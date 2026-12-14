@@ -31,7 +31,7 @@ import { AdminRateLimitService } from './admin-rate-limit.service';
 import { RateLimitResetResponseDto } from './dto/rate-limit-reset-response.dto';
 import { RateLimitStatusResponseDto } from './dto/rate-limit-status-response.dto';
 
-@ApiTags('admin')
+@ApiTags('Admin')
 @ApiJwtAuth()
 @Controller({ path: 'admin/rate-limits', version: API_VERSION })
 @RequireRoles(PLATFORM_ADMIN_ROLE)

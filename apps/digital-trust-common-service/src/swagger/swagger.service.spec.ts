@@ -2,7 +2,7 @@ import 'reflect-metadata';
 
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { SwaggerModule } from '@nestjs/swagger';
+import { OpenAPIObject, SwaggerModule } from '@nestjs/swagger';
 import { Response } from 'express';
 
 /* eslint-disable @typescript-eslint/unbound-method */
@@ -46,51 +46,6 @@ jest.mock('@nestjs/swagger', () => {
   };
 });
 
-// Helper function to create module mocks from module paths
-const mockAppModules = (
-  modulePaths: string[],
-): Record<string, Record<string, jest.Mock>> => {
-  const mocks: Record<string, Record<string, jest.Mock>> = {};
-
-  modulePaths.forEach((modulePath) => {
-    const fileName = modulePath.split('/').pop() || '';
-    const baseName = fileName.replace(/\.module(\.ts)?$/, '');
-    const exportName =
-      baseName
-        .split('-')
-        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-        .join('') + 'Module';
-
-    mocks[modulePath] = {
-      [exportName]: jest.fn(),
-    };
-  });
-
-  return mocks;
-};
-
-// Mock all app modules
-const modulesToMock = [
-  '../tenant/tenant.module',
-  '../tenant-user/tenant-user.module',
-  '../auth/auth-api.module',
-  '../credential-definition/credential-definition.module',
-  '../connection/connection.module',
-  '../credential/credential-action.module',
-  '../oauth-client/oauth-client.module',
-  '../connector/connector.module',
-  '../operation/operation.module',
-  '../audit-log/audit-log.module',
-  '../admin/admin.module',
-];
-
-const modulesMock = mockAppModules(modulesToMock);
-
-// Apply each mock
-Object.entries(modulesMock).forEach(([modulePath, moduleExport]) => {
-  jest.mock(modulePath, () => moduleExport);
-});
-
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const { SwaggerService } = require('./swagger.service');
 
@@ -124,7 +79,15 @@ describe('SwaggerService', () => {
     (SwaggerModule.createDocument as jest.Mock).mockImplementation(() => ({
       openapi: '3.0.0',
       info: { title: 'Test API' },
-      paths: { '/existing': { get: { responses: {} } } },
+      // Tagged for every audience so each document keeps it.
+      paths: {
+        '/existing': {
+          get: {
+            tags: ['Admin', 'Tenant Settings', 'Credentials'],
+            responses: {},
+          },
+        },
+      },
       components: {
         securitySchemes: {
           existingBearer: { type: 'http', scheme: 'bearer' },
@@ -266,6 +229,179 @@ describe('SwaggerService', () => {
       expect(SwaggerModule.createDocument).toHaveBeenCalled();
       expect(SwaggerModule.setup).toHaveBeenCalledTimes(4);
       expect(mockHttpAdapterGet).toHaveBeenCalledTimes(4);
+    });
+  });
+
+  describe('audience documents', () => {
+    type JsonHandler = (
+      req: unknown,
+      res: { json: (body: unknown) => void },
+    ) => void;
+
+    const operation = (...tags: string[]): Record<string, unknown> =>
+      tags.length > 0 ? { tags, responses: {} } : { responses: {} };
+
+    // Both the UI and the JSON-only modes serve every document as JSON.
+    const servedDocuments = (): Record<string, OpenAPIObject> => {
+      const documents: Record<string, OpenAPIObject> = {};
+      for (const [path, handler] of mockHttpAdapterGet.mock.calls as Array<
+        [string, JsonHandler]
+      >) {
+        handler(null, {
+          json: (body: unknown): void => {
+            documents[path] = body as OpenAPIObject;
+          },
+        });
+      }
+      return documents;
+    };
+
+    const operationsOf = (document: OpenAPIObject): string[] =>
+      Object.entries(document.paths).flatMap(([path, item]) =>
+        Object.entries(item).map(([method, op]) => {
+          const tags = (op as { tags?: string[] }).tags ?? [];
+          return `${method.toUpperCase()} ${path} [${tags.join(', ')}]`;
+        }),
+      );
+
+    it.each([true, false])(
+      'lists each operation in the documents its tags select with UI enabled: %s',
+      (uiEnabled): void => {
+        mockConfigServiceGet.mockImplementation((key: string): string =>
+          key === 'SWAGGER_ENABLED' ? String(uiEnabled) : 'true',
+        );
+        (SwaggerModule.createDocument as jest.Mock).mockImplementation(() => ({
+          openapi: '3.0.0',
+          info: { title: 'Test API' },
+          paths: {
+            '/tenants': { post: operation('Tenants') },
+            '/tenants/{id}': {
+              get: operation('Tenants', 'Tenant Settings'),
+              patch: operation('Tenants', 'Tenant Settings'),
+            },
+            '/tenants/{id}/config': { patch: operation('Tenant Settings') },
+            '/connectors/{id}/webhooks': {
+              post: operation('Webhook Ingestion'),
+            },
+            '/credentials/offer': { post: operation('Credentials') },
+            '/health/live': { get: operation('Health') },
+            '/untagged': { get: operation() },
+          },
+        }));
+
+        SwaggerService.setupSwagger(mockApp, mockConfigService);
+        const documents = servedDocuments();
+
+        expect(operationsOf(documents['/api/docs/admin/json'])).toEqual([
+          'POST /tenants [Tenants]',
+          'GET /tenants/{id} [Tenants]',
+          'PATCH /tenants/{id} [Tenants]',
+          'POST /connectors/{id}/webhooks [Webhook Ingestion]',
+          'POST /oidc/token [OIDC]',
+        ]);
+        expect(operationsOf(documents['/api/docs/tenant/json'])).toEqual([
+          'GET /tenants/{id} [Tenant Settings]',
+          'PATCH /tenants/{id} [Tenant Settings]',
+          'PATCH /tenants/{id}/config [Tenant Settings]',
+          'POST /connectors/{id}/webhooks [Webhook Ingestion]',
+          'POST /oidc/token [OIDC]',
+        ]);
+        expect(operationsOf(documents['/api/docs/dc/json'])).toEqual([
+          'POST /credentials/offer [Credentials]',
+          'POST /oidc/token [OIDC]',
+        ]);
+        expect(operationsOf(documents['/api/docs/json'])).toEqual([
+          'POST /tenants [Tenants]',
+          'GET /tenants/{id} [Tenants, Tenant Settings]',
+          'PATCH /tenants/{id} [Tenants, Tenant Settings]',
+          'PATCH /tenants/{id}/config [Tenant Settings]',
+          'POST /connectors/{id}/webhooks [Webhook Ingestion]',
+          'POST /credentials/offer [Credentials]',
+          'GET /health/live [Health]',
+          'GET /untagged []',
+          'POST /oidc/token [OIDC]',
+        ]);
+      },
+    );
+
+    it('drops schemas that no remaining operation reaches', (): void => {
+      mockConfigServiceGet.mockImplementation(
+        (_key: string, defaultValue: unknown) => defaultValue,
+      );
+      (SwaggerModule.createDocument as jest.Mock).mockImplementation(() => ({
+        openapi: '3.0.0',
+        info: { title: 'Test API' },
+        paths: {
+          '/tenants': {
+            post: {
+              tags: ['Tenants'],
+              responses: {
+                '201': {
+                  description: 'Created',
+                  content: {
+                    'application/json': {
+                      schema: { $ref: '#/components/schemas/TenantDto' },
+                    },
+                  },
+                },
+              },
+            },
+          },
+          '/credential-definitions': {
+            post: {
+              tags: ['Credential Definitions'],
+              requestBody: {
+                content: {
+                  'application/json': {
+                    schema: {
+                      oneOf: [
+                        { $ref: '#/components/schemas/AnonCredsOptionsDto' },
+                      ],
+                      discriminator: {
+                        propertyName: 'format',
+                        mapping: {
+                          'sd-jwt': '#/components/schemas/SdJwtOptionsDto',
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+              responses: {},
+            },
+          },
+        },
+        components: {
+          schemas: {
+            TenantDto: {
+              type: 'object',
+              properties: {
+                config: { $ref: '#/components/schemas/TenantConfigDto' },
+              },
+            },
+            TenantConfigDto: { type: 'object' },
+            AnonCredsOptionsDto: { type: 'object' },
+            SdJwtOptionsDto: { type: 'object' },
+            UnusedDto: { type: 'object' },
+          },
+        },
+      }));
+
+      SwaggerService.setupSwagger(mockApp, mockConfigService);
+      const documents = servedDocuments();
+      const schemaNames = (path: string): string[] =>
+        Object.keys(documents[path].components?.schemas ?? {});
+
+      expect(schemaNames('/api/docs/admin/json')).toEqual([
+        'TenantDto',
+        'TenantConfigDto',
+      ]);
+      expect(schemaNames('/api/docs/tenant/json')).toEqual([
+        'AnonCredsOptionsDto',
+        'SdJwtOptionsDto',
+      ]);
+      expect(schemaNames('/api/docs/dc/json')).toEqual([]);
+      expect(schemaNames('/api/docs/json')).toHaveLength(5);
     });
   });
 

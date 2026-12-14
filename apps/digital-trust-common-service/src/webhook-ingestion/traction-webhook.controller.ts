@@ -101,7 +101,7 @@ const DROP_UNKNOWN_TOPIC = 'unknown_topic';
  * was enqueued or dropped — see docs/ARCHITECTURE.md, "Webhook ingestion
  * events". The payload itself is never a field on any of them.
  */
-@ApiTags('webhooks')
+@ApiTags('Webhook Ingestion')
 @UseGuards(ConnectorWebhookGuard)
 @Controller({
   // ACA-Py appends `/topic/{topic}/` to whatever webhook URL is registered

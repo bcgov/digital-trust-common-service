@@ -53,7 +53,7 @@ import { RoleScopeService } from './role-scope.service';
  * writes its own entry inside the write transaction, which also captures the
  * real actor and the revoked-session count.
  */
-@ApiTags('tenant-settings')
+@ApiTags('Tenant Settings')
 @ApiJwtAuth()
 @Controller({ path: 'tenants/:tenantId', version: API_VERSION })
 @UseGuards(

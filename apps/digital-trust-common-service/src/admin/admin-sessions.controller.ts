@@ -34,7 +34,7 @@ import { AdminSessionsService } from './admin-sessions.service';
 import { RevokeSessionsResponseDto } from './dto/revoke-sessions-response.dto';
 import { SetPlatformOperatorDto } from './dto/set-platform-operator.dto';
 
-@ApiTags('admin')
+@ApiTags('Admin')
 @ApiJwtAuth()
 @Controller({ path: 'admin/users', version: API_VERSION })
 @RequireRoles(PLATFORM_ADMIN_ROLE)

@@ -12,9 +12,11 @@ import { RoleScopeService } from './role-scope.service';
  * publishes the platform's full capability taxonomy. It sits behind the
  * global per-tenant rate limiter like every other route; a
  * scope-gated endpoint would still narrow it further. Any
- * authenticated principal may read it, including `readonly`.
+ * authenticated principal may read it, including `readonly`. It is in both
+ * the admin and tenant docs because tenants pick client and role scopes
+ * from it.
  */
-@ApiTags('admin')
+@ApiTags('Admin', 'Tenant Settings')
 @ApiJwtAuth()
 @Controller({ path: 'scopes', version: API_VERSION })
 @UseGuards(JwtGuard)

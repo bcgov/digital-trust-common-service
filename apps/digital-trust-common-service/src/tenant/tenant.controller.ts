@@ -54,8 +54,12 @@ import { TenantOnboardingService } from './onboarding/tenant-onboarding.service'
 import { TenantStatusGuard } from './tenant-status.guard';
 import { PaginatedTenants, TenantService } from './tenant.service';
 
+/**
+ * Tagged per route for the audience docs: tenant lifecycle routes are
+ * platform-admin only, settings routes are the tenant's own, and reading or
+ * updating a tenant serves both.
+ */
 @SkipAutoAudit()
-@ApiTags('tenant')
 @ApiJwtAuth()
 @UseGuards(JwtGuard, ScopeGuard, TenantStatusGuard)
 @Controller({ path: 'tenants', version: API_VERSION })
@@ -67,6 +71,7 @@ export class TenantController {
 
   @Post()
   @RequireRoles(PLATFORM_ADMIN_ROLE)
+  @ApiTags('Tenants')
   @ApiOperation({
     summary: 'Create a tenant',
     description:
@@ -105,6 +110,7 @@ export class TenantController {
 
   @Patch(':id')
   @RequireScopes(TENANT_SUPERUSER_SCOPE)
+  @ApiTags('Tenants', 'Tenant Settings')
   @ApiOperation({
     summary: 'Update a tenant',
     description:
@@ -149,6 +155,7 @@ export class TenantController {
 
   @Patch(':id/config')
   @RequireScopes(TENANT_SUPERUSER_SCOPE)
+  @ApiTags('Tenant Settings')
   @ApiOperation({
     summary: 'Update tenant configuration',
     description:
@@ -199,6 +206,7 @@ export class TenantController {
 
   @Patch(':id/status')
   @RequireRoles(PLATFORM_ADMIN_ROLE)
+  @ApiTags('Tenants')
   @ApiOperation({
     summary: 'Update tenant status',
     description:
@@ -238,6 +246,7 @@ export class TenantController {
   }
 
   @Get()
+  @ApiTags('Tenants')
   @ApiOperation({
     summary: 'List accessible tenants',
     description:
@@ -289,6 +298,7 @@ export class TenantController {
   }
 
   @Get(':id')
+  @ApiTags('Tenants', 'Tenant Settings')
   @ApiOperation({
     summary: 'Fetch a tenant by id',
     description:
@@ -324,6 +334,7 @@ export class TenantController {
 
   @Get(':id/onboarding')
   @RequireScopes(TENANT_SUPERUSER_SCOPE)
+  @ApiTags('Tenant Settings')
   @ApiOperation({ summary: 'Get tenant onboarding progress' })
   @ApiParam({ name: 'id', description: 'Tenant identifier', format: 'uuid' })
   @ApiOkResponse({
@@ -347,6 +358,7 @@ export class TenantController {
   }
 
   @Get('slug/:slug')
+  @ApiTags('Tenants')
   @ApiOperation({
     summary: 'Fetch a tenant by slug',
     description:
@@ -382,6 +394,7 @@ export class TenantController {
 
   @Delete(':id')
   @RequireRoles(PLATFORM_ADMIN_ROLE)
+  @ApiTags('Tenants')
   @ApiOperation({
     summary: 'Delete a tenant',
     description: 'Soft deletes a tenant. Requires platform-admin privileges.',
@@ -401,6 +414,7 @@ export class TenantController {
 
   @Post(':id/restore')
   @RequireRoles(PLATFORM_ADMIN_ROLE)
+  @ApiTags('Tenants')
   @ApiOperation({
     summary: 'Restore a soft-deleted tenant',
     description:

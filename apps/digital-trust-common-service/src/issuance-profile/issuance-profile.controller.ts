@@ -31,6 +31,7 @@ import {
   ApiNoContentResponse,
   ApiOkResponse,
   ApiQuery,
+  ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 
@@ -52,6 +53,7 @@ import { IssuanceProfileStatus } from './issuance-profile.entity';
 import { IssuanceProfileService } from './issuance-profile.service';
 
 @SkipAutoAudit()
+@ApiTags('Issuance Profiles')
 @ApiJwtAuth()
 @UseGuards(
   JwtGuard,

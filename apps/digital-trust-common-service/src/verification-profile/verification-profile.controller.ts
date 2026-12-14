@@ -27,6 +27,7 @@ import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiQuery,
+  ApiTags,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
 
@@ -47,6 +48,7 @@ import { VerificationProfileStatus } from './verification-profile.entity';
 import { VerificationProfileService } from './verification-profile.service';
 
 @SkipAutoAudit()
+@ApiTags('Verification Profiles')
 @ApiJwtAuth()
 @UseGuards(
   JwtGuard,
