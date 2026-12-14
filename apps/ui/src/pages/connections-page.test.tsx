@@ -534,6 +534,54 @@ describe('ConnectionsPage', () => {
     },
   );
 
+  it.each([
+    {
+      expiry: '2099-01-01T00:00:00.000Z',
+      expected: 'https://service.example.test/short',
+    },
+    {
+      expiry: '2000-01-01T00:00:00.000Z',
+      expected: 'https://agent.example.test/original',
+    },
+  ])(
+    'uses the correct saved invitation URL for expiry $expiry',
+    async ({ expiry, expected }) => {
+      server.use(
+        http.get(`${API_BASE_PATH}/tenants/:id/connections`, () =>
+          HttpResponse.json({
+            data: [
+              {
+                ...mockConnections[0],
+                metadata: {
+                  invitationId: 'invitation-1',
+                  invitationUrl: 'https://agent.example.test/original',
+                  shortInvitationUrl: 'https://service.example.test/short',
+                  shortInvitationExpiresAt: expiry,
+                },
+              },
+            ],
+            pagination: { has_more: false, next_cursor: null },
+          }),
+        ),
+      );
+      await renderPage();
+      await userEvent.click(
+        await screen.findByRole('button', { name: 'Single use' }),
+      );
+      const dialog = await screen.findByRole('dialog', { name: 'Invitation' });
+      expect(
+        within(dialog).getByRole('textbox', { name: 'Invitation URL' }),
+      ).toHaveValue(expected);
+      await waitFor(() =>
+        expect(generateQr).toHaveBeenCalledWith(expected, {
+          width: 256,
+          margin: 4,
+          errorCorrectionLevel: 'L',
+        }),
+      );
+    },
+  );
+
   it('allows loading more when a page has no DIDComm v1 connections', async () => {
     server.use(
       http.get(`${API_BASE_PATH}/tenants/:id/connections`, ({ request }) => {
@@ -1174,7 +1222,12 @@ describe('ConnectionsPage', () => {
       name: 'Invitation URL',
     });
     const url = (urlField as HTMLInputElement).value;
-    expect(url).toMatch(/^https:\/\/wallet\.example\.test\/invite\//);
+    expect(url).toContain(`/api/v1/tenants/${tenantId}/short-invitations/`);
+    expect(
+      within(result).getByText(
+        'Short invitation links expire 24 hours after creation.',
+      ),
+    ).toBeVisible();
     expect(posted).toHaveBeenCalledExactlyOnceWith(
       `/tenants/${tenantId}/connections`,
       { connector_id: 'default', metadata: { label: 'Demo issuer' } },

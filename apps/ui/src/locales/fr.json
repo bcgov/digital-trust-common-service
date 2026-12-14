@@ -397,6 +397,8 @@
       "creating": "Création de l'invitation...",
       "created": "Invitation créée",
       "share": "Scannez ce code QR avec un portefeuille compatible ou partagez l'URL de l'invitation.",
+      "shortUrlExpiry": "Les liens d'invitation courts expirent 24 heures après leur création.",
+      "shortUrlExpired": "Le lien court a expiré. L'URL d'invitation d'origine est affichée à la place.",
       "url": "URL de l'invitation",
       "copy": "Copier l'URL de l'invitation",
       "copied": "URL de l'invitation copiée.",

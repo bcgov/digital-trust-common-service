@@ -4,6 +4,19 @@ Register credential definitions, create issuance profiles, offer credentials and
 
 Back to the [developer guide](../DEVELOPER.md).
 
+## Connection invitation links
+
+Creating a DIDComm connection invitation returns the original `invitation_url`
+and a separate `short_invitation_url` with `short_invitation_expires_at` in the
+operation result. The short URL is built from `APP_PUBLIC_URL` and resolves
+without authentication to the invitation JSON; anyone with the link can read
+the invitation. It expires after 24 hours and can be revoked sooner when the
+connection's invitation is removed. Connection metadata retains the short URL
+and expiry while the invitation remains available. The UI uses the short URL
+for its QR code and falls back to the original URL after expiry or for older
+invitations. API clients accepting an invitation should use the original URL.
+`APP_PUBLIC_URL` must be reachable by the wallet resolving the link.
+
 ## AnonCreds credential-definition registration
 
 `POST /api/v1/tenants/{tenantId}/credential-definitions` now accepts

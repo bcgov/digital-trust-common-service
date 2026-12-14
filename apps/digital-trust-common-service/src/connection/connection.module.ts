@@ -13,6 +13,8 @@ import { ConnectionController } from './connection.controller';
 import { Connection } from './connection.entity';
 import { ConnectionRepository } from './connection.repository';
 import { ConnectionService } from './connection.service';
+import { ShortInvitationController } from './short-invitation.controller';
+import { ShortInvitationService } from './short-invitation.service';
 
 @Module({
   imports: [
@@ -25,8 +27,8 @@ import { ConnectionService } from './connection.service';
     TenantStatusModule,
     RateLimitModule,
   ],
-  controllers: [ConnectionController],
-  providers: [ConnectionService, ConnectionRepository],
+  controllers: [ConnectionController, ShortInvitationController],
+  providers: [ConnectionService, ConnectionRepository, ShortInvitationService],
   exports: [ConnectionService, ConnectionRepository],
 })
 export class ConnectionModule {}

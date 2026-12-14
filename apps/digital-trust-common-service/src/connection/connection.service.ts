@@ -42,6 +42,7 @@ import {
 } from './connection.entity';
 import { ConnectionRepository } from './connection.repository';
 import { CreateConnectionDto } from './dto/create-connection.dto';
+import { ShortInvitationService } from './short-invitation.service';
 
 /**
  * Maps the connector-reported connection state (the ConnectionPort's
@@ -108,6 +109,7 @@ export class ConnectionService {
     private readonly operationService: OperationService,
     private readonly jobsService: JobsService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly shortInvitations: ShortInvitationService,
   ) {}
 
   /**
@@ -233,11 +235,22 @@ export class ConnectionService {
       multiUse,
     });
 
-    await this.applyInvitationResult(created.id, invitation, multiUse);
+    const shortInvitation = this.shortInvitations.create(
+      created.tenantId,
+      invitation.invitationUrl,
+    );
+    await this.applyInvitationResult(
+      created.id,
+      invitation,
+      shortInvitation,
+      multiUse,
+    );
 
     return {
       connection_id: created.id,
       invitation_url: invitation.invitationUrl,
+      short_invitation_url: shortInvitation.url,
+      short_invitation_expires_at: shortInvitation.expiresAt,
     };
   }
 
@@ -265,6 +278,7 @@ export class ConnectionService {
   private async applyInvitationResult(
     connectionId: string,
     invitation: Invitation,
+    shortInvitation: { code: string; expiresAt: string; url: string },
     multiUse?: boolean,
   ): Promise<Connection> {
     const connection = await this.connectionRepository.findById(connectionId);
@@ -283,6 +297,9 @@ export class ConnectionService {
       ...connection.metadata,
       invitationUrl: invitation.invitationUrl,
       invitationId: invitation.invitationId,
+      shortInvitationCode: shortInvitation.code,
+      shortInvitationExpiresAt: shortInvitation.expiresAt,
+      shortInvitationUrl: shortInvitation.url,
       // Distinguishes a reusable multi-use invitation template (never itself
       // a specific party's connection) from a single-use invitation's own
       // connection row, for applyConnectionOutcome's create-vs-update choice.
@@ -701,6 +718,9 @@ export class ConnectionService {
     const metadata = { ...(template.metadata ?? {}) };
     delete metadata.invitationUrl;
     delete metadata.invitationId;
+    delete metadata.shortInvitationCode;
+    delete metadata.shortInvitationExpiresAt;
+    delete metadata.shortInvitationUrl;
 
     const created = await this.connectionRepository.create(
       {

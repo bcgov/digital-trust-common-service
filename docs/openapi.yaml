@@ -2160,8 +2160,12 @@ paths:
         if none is configured, the tenant must have exactly one active connector.
 
         Both modes return an Operation with `type: connection.create`. The `result` object
-        indicates the mode: it contains `invitation_url` when creating, or `connection_id` + `state`
-        when accepting.
+        indicates the mode: creation returns `connection_id`, the original
+        `invitation_url`, `short_invitation_url`, and
+        `short_invitation_expires_at`. Acceptance returns `connection_id` and `state`.
+        The short URL returns the invitation JSON without authentication, expires
+        after 24 hours, and may be revoked earlier when the invitation is removed.
+        The original URL remains the supported input for accepting an invitation.
       tags: [Connections]
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -2185,6 +2189,8 @@ paths:
                 updated_at: "2025-01-15T10:30:00.000Z"
                 result:
                   invitation_url: "https://..."
+                  short_invitation_url: "https://service.example.test/api/v1/tenants/tenant-id/short-invitations/code"
+                  short_invitation_expires_at: "2025-01-16T10:30:00.000Z"
                   connection_id: "uuid"
         "400":
           description: Invalid request or connector_id does not identify an active connector in this tenant
@@ -2238,6 +2244,41 @@ paths:
                         type: array
                         items:
                           $ref: "#/components/schemas/Connection"
+
+  /api/v1/tenants/{tenantId}/short-invitations/{code}:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - name: code
+        in: path
+        required: true
+        schema:
+          type: string
+    get:
+      operationId: resolveShortInvitation
+      summary: Resolve a short invitation link
+      description: |
+        Public bearer link returning the DIDComm out-of-band invitation JSON.
+        Links expire 24 hours after creation and may be revoked earlier when
+        the underlying invitation is removed.
+      security: []
+      tags: [Connections]
+      responses:
+        "200":
+          description: The invitation JSON
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: Always `no-store`.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: true
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "410":
+          description: The short invitation link has expired.
 
   /api/v1/tenants/{tenantId}/connections/{connectionId}:
     parameters:

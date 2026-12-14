@@ -35,7 +35,7 @@ export function CreateInvitationDialog({
   const [label, setLabel] = useState('');
   const [multiUse, setMultiUse] = useState(false);
   const invitation = useCreateInvitation(tenantId);
-  const url = invitation.data;
+  const url = invitation.data?.url;
   const canCreate =
     !canReadConnectors ||
     (connectors.isSuccess &&
@@ -85,7 +85,11 @@ export function CreateInvitationDialog({
       }
     >
       {url ? (
-        <InvitationContent url={url} />
+        <InvitationContent
+          url={url}
+          shortUrl={invitation.data?.shortUrl}
+          expiresAt={invitation.data?.shortExpiresAt}
+        />
       ) : (
         <>
           {canReadConnectors && connectors.isLoading && (

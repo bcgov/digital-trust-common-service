@@ -357,7 +357,7 @@ describe('ConnectionRepository', () => {
         metadata: () => string;
       };
       expect(patch.metadata()).toBe(
-        `COALESCE("metadata", '{}'::jsonb) - 'invitationId' - 'invitationUrl' - 'multiUse'`,
+        `COALESCE("metadata", '{}'::jsonb) - 'invitationId' - 'invitationUrl' - 'multiUse' - 'shortInvitationCode' - 'shortInvitationExpiresAt' - 'shortInvitationUrl'`,
       );
     });
 

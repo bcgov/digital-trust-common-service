@@ -32,6 +32,7 @@ import {
 import { ConnectionRepository } from './connection.repository';
 import { ConnectionService } from './connection.service';
 import { CreateConnectionDto } from './dto/create-connection.dto';
+import { ShortInvitationService } from './short-invitation.service';
 
 describe('ConnectionService', () => {
   let service: ConnectionService;
@@ -170,6 +171,16 @@ describe('ConnectionService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ConnectionService,
+        {
+          provide: ShortInvitationService,
+          useValue: {
+            create: jest.fn().mockReturnValue({
+              code: 'short-code',
+              expiresAt: '2026-01-02T00:00:00.000Z',
+              url: 'https://service.example.test/short',
+            }),
+          },
+        },
         { provide: JobsService, useValue: { sendInTransaction } },
         { provide: EventEmitter2, useValue: { emit: eventEmit } },
         {
@@ -681,6 +692,8 @@ describe('ConnectionService', () => {
         {
           connection_id: mockConnection.id,
           invitation_url: 'https://traction.example.test/invite',
+          short_invitation_url: 'https://service.example.test/short',
+          short_invitation_expires_at: '2026-01-02T00:00:00.000Z',
         },
       );
       expect(result).toEqual(
@@ -797,6 +810,9 @@ describe('ConnectionService', () => {
           key: 'value',
           invitationId: 'attacker-invi-1',
           invitationUrl: 'https://attacker.example.test/invite',
+          shortInvitationCode: 'attacker-code',
+          shortInvitationUrl: 'https://attacker.example.test/short',
+          shortInvitationExpiresAt: '2099-01-01T00:00:00.000Z',
           multiUse: true,
         },
       };
@@ -1508,6 +1524,9 @@ describe('ConnectionService', () => {
         metadata: {
           invitationId: 'invi-1',
           invitationUrl: 'https://example.com/invite',
+          shortInvitationCode: 'short-code',
+          shortInvitationUrl: 'https://example.com/short',
+          shortInvitationExpiresAt: '2099-01-01T00:00:00.000Z',
           multiUse: true,
         },
       };

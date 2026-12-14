@@ -50,6 +50,20 @@ export class ConnectionRepository {
     return this.repository.findOne({ where: { id, tenantId } });
   }
 
+  public async findByShortInvitationCode(
+    tenantId: string,
+    code: string,
+  ): Promise<Connection | null> {
+    return this.repository.findOne({
+      where: {
+        tenantId,
+        metadata: Raw((alias) => `${alias} ->> 'shortInvitationCode' = :code`, {
+          code,
+        }),
+      },
+    });
+  }
+
   public async reconcile(
     tenantId: string,
     id: string,
@@ -268,7 +282,7 @@ export class ConnectionRepository {
         ...(clearInvitationMetadata
           ? {
               metadata: () =>
-                `COALESCE("metadata", '{}'::jsonb) - 'invitationId' - 'invitationUrl' - 'multiUse'`,
+                `COALESCE("metadata", '{}'::jsonb) - 'invitationId' - 'invitationUrl' - 'multiUse' - 'shortInvitationCode' - 'shortInvitationExpiresAt' - 'shortInvitationUrl'`,
             }
           : {}),
       },

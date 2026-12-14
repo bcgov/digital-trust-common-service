@@ -853,6 +853,10 @@ export const handlers = [
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
       const invitationUrl = `https://wallet.example.test/invite/${id}`;
+      const shortInvitationUrl = `${window.location.origin}${API_BASE_PATH}/tenants/${String(params.id)}/short-invitations/${id}`;
+      const shortInvitationExpiresAt = new Date(
+        Date.now() + 24 * 60 * 60 * 1000,
+      ).toISOString();
       connections.push({
         id,
         tenant_id: String(params.id),
@@ -864,6 +868,8 @@ export const handlers = [
           ...body.metadata,
           invitationId: id,
           invitationUrl,
+          shortInvitationUrl,
+          shortInvitationExpiresAt,
           multiUse: body.metadata?.multiUse === true,
         },
         created_at: now,
@@ -877,8 +883,38 @@ export const handlers = [
         steps: [],
         created_at: now,
         updated_at: now,
-        result: { connection_id: id, invitation_url: invitationUrl },
+        result: {
+          connection_id: id,
+          invitation_url: invitationUrl,
+          short_invitation_url: shortInvitationUrl,
+          short_invitation_expires_at: shortInvitationExpiresAt,
+        },
       });
+    },
+  ),
+  http.get(
+    `${API_BASE_PATH}/tenants/:id/short-invitations/:code`,
+    ({ params }) => {
+      const invitation = connections.find(
+        (connection) =>
+          connection.tenant_id === params.id &&
+          connection.metadata?.invitationId === params.code,
+      );
+      if (!invitation) return new HttpResponse(null, { status: 404 });
+      const expiresAt = invitation.metadata?.shortInvitationExpiresAt;
+      if (
+        typeof expiresAt !== 'string' ||
+        Date.parse(expiresAt) <= Date.now()
+      ) {
+        return new HttpResponse(null, { status: 410 });
+      }
+      return HttpResponse.json(
+        {
+          '@id': params.code,
+          '@type': 'https://didcomm.org/out-of-band/1.1/invitation',
+        },
+        { headers: { 'Cache-Control': 'no-store' } },
+      );
     },
   ),
   // Envelope, scoped by tenant like the API. Mutations answer statically;
