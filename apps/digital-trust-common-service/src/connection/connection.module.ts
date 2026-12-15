@@ -5,6 +5,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { AdapterRegistryModule } from '../adapter-registry/adapter-registry.module';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { DecoderModule } from '../common/decoder/decoder.module';
+import { ShortLinkModule } from '../common/short-link/short-link.module';
 import { JobsModule } from '../jobs/jobs.module';
 import { OperationModule } from '../operation/operation.module';
 import { RateLimitModule } from '../rate-limit/rate-limit.module';
@@ -24,6 +25,7 @@ import { ShortInvitationService } from './invitation/short-invitation.service';
     AuditLogModule,
     AuthModule,
     DecoderModule,
+    ShortLinkModule,
     OperationModule,
     JobsModule,
     TenantStatusModule,

@@ -10,6 +10,9 @@ import { AdapterRegistry } from '../../adapter-registry/adapter-registry.service
 import { DomainAuditService } from '../../audit-log/domain-audit.service';
 import { OobUrlDecoder } from '../../common/decoder/decoders/oob-url.decoder';
 import { UrlDecoderRegistry } from '../../common/decoder/url-decoder.registry';
+import { ShortLink } from '../../common/short-link/short-link.entity';
+import { ShortLinkRepository } from '../../common/short-link/short-link.repository';
+import { ShortLinkService } from '../../common/short-link/short-link.service';
 import { JobsService } from '../../jobs/jobs.service';
 import { OperationState } from '../../operation/operation.entity';
 import { OperationService } from '../../operation/operation.service';
@@ -29,12 +32,15 @@ import { ShortInvitationService } from './short-invitation.service';
 describe('short invitation lookup (integration)', () => {
   let dataSource: DataSource;
   let repository: ConnectionRepository;
+  let linkRepository: ShortLinkRepository;
+  let links: ShortLinkService;
+  let storedLink: ShortLink;
   let tenants: Tenant[];
 
   beforeAll(async () => {
     dataSource = new DataSource({
       ...AppDataSource.options,
-      entities: [...SEED_ENTITIES],
+      entities: [...SEED_ENTITIES, ShortLink],
     });
     await dataSource.initialize();
     const tenantRepository = dataSource.getRepository(Tenant);
@@ -48,13 +54,23 @@ describe('short invitation lookup (integration)', () => {
     );
     const connections = dataSource.getRepository(Connection);
     repository = new ConnectionRepository(connections);
+    linkRepository = new ShortLinkRepository(
+      dataSource.getRepository(ShortLink),
+    );
+    links = new ShortLinkService(linkRepository);
+    storedLink = await links.create(
+      tenants[0].id,
+      'https://issuer.example.test/interaction',
+      new Date(Date.now() + 86400000),
+    );
     await connections.save(
       connections.create({
         tenantId: tenants[0].id,
         connectorType: ConnectorType.TRACTION,
         protocol: ConnectionProtocol.DIDCOMM_V1,
         state: ConnectionState.INVITED,
-        metadata: { shortInvitationCode: 'test-code' },
+        invitationShortLinkId: storedLink.id,
+        metadata: {},
       }),
     );
   });
@@ -72,15 +88,21 @@ describe('short invitation lookup (integration)', () => {
     }
   });
 
-  it('finds only the matching code in the owning tenant', async () => {
+  it('finds only the matching code and connection link in the owning tenant', async () => {
     await expect(
-      repository.findByShortInvitationCode(tenants[0].id, 'test-code'),
-    ).resolves.toMatchObject({ tenantId: tenants[0].id });
+      linkRepository.findByCode(tenants[0].id, storedLink.code),
+    ).resolves.toMatchObject({ id: storedLink.id });
     await expect(
-      repository.findByShortInvitationCode(tenants[1].id, 'test-code'),
+      linkRepository.findByCode(tenants[1].id, storedLink.code),
     ).resolves.toBeNull();
     await expect(
-      repository.findByShortInvitationCode(tenants[0].id, 'other-code'),
+      repository.findByInvitationShortLinkId(tenants[0].id, storedLink.id),
+    ).resolves.toMatchObject({ tenantId: tenants[0].id });
+    await expect(
+      repository.findByInvitationShortLinkId(tenants[1].id, storedLink.id),
+    ).resolves.toBeNull();
+    await expect(
+      repository.findByInvitationShortLinkId(tenants[0].id, randomUUID()),
     ).resolves.toBeNull();
   });
 
@@ -92,15 +114,12 @@ describe('short invitation lookup (integration)', () => {
       await runner.query('SET LOCAL enable_seqscan = off');
       const plan: unknown = await runner.query(
         `EXPLAIN (FORMAT JSON)
-         SELECT * FROM connection
-         WHERE tenant_id = $1 AND metadata ->> 'shortInvitationCode' = $2`,
-        [tenants[0].id, 'test-code'],
+         SELECT * FROM short_link WHERE tenant_id = $1 AND code = $2`,
+        [tenants[0].id, storedLink.code],
       );
       const serialized = JSON.stringify(plan);
-      expect(serialized).toContain('idx_connection_tenant_short_invitation');
-      expect(serialized).toMatch(
-        /"Index Cond":"[^"]*tenant_id[^"]*shortInvitationCode/,
-      );
+      expect(serialized).toContain('uq_short_link_tenant_code');
+      expect(serialized).toMatch(/"Index Cond":"[^"]*tenant_id[^"]*code/);
     } finally {
       await runner.rollbackTransaction();
       await runner.release();
@@ -120,6 +139,7 @@ describe('short invitation lookup (integration)', () => {
       repository,
       new ConfigService({ APP_PUBLIC_URL: 'https://service.example.test' }),
       new UrlDecoderRegistry([new OobUrlDecoder()]),
+      links,
     );
     const module = await Test.createTestingModule({
       providers: [
@@ -195,17 +215,22 @@ describe('short invitation lookup (integration)', () => {
         tenantId,
         connectionId,
       );
-      const code = connection?.metadata.shortInvitationCode;
+      const code = new URL(String(result.short_invitation_url)).pathname
+        .split('/')
+        .pop();
       if (typeof code !== 'string') throw new Error('Missing short code');
+      const link = await links.resolve(tenantId, code);
+      expect(connection?.invitationShortLinkId).toBe(link.id);
+      expect(connection?.metadata).not.toHaveProperty('shortInvitationCode');
       expect(result.short_invitation_url).toBe(
-        `https://service.example.test/api/v1/tenants/${tenantId}/short-invitations/${code}`,
+        `https://service.example.test/api/v1/tenants/${tenantId}/invitation-id/${code}`,
       );
       await expect(shortInvitations.resolve(tenantId, code)).resolves.toEqual(
         invitation,
       );
       await expect(
         shortInvitations.resolve(tenants[1].id, code),
-      ).rejects.toThrow('Invitation not found');
+      ).rejects.toThrow('Short link not found');
     } finally {
       await module.close();
     }

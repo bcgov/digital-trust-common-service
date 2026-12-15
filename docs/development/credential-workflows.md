@@ -24,6 +24,19 @@ and expiry while the invitation remains available. The UI uses the short URL
 for its QR code and falls back to the original URL after expiry or for older
 invitations. API clients accepting an invitation should use the original URL.
 `APP_PUBLIC_URL` must be reachable by the wallet resolving the link.
+Short links resolve at `/api/v1/tenants/{tenantId}/invitation-id/{code}`.
+The shared `common/short-link` module stores tenant-scoped codes, target URLs,
+expiry, and revocation in the independent `short_link` table. Its service can
+create, resolve, and revoke links without a connection or a URL decoder; it
+does not fetch targets or prescribe an HTTP response. Existing metadata-only
+links are not migrated and must be recreated.
+
+The connection-specific invitation handler associates the stored link with a
+connection through `invitation_short_link_id`, enforces connection lifecycle
+rules, and decodes the target into invitation JSON. Connection metadata keeps
+only the short URL and expiry for presentation, not the lookup code. Future
+handlers can use the same storage for other URL types and responses, such as
+redirects; no generic HTTP endpoint or OpenID handler is provided yet.
 The shared `common/decoder` module selects the first registered URL decoder
 matching the URL. Decoder, registry, and short-invitation service result types
 are generic and default to `unknown`; the OOB decoder returns an invitation

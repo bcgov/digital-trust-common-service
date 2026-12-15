@@ -1187,7 +1187,7 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/tenants/{tenantId}/short-invitations/{code}": {
+    "/api/v1/tenants/{tenantId}/invitation-id/{code}": {
         parameters: {
             query?: never;
             header?: never;
@@ -5243,7 +5243,7 @@ export interface operations {
                      *       "updated_at": "2025-01-15T10:30:00.000Z",
                      *       "result": {
                      *         "invitation_url": "https://...",
-                     *         "short_invitation_url": "https://service.example.test/api/v1/tenants/tenant-id/short-invitations/code",
+                     *         "short_invitation_url": "https://service.example.test/api/v1/tenants/tenant-id/invitation-id/code",
                      *         "short_invitation_expires_at": "2025-01-16T10:30:00.000Z",
                      *         "connection_id": "uuid"
                      *       }

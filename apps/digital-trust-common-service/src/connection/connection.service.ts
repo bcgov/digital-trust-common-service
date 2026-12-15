@@ -236,9 +236,9 @@ export class ConnectionService {
     });
 
     let shortInvitation:
-      ReturnType<ShortInvitationService['create']> | undefined;
+      Awaited<ReturnType<ShortInvitationService['create']>> | undefined;
     try {
-      shortInvitation = this.shortInvitations.create(
+      shortInvitation = await this.shortInvitations.create(
         created.tenantId,
         invitation.invitationUrl,
       );
@@ -292,7 +292,8 @@ export class ConnectionService {
   private async applyInvitationResult(
     connectionId: string,
     invitation: Invitation,
-    shortInvitation: ReturnType<ShortInvitationService['create']> | undefined,
+    shortInvitation:
+      Awaited<ReturnType<ShortInvitationService['create']>> | undefined,
     multiUse?: boolean,
   ): Promise<Connection> {
     const connection = await this.connectionRepository.findById(connectionId);
@@ -306,6 +307,7 @@ export class ConnectionService {
     if (invitation.connectionId) {
       connection.externalConnectionId = invitation.connectionId;
     }
+    connection.invitationShortLinkId = shortInvitation?.id ?? null;
 
     connection.metadata = {
       ...connection.metadata,
@@ -313,7 +315,6 @@ export class ConnectionService {
       invitationId: invitation.invitationId,
       ...(shortInvitation
         ? {
-            shortInvitationCode: shortInvitation.code,
             shortInvitationExpiresAt: shortInvitation.expiresAt,
             shortInvitationUrl: shortInvitation.url,
           }
@@ -826,6 +827,7 @@ export class ConnectionService {
     Object.assign(connection, safeDetails, { state });
     if (clearInvitationMetadata) {
       connection.metadata = stripInvitationMetadata(connection.metadata ?? {});
+      connection.invitationShortLinkId = null;
     }
 
     await this.domainAudit.emit(

@@ -16,7 +16,7 @@ import { ShortInvitationService } from './short-invitation.service';
 @SkipAutoAudit()
 @ApiTags('Connections')
 @Controller({
-  path: 'tenants/:tenantId/short-invitations',
+  path: 'tenants/:tenantId/invitation-id',
   version: API_VERSION,
 })
 export class ShortInvitationController {

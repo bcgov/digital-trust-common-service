@@ -853,7 +853,7 @@ export const handlers = [
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
       const invitationUrl = `https://wallet.example.test/invite/${id}`;
-      const shortInvitationUrl = `${window.location.origin}${API_BASE_PATH}/tenants/${String(params.id)}/short-invitations/${id}`;
+      const shortInvitationUrl = `${window.location.origin}${API_BASE_PATH}/tenants/${String(params.id)}/invitation-id/${id}`;
       const shortInvitationExpiresAt = new Date(
         Date.now() + 24 * 60 * 60 * 1000,
       ).toISOString();
@@ -893,7 +893,7 @@ export const handlers = [
     },
   ),
   http.get(
-    `${API_BASE_PATH}/tenants/:id/short-invitations/:code`,
+    `${API_BASE_PATH}/tenants/:id/invitation-id/:code`,
     ({ params }) => {
       const invitation = connections.find(
         (connection) =>

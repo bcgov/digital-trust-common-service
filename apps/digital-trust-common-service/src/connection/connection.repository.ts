@@ -50,18 +50,12 @@ export class ConnectionRepository {
     return this.repository.findOne({ where: { id, tenantId } });
   }
 
-  public async findByShortInvitationCode(
+  public async findByInvitationShortLinkId(
     tenantId: string,
-    code: string,
+    invitationShortLinkId: string,
   ): Promise<Connection | null> {
     return this.repository.findOne({
-      where: {
-        tenantId,
-        metadata: Raw((alias) => `${alias} ->> 'shortInvitationCode' = :code`, {
-          code,
-        }),
-      },
-      relations: { tenant: true },
+      where: { tenantId, invitationShortLinkId },
     });
   }
 
@@ -108,6 +102,7 @@ export class ConnectionRepository {
         connection.metadata = stripInvitationMetadata(
           connection.metadata ?? {},
         );
+        connection.invitationShortLinkId = null;
       }
       const saved = await manager.save(connection);
       const { established } = forwardStates.includes(saved.state)
@@ -282,6 +277,7 @@ export class ConnectionRepository {
         state,
         ...(clearInvitationMetadata
           ? {
+              invitationShortLinkId: null,
               metadata: () =>
                 `COALESCE("metadata", '{}'::jsonb) - 'invitationId' - 'invitationUrl' - 'multiUse' - 'shortInvitationCode' - 'shortInvitationExpiresAt' - 'shortInvitationUrl'`,
             }

@@ -54,7 +54,7 @@ import { AddConnectorName1796318684205 } from './migrations/000050_add-connector
 import { CreateCredentialRevokeIdempotency1795820001815 } from './migrations/000051_create-credential-revoke-idempotency';
 import { AddCredentialRevocationRequest1796840527471 } from './migrations/000052_add-credential-revocation-request';
 import { AddCredentialDefinitionIdentityColumns1797287408482 } from './migrations/000053_add-credential-definition-identity-columns';
-import { AddConnectionShortInvitationIndex1797376380000 } from './migrations/000054_add-connection-short-invitation-index';
+import { CreateShortLink1797374794725 } from './migrations/000054_create-short-link';
 import { buildSslConfig } from './ssl.util';
 
 export const AppDataSource = new DataSource({
@@ -123,7 +123,7 @@ export const AppDataSource = new DataSource({
     CreateCredentialRevokeIdempotency1795820001815,
     AddCredentialRevocationRequest1796840527471,
     AddCredentialDefinitionIdentityColumns1797287408482,
-    AddConnectionShortInvitationIndex1797376380000,
+    CreateShortLink1797374794725,
   ],
   ssl: buildSslConfig(
     process.env.DB_SSL,

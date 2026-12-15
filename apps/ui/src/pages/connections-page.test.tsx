@@ -1222,7 +1222,7 @@ describe('ConnectionsPage', () => {
       name: 'Invitation URL',
     });
     const url = (urlField as HTMLInputElement).value;
-    expect(url).toContain(`/api/v1/tenants/${tenantId}/short-invitations/`);
+    expect(url).toContain(`/api/v1/tenants/${tenantId}/invitation-id/`);
     expect(
       within(result).getByText(
         'Short invitation links expire 24 hours after creation.',
