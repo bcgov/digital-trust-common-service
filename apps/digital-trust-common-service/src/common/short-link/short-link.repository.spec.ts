@@ -10,6 +10,7 @@ describe('ShortLinkRepository', () => {
     save: jest.fn(),
     findOne: jest.fn(),
     update: jest.fn(),
+    manager: { query: jest.fn() },
   };
   let repository: ShortLinkRepository;
 
@@ -46,6 +47,15 @@ describe('ShortLinkRepository', () => {
     );
     await expect(repository.revoke('other-tenant', 'link-1')).resolves.toBe(
       false,
+    );
+  });
+
+  it('bounds maintenance batches and returns only a deletion count', async () => {
+    storage.manager.query.mockResolvedValue([{ count: 2 }]);
+    await expect(repository.purgeExpiredBatch()).resolves.toBe(2);
+    expect(storage.manager.query).toHaveBeenCalledWith(
+      expect.stringContaining('LIMIT $1 FOR UPDATE SKIP LOCKED'),
+      [500],
     );
   });
 });

@@ -4,7 +4,7 @@ import { AppDataSource } from '@app/database/data-source';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
-import { DataSource, In } from 'typeorm';
+import { DataSource, In, QueryRunner } from 'typeorm';
 
 import { AdapterRegistry } from '../../adapter-registry/adapter-registry.service';
 import { DomainAuditService } from '../../audit-log/domain-audit.service';
@@ -234,5 +234,62 @@ describe('short invitation lookup (integration)', () => {
     } finally {
       await module.close();
     }
+  });
+
+  describe('short-link purge', () => {
+    let runner: QueryRunner;
+    let purgeRepository: ShortLinkRepository;
+
+    beforeEach(async () => {
+      runner = dataSource.createQueryRunner();
+      await runner.startTransaction();
+      const schema = `short_link_purge_${randomUUID().replaceAll('-', '')}`;
+      await runner.query(`CREATE SCHEMA "${schema}"`);
+      await runner.query(`SET LOCAL search_path TO "${schema}", public`);
+      await runner.query(
+        'CREATE TABLE short_link (LIKE public.short_link INCLUDING ALL)',
+      );
+      purgeRepository = new ShortLinkRepository(
+        runner.manager.getRepository(ShortLink),
+      );
+    });
+
+    afterEach(async () => {
+      await runner.rollbackTransaction();
+      await runner.release();
+    });
+
+    it('removes expired and revoked targets across tenants but preserves live links', async () => {
+      await runner.query(
+        `INSERT INTO short_link (tenant_id, code, target_url, expires_at, revoked_at)
+         VALUES
+           ($1, 'live', 'https://example.test/live', now() + interval '1 day', NULL),
+           ($1, 'expired', 'https://example.test/expired', now() - interval '1 day', NULL),
+           ($1, 'boundary', 'https://example.test/boundary', now(), NULL),
+           ($2, 'revoked', 'https://example.test/revoked', now() + interval '1 day', now()),
+           ($2, 'both', 'https://example.test/both', now() - interval '1 day', now())`,
+        tenants.map((tenant) => tenant.id),
+      );
+      expect(await purgeRepository.purgeExpiredBatch()).toBe(4);
+      expect(
+        await runner.query('SELECT code, target_url FROM short_link'),
+      ).toEqual([{ code: 'live', target_url: 'https://example.test/live' }]);
+      expect(await purgeRepository.purgeExpiredBatch()).toBe(0);
+    });
+
+    it('deletes at most 500 rows per batch and leaves the rest for later', async () => {
+      await runner.query(
+        `INSERT INTO short_link (tenant_id, code, target_url, expires_at)
+         SELECT $1, n::text, 'https://example.test/expired', now() - interval '1 day'
+         FROM generate_series(1, 501) AS n`,
+        [tenants[0].id],
+      );
+      expect(await purgeRepository.purgeExpiredBatch()).toBe(500);
+      expect(
+        await runner.query('SELECT COUNT(*)::integer AS count FROM short_link'),
+      ).toEqual([{ count: 1 }]);
+      expect(await purgeRepository.purgeExpiredBatch()).toBe(1);
+      expect(await purgeRepository.purgeExpiredBatch()).toBe(0);
+    });
   });
 });

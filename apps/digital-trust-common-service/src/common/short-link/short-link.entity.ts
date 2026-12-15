@@ -12,6 +12,10 @@ import { Tenant } from '../../tenant/tenant.entity';
 
 @Entity({ name: 'short_link' })
 @Index('uq_short_link_tenant_code', ['tenantId', 'code'], { unique: true })
+@Index('idx_short_link_expires_at', ['expiresAt', 'id'])
+@Index('idx_short_link_revoked_at', ['revokedAt', 'id'], {
+  where: '"revoked_at" IS NOT NULL',
+})
 export class ShortLink {
   @PrimaryGeneratedColumn('uuid')
   public id!: string;

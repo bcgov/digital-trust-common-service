@@ -31,6 +31,14 @@ create, resolve, and revoke links without a connection or a URL decoder; it
 does not fetch targets or prescribe an HTTP response. Existing metadata-only
 links are not migrated and must be recreated.
 
+The `short-link.purge` job runs hourly on worker-enabled pods and physically
+deletes expired or revoked links, including their target URLs. Each run deletes
+at most 50 batches of 500 links; any backlog remains for the next run. The queue
+is cluster-exclusive, and separate expiry and partial revocation indexes support
+the bounded selections. Active, unrevoked links are retained. Completed or deleted
+connections do not extend link lifetime; their detached links are removed after
+expiry. Once purged, a link resolves as not found (`404`) rather than gone (`410`).
+
 The connection-specific invitation handler associates the stored link with a
 connection through `invitation_short_link_id`, enforces connection lifecycle
 rules, and decodes the target into invitation JSON. Connection metadata keeps

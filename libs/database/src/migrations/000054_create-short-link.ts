@@ -17,6 +17,13 @@ export class CreateShortLink1797374794725 implements MigrationInterface {
       )
     `);
     await queryRunner.query(`
+      CREATE INDEX idx_short_link_expires_at ON short_link (expires_at, id)
+    `);
+    await queryRunner.query(`
+      CREATE INDEX idx_short_link_revoked_at ON short_link (revoked_at, id)
+      WHERE revoked_at IS NOT NULL
+    `);
+    await queryRunner.query(`
       ALTER TABLE connection
       ADD COLUMN invitation_short_link_id uuid
         REFERENCES short_link(id) ON DELETE SET NULL

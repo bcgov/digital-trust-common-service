@@ -64,6 +64,17 @@ describe('short-link migration (integration)', () => {
   afterAll(async () => db.destroy());
 
   it('does not migrate old links and reverses without removing connections', async () => {
+    await runner.query('SET LOCAL enable_seqscan = off');
+    for (const [condition, order, index] of [
+      ['expires_at <= now()', 'expires_at, id', 'idx_short_link_expires_at'],
+      ['revoked_at IS NOT NULL', 'revoked_at, id', 'idx_short_link_revoked_at'],
+    ]) {
+      const plan: unknown = await runner.query(
+        `EXPLAIN (FORMAT JSON) SELECT id, tenant_id FROM short_link
+         WHERE ${condition} ORDER BY ${order} LIMIT 500`,
+      );
+      expect(JSON.stringify(plan)).toContain(index);
+    }
     expect(await runner.query('SELECT code FROM short_link')).toEqual([]);
     expect(
       await runner.query('SELECT invitation_short_link_id FROM connection'),
