@@ -6,22 +6,24 @@ import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
 import { DataSource, In } from 'typeorm';
 
-import { AdapterRegistry } from '../adapter-registry/adapter-registry.service';
-import { DomainAuditService } from '../audit-log/domain-audit.service';
-import { JobsService } from '../jobs/jobs.service';
-import { OperationState } from '../operation/operation.entity';
-import { OperationService } from '../operation/operation.service';
-import { SEED_ENTITIES } from '../seed/seed.constants';
-import { Tenant } from '../tenant/tenant.entity';
-
+import { AdapterRegistry } from '../../adapter-registry/adapter-registry.service';
+import { DomainAuditService } from '../../audit-log/domain-audit.service';
+import { JobsService } from '../../jobs/jobs.service';
+import { OperationState } from '../../operation/operation.entity';
+import { OperationService } from '../../operation/operation.service';
+import { SEED_ENTITIES } from '../../seed/seed.constants';
+import { Tenant } from '../../tenant/tenant.entity';
 import {
   Connection,
   ConnectionProtocol,
   ConnectionState,
   ConnectorType,
-} from './connection.entity';
-import { ConnectionRepository } from './connection.repository';
-import { ConnectionService } from './connection.service';
+} from '../connection.entity';
+import { ConnectionRepository } from '../connection.repository';
+import { ConnectionService } from '../connection.service';
+
+import { OobInvitationDecoder } from './decoders/oob-invitation.decoder';
+import { InvitationDecoderRegistry } from './invitation-decoder.registry';
 import { ShortInvitationService } from './short-invitation.service';
 
 describe('short invitation lookup (integration)', () => {
@@ -117,6 +119,7 @@ describe('short invitation lookup (integration)', () => {
     const shortInvitations = new ShortInvitationService(
       repository,
       new ConfigService({ APP_PUBLIC_URL: 'https://service.example.test' }),
+      new InvitationDecoderRegistry([new OobInvitationDecoder()]),
     );
     const module = await Test.createTestingModule({
       providers: [

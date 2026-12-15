@@ -5,7 +5,11 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
-import { ConnectionRepository } from './connection.repository';
+import { ConnectionRepository } from '../connection.repository';
+
+import { OobInvitationDecoder } from './decoders/oob-invitation.decoder';
+import { INVITATION_DECODERS } from './invitation-decoder';
+import { InvitationDecoderRegistry } from './invitation-decoder.registry';
 import { ShortInvitationController } from './short-invitation.controller';
 import { ShortInvitationService } from './short-invitation.service';
 
@@ -22,6 +26,11 @@ describe('ShortInvitationController', () => {
       controllers: [ShortInvitationController],
       providers: [
         ShortInvitationService,
+        InvitationDecoderRegistry,
+        {
+          provide: INVITATION_DECODERS,
+          useValue: [new OobInvitationDecoder()],
+        },
         {
           provide: ConnectionRepository,
           useValue: { findByShortInvitationCode: find },

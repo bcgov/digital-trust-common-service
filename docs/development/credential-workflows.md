@@ -16,6 +16,8 @@ and expiry while the invitation remains available. The UI uses the short URL
 for its QR code and falls back to the original URL after expiry or for older
 invitations. API clients accepting an invitation should use the original URL.
 `APP_PUBLIC_URL` must be reachable by the wallet resolving the link.
+The server selects the first registered invitation decoder matching the URL;
+currently only out-of-band (`oob`) invitation URLs are supported.
 
 ## AnonCreds credential-definition registration
 

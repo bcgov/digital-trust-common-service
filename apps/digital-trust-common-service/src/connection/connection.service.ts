@@ -42,7 +42,7 @@ import {
 } from './connection.entity';
 import { ConnectionRepository } from './connection.repository';
 import { CreateConnectionDto } from './dto/create-connection.dto';
-import { ShortInvitationService } from './short-invitation.service';
+import { ShortInvitationService } from './invitation/short-invitation.service';
 
 /**
  * Maps the connector-reported connection state (the ConnectionPort's

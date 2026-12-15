@@ -6,7 +6,11 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 
-import { ConnectionRepository } from './connection.repository';
+import { ConnectionRepository } from '../connection.repository';
+
+import { OobInvitationDecoder } from './decoders/oob-invitation.decoder';
+import { INVITATION_DECODERS } from './invitation-decoder';
+import { InvitationDecoderRegistry } from './invitation-decoder.registry';
 import { ShortInvitationService } from './short-invitation.service';
 
 describe('ShortInvitationService', () => {
@@ -19,6 +23,7 @@ describe('ShortInvitationService', () => {
   const invitationUrl = `https://agent.example.test/invite?oob=${encoded}`;
   const find = jest.fn();
   let service: ShortInvitationService;
+  let decoder: InvitationDecoderRegistry;
 
   beforeEach(async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
@@ -26,6 +31,11 @@ describe('ShortInvitationService', () => {
     const module = await Test.createTestingModule({
       providers: [
         ShortInvitationService,
+        InvitationDecoderRegistry,
+        {
+          provide: INVITATION_DECODERS,
+          useValue: [new OobInvitationDecoder()],
+        },
         {
           provide: ConnectionRepository,
           useValue: { findByShortInvitationCode: find },
@@ -39,6 +49,7 @@ describe('ShortInvitationService', () => {
       ],
     }).compile();
     service = module.get(ShortInvitationService);
+    decoder = module.get(InvitationDecoderRegistry);
   });
 
   afterEach(() => jest.useRealTimers());
@@ -79,7 +90,73 @@ describe('ShortInvitationService', () => {
   });
 
   it.each([
+    {
+      metadata: { shortInvitationExpiresAt: 'invalid' },
+      status: 502,
+      message: 'Invitation expiry is invalid',
+    },
+    {
+      metadata: { shortInvitationExpiresAt: 123 },
+      status: 502,
+      message: 'Invitation expiry is invalid',
+    },
+    {
+      metadata: { shortInvitationExpiresAt: '2026-01-01T00:00:00.000Z' },
+      status: 410,
+      message: 'Invitation expired',
+    },
+    {
+      metadata: { shortInvitationExpiresAt: '2026-01-02T00:00:00.000Z' },
+      status: 502,
+      message: 'Invitation URL is unavailable',
+    },
+  ])(
+    'rejects invalid stored metadata: $message',
+    async ({ metadata, status, message }) => {
+      find.mockResolvedValue({ metadata });
+      await expect(service.resolve(tenantId, 'code')).rejects.toMatchObject({
+        status,
+        message,
+      });
+    },
+  );
+
+  it('rejects an unsupported stored invitation when resolving a link', async () => {
+    find.mockResolvedValue({
+      metadata: {
+        invitationUrl: 'https://agent.example.test/invite?c_i=unsupported',
+        shortInvitationExpiresAt: '2026-01-02T00:00:00.000Z',
+      },
+    });
+
+    await expect(service.resolve(tenantId, 'code')).rejects.toBeInstanceOf(
+      BadGatewayException,
+    );
+  });
+
+  it('uses the injected decoder when creating and resolving links', async () => {
+    const decode = jest.spyOn(decoder, 'decode').mockReturnValue(invitation);
+    const customUrl = 'https://agent.example.test/custom-invitation';
+    const link = service.create(tenantId, customUrl);
+    find.mockResolvedValue({
+      metadata: {
+        invitationUrl: customUrl,
+        shortInvitationExpiresAt: link.expiresAt,
+      },
+    });
+
+    await expect(service.resolve(tenantId, link.code)).resolves.toEqual(
+      invitation,
+    );
+    expect(decode).toHaveBeenCalledTimes(2);
+    expect(decode).toHaveBeenNthCalledWith(1, customUrl);
+    expect(decode).toHaveBeenNthCalledWith(2, customUrl);
+  });
+
+  it.each([
     'https://agent.example.test/invite',
+    'https://agent.example.test/invite?c_i=unsupported',
+    'https://agent.example.test/invite?oob=',
     'https://agent.example.test/invite?oob=not-json',
     `https://agent.example.test/invite?oob=${Buffer.from('[]').toString('base64url')}`,
     'not a URL',

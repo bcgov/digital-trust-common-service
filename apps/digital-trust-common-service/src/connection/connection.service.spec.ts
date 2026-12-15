@@ -32,7 +32,7 @@ import {
 import { ConnectionRepository } from './connection.repository';
 import { ConnectionService } from './connection.service';
 import { CreateConnectionDto } from './dto/create-connection.dto';
-import { ShortInvitationService } from './short-invitation.service';
+import { ShortInvitationService } from './invitation/short-invitation.service';
 
 describe('ConnectionService', () => {
   let service: ConnectionService;
@@ -104,6 +104,7 @@ describe('ConnectionService', () => {
     createdAt: new Date(),
     updatedAt: new Date(),
     tenant: undefined as any,
+    steps: [],
   };
 
   const auth = {

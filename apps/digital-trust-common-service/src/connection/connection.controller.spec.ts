@@ -47,7 +47,7 @@ import { ConnectionRepository } from './connection.repository';
 import { ConnectionService } from './connection.service';
 import { ConnectionResponseDto } from './dto/connection-response.dto';
 import { CreateConnectionDto } from './dto/create-connection.dto';
-import { ShortInvitationService } from './short-invitation.service';
+import { ShortInvitationService } from './invitation/short-invitation.service';
 
 class AllowGuard implements CanActivate {
   public canActivate(): boolean {

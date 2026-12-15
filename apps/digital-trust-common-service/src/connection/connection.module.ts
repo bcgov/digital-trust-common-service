@@ -13,8 +13,11 @@ import { ConnectionController } from './connection.controller';
 import { Connection } from './connection.entity';
 import { ConnectionRepository } from './connection.repository';
 import { ConnectionService } from './connection.service';
-import { ShortInvitationController } from './short-invitation.controller';
-import { ShortInvitationService } from './short-invitation.service';
+import { OobInvitationDecoder } from './invitation/decoders/oob-invitation.decoder';
+import { INVITATION_DECODERS } from './invitation/invitation-decoder';
+import { InvitationDecoderRegistry } from './invitation/invitation-decoder.registry';
+import { ShortInvitationController } from './invitation/short-invitation.controller';
+import { ShortInvitationService } from './invitation/short-invitation.service';
 
 @Module({
   imports: [
@@ -28,7 +31,18 @@ import { ShortInvitationService } from './short-invitation.service';
     RateLimitModule,
   ],
   controllers: [ConnectionController, ShortInvitationController],
-  providers: [ConnectionService, ConnectionRepository, ShortInvitationService],
+  providers: [
+    ConnectionService,
+    ConnectionRepository,
+    ShortInvitationService,
+    InvitationDecoderRegistry,
+    OobInvitationDecoder,
+    {
+      provide: INVITATION_DECODERS,
+      useFactory: (oob: OobInvitationDecoder) => [oob],
+      inject: [OobInvitationDecoder],
+    },
+  ],
   exports: [ConnectionService, ConnectionRepository],
 })
 export class ConnectionModule {}
