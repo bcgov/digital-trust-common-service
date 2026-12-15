@@ -512,14 +512,26 @@ export class DevSeedService {
           def.format,
         );
 
+      if (
+        existing &&
+        (existing.registration ||
+          (existing.externalId && existing.externalId !== def.legacyExternalId))
+      ) {
+        results.push(existing);
+        continue;
+      }
+
       if (existing) {
         existing.schemaDefinition = def.schemaDefinition;
-        existing.externalId = def.externalId;
+        existing.externalId = null;
+        existing.issuerId = null;
+        existing.schemaId = null;
+        existing.credDefId = null;
         existing.connectorType = def.connectorType;
         existing.connectorId = connectorCredential.id;
         existing.version = def.schemaDefinition.version;
-        existing.status = CredentialDefinitionStatus.PUBLISHED;
-        existing.registrationState = 'ready';
+        existing.status = CredentialDefinitionStatus.DRAFT;
+        existing.registrationState = 'unverified';
         existing.metadata = def.metadata;
         existing.options = def.options;
         existing = await this.credentialDefinitions.update(existing);
@@ -530,12 +542,15 @@ export class DevSeedService {
           format: def.format,
           options: def.options,
           schemaDefinition: def.schemaDefinition,
-          externalId: def.externalId,
+          externalId: null,
+          issuerId: null,
+          schemaId: null,
+          credDefId: null,
           connectorType: def.connectorType,
           connectorId: connectorCredential.id,
-          registrationState: 'ready',
+          registrationState: 'unverified',
           version: def.schemaDefinition.version,
-          status: CredentialDefinitionStatus.PUBLISHED,
+          status: CredentialDefinitionStatus.DRAFT,
           metadata: def.metadata,
         });
       }

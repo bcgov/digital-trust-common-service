@@ -123,6 +123,15 @@ export class CredentialDefinition {
   @Column({ name: 'external_id', type: 'text', nullable: true })
   public externalId!: string | null;
 
+  @Column({ name: 'issuer_id', type: 'text', nullable: true })
+  public issuerId?: string | null;
+
+  @Column({ name: 'schema_id', type: 'text', nullable: true })
+  public schemaId?: string | null;
+
+  @Column({ name: 'cred_def_id', type: 'text', nullable: true })
+  public credDefId?: string | null;
+
   @Column({ name: 'connector_id', type: 'uuid', nullable: true })
   public connectorId?: string | null;
 
@@ -223,6 +232,37 @@ export class CredentialDefinition {
     type: 'timestamptz',
   })
   public updatedAt!: Date;
+}
+
+export function registrationIdentity(
+  definition: Pick<
+    CredentialDefinition,
+    'format' | 'registration' | 'externalId'
+  >,
+): Pick<CredentialDefinition, 'issuerId' | 'schemaId' | 'credDefId'> {
+  const registration =
+    definition.format === CredentialDefinitionFormat.ANONCREDS
+      ? definition.registration
+      : null;
+  const nonblank = (id: string | undefined): string | null =>
+    typeof id === 'string' && id.trim() ? id : null;
+  const issuerId = nonblank(registration?.issuerId);
+  const schemaId =
+    registration?.schema?.state === 'finished'
+      ? nonblank(registration.schema.id)
+      : null;
+  const definitionId =
+    registration?.definition?.state === 'finished'
+      ? nonblank(registration.definition.id)
+      : null;
+  return {
+    issuerId,
+    schemaId,
+    credDefId:
+      definitionId && definitionId === definition.externalId
+        ? definitionId
+        : null,
+  };
 }
 
 export const isCredentialDefinitionReadyForIssuance = (

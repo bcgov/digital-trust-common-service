@@ -235,7 +235,7 @@ export const SEED_CREDENTIAL_DEFINITIONS = [
       tag: 'default',
       status: { revocation: { enabled: true } },
     },
-    externalId: 'seed-person-cred-def',
+    legacyExternalId: 'seed-person-cred-def',
     connectorType: CredentialDefinitionConnectorType.TRACTION,
     schemaDefinition: {
       schema_name: 'person-credential',
@@ -259,7 +259,7 @@ export const SEED_CREDENTIAL_DEFINITIONS = [
       tag: 'default',
       status: { revocation: { enabled: true } },
     },
-    externalId: 'seed-employee-badge-cred-def',
+    legacyExternalId: 'seed-employee-badge-cred-def',
     connectorType: CredentialDefinitionConnectorType.TRACTION,
     schemaDefinition: {
       schema_name: 'employee-badge',

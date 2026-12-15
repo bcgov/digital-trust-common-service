@@ -46,6 +46,7 @@ import {
   CredentialDefinitionConnectorType,
   CredentialDefinitionFormat,
   CredentialDefinitionStatus,
+  registrationIdentity,
 } from './credential-definition.entity';
 import { CredentialDefinitionRepository } from './credential-definition.repository';
 import { CreateCredentialDefinitionDto } from './dto/create-credential-definition.dto';
@@ -320,6 +321,11 @@ export class CredentialDefinitionService {
         connectorType: prepared.connectorType,
         schemaDefinition: prepared.schemaDefinition,
         externalId: null,
+        ...registrationIdentity({
+          format: dto.options.format,
+          registration: prepared.registration,
+          externalId: null,
+        }),
         metadata: dto.metadata,
         options,
         registrationState: 'pending',
@@ -410,6 +416,11 @@ export class CredentialDefinitionService {
           status: CredentialDefinitionStatus.PUBLISHED,
           schemaDefinition: prepared.schemaDefinition,
           registration: prepared.registration,
+          ...registrationIdentity({
+            format: definition.format,
+            registration: prepared.registration,
+            externalId: null,
+          }),
         },
       );
     }
@@ -476,7 +487,15 @@ export class CredentialDefinitionService {
     tenantId: string,
     dto: CreateCredentialDefinitionDto,
     changes: Partial<
-      Pick<CredentialDefinition, 'status' | 'registration' | 'schemaDefinition'>
+      Pick<
+        CredentialDefinition,
+        | 'status'
+        | 'registration'
+        | 'schemaDefinition'
+        | 'issuerId'
+        | 'schemaId'
+        | 'credDefId'
+      >
     >,
   ): Promise<{
     definition: CredentialDefinition;

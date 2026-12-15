@@ -444,7 +444,19 @@ describe('CredentialDefinitionService', () => {
         registrationState: 'pending',
         registrationOperationId: 'draft-operation',
         registration: { issuerId: 'did:indy:issuer' },
+        issuerId: 'did:indy:issuer',
+        schemaId: null,
+        credDefId: null,
       });
+      expect(manager.update).toHaveBeenCalledWith(
+        CredentialDefinition,
+        { id: localDraft.id, tenantId: auth.tenantId },
+        expect.objectContaining({
+          issuerId: 'did:indy:issuer',
+          schemaId: null,
+          credDefId: null,
+        }),
+      );
       expect(enqueue).toHaveBeenCalledWith(
         manager,
         'credential-definition.register',
@@ -623,6 +635,9 @@ describe('CredentialDefinitionService', () => {
       const failed = sameDefinition({
         registrationState: 'failed',
         registrationOperationId: 'failed-operation',
+        issuerId: 'did:indy:issuer',
+        schemaId: null,
+        credDefId: null,
         registration: {
           issuerId: 'did:indy:issuer',
           schema: { transactionId: 'saved-transaction', state: 'wait' },
@@ -657,6 +672,9 @@ describe('CredentialDefinitionService', () => {
       expect(failed.registration?.schema.transactionId).toBe(
         'saved-transaction',
       );
+      expect(failed.issuerId).toBe('did:indy:issuer');
+      expect(failed.schemaId).toBeNull();
+      expect(failed.credDefId).toBeNull();
       expect(enqueue).toHaveBeenCalledWith(
         manager,
         'credential-definition.register',
@@ -665,6 +683,47 @@ describe('CredentialDefinitionService', () => {
       );
       expect(result.id).toBe('continued-operation');
       expect(mockCreate).not.toHaveBeenCalled();
+    });
+
+    it('preserves confirmed identity when retrying after registration failure', async () => {
+      const failed = sameDefinition({
+        registrationState: 'failed',
+        externalId: 'ledger-definition',
+        issuerId: 'did:indy:issuer',
+        schemaId: 'ledger-schema',
+        credDefId: 'ledger-definition',
+        registration: {
+          issuerId: 'did:indy:issuer',
+          schema: { id: 'ledger-schema', state: 'finished' },
+          definition: { id: 'ledger-definition', state: 'finished' },
+        },
+      });
+      mockFindExistingByTenantAndNameAndFormat.mockResolvedValueOnce(failed);
+
+      await service.create(
+        auth.tenantId,
+        {
+          name: 'Employee',
+          options: { format: CredentialDefinitionFormat.ANONCREDS },
+          schema: { definition: mockCredentialDefinition.schemaDefinition },
+        },
+        auth,
+      );
+
+      const updates = manager.update.mock.calls.find(
+        ([entity, where]) =>
+          entity === CredentialDefinition && where.id === failed.id,
+      )?.[2];
+      expect(updates).not.toHaveProperty('registration');
+      expect(updates).not.toHaveProperty('issuerId');
+      expect(updates).not.toHaveProperty('schemaId');
+      expect(updates).not.toHaveProperty('credDefId');
+      expect(failed).toMatchObject({
+        externalId: 'ledger-definition',
+        issuerId: 'did:indy:issuer',
+        schemaId: 'ledger-schema',
+        credDefId: 'ledger-definition',
+      });
     });
 
     it('continues a failed inactive definition and reactivates it', async () => {
@@ -878,6 +937,9 @@ describe('CredentialDefinitionService', () => {
           format: dto.options.format,
           schemaDefinition: dto.schema.definition,
           externalId: null,
+          issuerId: 'did:indy:issuer',
+          schemaId: null,
+          credDefId: null,
           connectorId: 'connector-1',
           registrationState: 'pending',
           registration: {
@@ -1134,6 +1196,9 @@ describe('CredentialDefinitionService', () => {
       );
       expect(mockCreate).toHaveBeenCalledWith(
         expect.objectContaining({
+          issuerId: 'did:indy:issuer',
+          schemaId: 'schema-1',
+          credDefId: null,
           registration: expect.objectContaining({
             schema: { id: 'schema-1', state: 'finished' },
           }),
