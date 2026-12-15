@@ -16,6 +16,7 @@ import { OperationService } from '../operation/operation.service';
 import { AnonCredsCredentialDefinitionRegistrationWorker } from './anoncreds-credential-definition-registration.worker';
 import {
   CredentialDefinition,
+  CredentialDefinitionConnectorType,
   CredentialDefinitionFormat,
 } from './credential-definition.entity';
 
@@ -57,12 +58,12 @@ describe('AnonCreds credential-definition registration worker', () => {
   };
 
   const definition = (): CredentialDefinition =>
-    ({
+    Object.assign(new CredentialDefinition(), {
       id: 'definition',
       tenantId: 'tenant',
       format: CredentialDefinitionFormat.ANONCREDS,
       connectorId: 'connector',
-      connectorType: 'traction',
+      connectorType: CredentialDefinitionConnectorType.TRACTION,
       isActive: true,
       registrationState: 'pending',
       registrationOperationId: 'operation',
@@ -81,7 +82,7 @@ describe('AnonCreds credential-definition registration worker', () => {
         schema: {},
         definition: {},
       },
-    }) as CredentialDefinition;
+    } satisfies Partial<CredentialDefinition>);
 
   beforeEach(async () => {
     jest.resetAllMocks();
@@ -240,6 +241,9 @@ describe('AnonCreds credential-definition registration worker', () => {
       CredentialDefinition,
       { id: 'definition', tenantId: 'tenant', isActive: true },
       expect.objectContaining({
+        issuerId: 'issuer',
+        schemaId: 'schema',
+        credDefId: null,
         registration: expect.objectContaining({
           schema: { id: 'schema', state: 'finished' },
         }),
@@ -259,6 +263,17 @@ describe('AnonCreds credential-definition registration worker', () => {
     ]);
     expect(manager.update.mock.invocationCallOrder[1]).toBeLessThan(
       port.verifyRevocation.mock.invocationCallOrder[0],
+    );
+    expect(manager.update).toHaveBeenCalledWith(
+      CredentialDefinition,
+      { id: 'definition', tenantId: 'tenant' },
+      expect.objectContaining({
+        registrationState: 'ready',
+        issuerId: 'issuer',
+        schemaId: 'schema',
+        credDefId: 'external-definition',
+        externalId: 'external-definition',
+      }),
     );
     expect(definitionRepository.findOne).toHaveBeenCalledWith({
       where: {
@@ -301,6 +316,16 @@ describe('AnonCreds credential-definition registration worker', () => {
     ]);
     expect(port.publishSchema.mock.calls).toHaveLength(0);
     expect(port.publishDefinition.mock.calls).toHaveLength(0);
+    expect(manager.update).toHaveBeenCalledWith(
+      CredentialDefinition,
+      { id: 'definition', tenantId: 'tenant', isActive: true },
+      expect.objectContaining({
+        issuerId: 'issuer',
+        schemaId: 'existing-schema',
+        credDefId: 'existing-definition',
+        externalId: 'existing-definition',
+      }),
+    );
     expect(transitionState).toHaveBeenLastCalledWith(
       'operation',
       OperationState.COMPLETED,
@@ -342,6 +367,16 @@ describe('AnonCreds credential-definition registration worker', () => {
     await worker.process('tenant', 'definition', 3);
 
     expect(port.publishSchema.mock.calls).toHaveLength(0);
+    expect(manager.update).toHaveBeenCalledWith(
+      CredentialDefinition,
+      { id: 'definition', tenantId: 'tenant' },
+      expect.objectContaining({
+        registrationState: 'pending',
+        issuerId: 'issuer',
+        schemaId: null,
+        credDefId: null,
+      }),
+    );
     expect(sendInTransaction).toHaveBeenCalledWith(
       expect.any(Object),
       JOB_QUEUES.DEFINITION_REGISTER,
@@ -437,6 +472,7 @@ describe('AnonCreds credential-definition registration worker', () => {
     });
     port.publishDefinition.mockResolvedValueOnce({
       state: 'wait',
+      id: 'provisional-definition',
       jobId: 'definition-job',
       transactionId: 'definition-transaction',
     });
@@ -449,8 +485,12 @@ describe('AnonCreds credential-definition registration worker', () => {
           CredentialDefinition,
           { id: 'definition', tenantId: 'tenant', isActive: true },
           expect.objectContaining({
+            issuerId: 'issuer',
+            schemaId: 'schema',
+            credDefId: null,
             registration: expect.objectContaining({
               definition: {
+                id: 'provisional-definition',
                 jobId: 'definition-job',
                 transactionId: 'definition-transaction',
                 state: 'wait',
@@ -512,6 +552,16 @@ describe('AnonCreds credential-definition registration worker', () => {
 
     await worker.process('tenant', 'definition');
 
+    expect(manager.update).toHaveBeenCalledWith(
+      CredentialDefinition,
+      { id: 'definition', tenantId: 'tenant' },
+      expect.objectContaining({
+        registrationState: 'pending',
+        issuerId: 'issuer',
+        schemaId: 'schema',
+        credDefId: 'external-definition',
+      }),
+    );
     expect(sendInTransaction).toHaveBeenCalledWith(
       expect.any(Object),
       JOB_QUEUES.DEFINITION_REGISTER,
@@ -546,6 +596,16 @@ describe('AnonCreds credential-definition registration worker', () => {
 
     await worker.process('tenant', 'definition');
 
+    expect(manager.update).toHaveBeenCalledWith(
+      CredentialDefinition,
+      { id: 'definition', tenantId: 'tenant' },
+      expect.objectContaining({
+        registrationState: 'failed',
+        issuerId: 'issuer',
+        schemaId: 'schema',
+        credDefId: 'external-definition',
+      }),
+    );
     expect(transitionState).toHaveBeenLastCalledWith(
       'operation',
       OperationState.FAILED,

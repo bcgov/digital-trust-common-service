@@ -87,10 +87,15 @@ processes AnonCreds definitions only; it has no recurring reconciliation job.
 
 The database also has nullable `issuer_id`, `schema_id`, and `cred_def_id`
 columns for a future identity model. Their initial backfill uses confirmed
-AnonCreds registration data only. Current registration still writes the
-existing fields, so these columns can become stale and must not yet be used as
-authoritative identifiers. They require reconciliation before a future
-cutover.
+AnonCreds registration data only. Registration now writes these columns
+alongside the existing fields; provisional artifact IDs remain in registration
+progress until confirmed. Existing fields remain authoritative until rows
+written by older versions have been reconciled before a future cutover.
+
+Seeded credential definitions are unverified drafts without native identifiers.
+Their seeded issuance profiles cannot issue credentials until the definitions
+have been registered. Reseeding preserves definitions with registration
+progress or real external identifiers.
 
 Create is idempotent by `(tenantId, name, format)`. A matching request must
 resolve to the same connector, issuer, schema, and normalized immutable options,

@@ -13,6 +13,7 @@ import { ConnectorRepository } from '../connector/connector.repository';
 import {
   CredentialDefinition,
   CredentialDefinitionFormat,
+  CredentialDefinitionStatus,
 } from '../credential-definition/credential-definition.entity';
 import { CredentialDefinitionRepository } from '../credential-definition/credential-definition.repository';
 import { IssuanceProfile } from '../issuance-profile/issuance-profile.entity';
@@ -489,6 +490,18 @@ describe('DevSeedService', () => {
     expect(summary.verificationProfiles).toBe(2);
     expect(summary.connections).toBe(10);
     expect(summary.operations).toBe(6);
+    for (const [definition] of credentialDefinitionRepo.create.mock.calls) {
+      expect(definition).toEqual(
+        expect.objectContaining({
+          status: CredentialDefinitionStatus.DRAFT,
+          registrationState: 'unverified',
+          externalId: null,
+          issuerId: null,
+          schemaId: null,
+          credDefId: null,
+        }),
+      );
+    }
   });
 
   it('hashes SEED_CLIENT_SECRET for confidential clients when it is set', async () => {
@@ -786,6 +799,8 @@ describe('DevSeedService', () => {
       id: 'cred-existing',
       name: 'Person credential',
       format: 'anoncreds',
+      externalId: 'seed-person-cred-def',
+      registrationState: 'ready',
     } as CredentialDefinition;
 
     credentialDefinitionRepo.findByTenantAndNameAndFormat.mockResolvedValue(
@@ -797,6 +812,12 @@ describe('DevSeedService', () => {
 
     expect(credentialDefinitionRepo.update).toHaveBeenCalledWith(
       expect.objectContaining({
+        status: CredentialDefinitionStatus.DRAFT,
+        registrationState: 'unverified',
+        externalId: null,
+        issuerId: null,
+        schemaId: null,
+        credDefId: null,
         options: {
           format: CredentialDefinitionFormat.ANONCREDS,
           tag: 'default',
@@ -805,6 +826,36 @@ describe('DevSeedService', () => {
       }),
     );
   });
+
+  it.each([
+    {
+      registration: {
+        issuerId: 'issuer',
+        schema: { id: 'schema', state: 'finished' as const },
+        definition: {},
+      },
+      externalId: null,
+    },
+    { registration: null, externalId: 'registered-definition' },
+  ])(
+    'preserves existing definition registration on re-run',
+    async (identity) => {
+      const existing = {
+        id: 'registered-definition',
+        name: 'Person credential',
+        format: CredentialDefinitionFormat.ANONCREDS,
+        ...identity,
+      } as CredentialDefinition;
+      credentialDefinitionRepo.findByTenantAndNameAndFormat.mockResolvedValue(
+        existing,
+      );
+
+      await service.run();
+
+      expect(credentialDefinitionRepo.update).not.toHaveBeenCalled();
+      expect(existing).toMatchObject(identity);
+    },
+  );
 
   it('updates existing issuance and verification profiles on re-run', async () => {
     const existingIssuance = {

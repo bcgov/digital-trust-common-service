@@ -29,6 +29,7 @@ import {
   CredentialDefinition,
   CredentialDefinitionFormat,
   DefinitionRegistration,
+  registrationIdentity,
 } from './credential-definition.entity';
 
 const WAIT_INTERVAL_SECONDS = 15;
@@ -511,6 +512,11 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
         {
           registration: work.registration,
           externalId: work.definition.externalId,
+          ...registrationIdentity({
+            format: work.definition.format,
+            registration: work.registration,
+            externalId: work.definition.externalId,
+          }),
         },
       );
       if (!result.affected) {
@@ -593,6 +599,11 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
           registrationState: work.definition.registrationState,
           registration: work.registration,
           externalId: work.definition.externalId,
+          ...registrationIdentity({
+            format: work.definition.format,
+            registration: work.registration,
+            externalId: work.definition.externalId,
+          }),
         },
       );
       await this.operations.transitionState(
