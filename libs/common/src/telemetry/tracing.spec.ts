@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import { resolve } from 'node:path';
+
 describe('tracing', () => {
   const originalEnv = process.env;
 
@@ -255,5 +258,98 @@ describe('tracing', () => {
     requestHook(span, outgoing);
 
     expect(getServerSpan(outgoing)).toBeUndefined();
+  });
+
+  it('exports HTTP spans without invitation bearer codes while retaining other request paths', () => {
+    const tenantId = '123e4567-e89b-42d3-a456-426614174001';
+    const code = 'bearer-code-must-not-be-exported';
+    const invitationPath = `/api/v1/tenants/${tenantId}/invitation-id`;
+    const paths = [
+      `${invitationPath}/${code}`,
+      `${invitationPath}/${code}/?copy=${code}`,
+      `${invitationPath.toUpperCase()}/${code}`,
+      `http://localhost${invitationPath}/${code}`,
+      '/health/live',
+    ];
+    const env = Object.fromEntries(
+      Object.entries(originalEnv).filter(([key]) => !key.startsWith('OTEL_')),
+    );
+
+    // Node's real module loader is needed for HTTP auto-instrumentation.
+    const output = execFileSync(
+      process.execPath,
+      [
+        '--require',
+        'ts-node/register/transpile-only',
+        '--eval',
+        `
+          const exported = [];
+          console.dir = (span) => exported.push(span);
+          const { shutdownTelemetry } = require('./libs/common/src/telemetry/tracing.ts');
+          const { createServer } = require('node:http');
+          const { connect } = require('node:net');
+
+          (async () => {
+            const server = createServer((request, response) => response.end());
+            await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+            try {
+              for (const path of JSON.parse(process.env.TELEMETRY_TEST_PATHS)) {
+                await new Promise((resolve, reject) => {
+                  // A raw client avoids creating a separate outgoing bearer-URL span.
+                  const socket = connect(server.address().port, '127.0.0.1');
+                  socket.on('error', reject);
+                  socket.on('data', () => {});
+                  socket.on('end', resolve);
+                  socket.on('connect', () => socket.write(
+                    'GET ' + path + ' HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n'
+                  ));
+                });
+              }
+            } finally {
+              await new Promise((resolve, reject) => server.close(
+                (error) => error ? reject(error) : resolve()
+              ));
+              await shutdownTelemetry();
+            }
+            process.stdout.write(JSON.stringify(exported));
+          })().catch((error) => {
+            process.stderr.write(error.stack);
+            process.exitCode = 1;
+          });
+        `,
+      ],
+      {
+        cwd: resolve(__dirname, '../../../..'),
+        encoding: 'utf8',
+        timeout: 15000,
+        env: {
+          ...env,
+          DOTENV_CONFIG_PATH: resolve(
+            __dirname,
+            '../../../../apps/digital-trust-common-service/test/support/empty.env',
+          ),
+          OTEL_ENABLED: 'true',
+          OTEL_NODE_ENABLED_INSTRUMENTATIONS: 'http',
+          OTEL_TRACES_EXPORTER: 'console',
+          OTEL_METRICS_EXPORTER: 'none',
+          OTEL_LOGS_EXPORTER: 'none',
+          TELEMETRY_TEST_PATHS: JSON.stringify(paths),
+        },
+      },
+    );
+    const spans = JSON.parse(output) as {
+      attributes: Record<string, unknown>;
+    }[];
+
+    expect(spans).toHaveLength(paths.length);
+    expect(JSON.stringify(spans)).not.toContain(code);
+    expect(spans.map((span) => span.attributes['url.path'])).toEqual([
+      `${invitationPath}/:code`,
+      `${invitationPath}/:code`,
+      `${invitationPath.toUpperCase()}/:code`,
+      `${invitationPath}/:code`,
+      '/health/live',
+    ]);
+    expect(spans.every((span) => !('url.query' in span.attributes))).toBe(true);
   });
 });
