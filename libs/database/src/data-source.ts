@@ -53,6 +53,7 @@ import { AddCredentialStateTimestampsCheck1796416335422 } from './migrations/000
 import { AddConnectorName1796318684205 } from './migrations/000050_add-connector-name';
 import { CreateCredentialRevokeIdempotency1795820001815 } from './migrations/000051_create-credential-revoke-idempotency';
 import { AddCredentialRevocationRequest1796840527471 } from './migrations/000052_add-credential-revocation-request';
+import { AddCredentialDefinitionIdentityColumns1797287408482 } from './migrations/000053_add-credential-definition-identity-columns';
 import { buildSslConfig } from './ssl.util';
 
 export const AppDataSource = new DataSource({
@@ -120,6 +121,7 @@ export const AppDataSource = new DataSource({
     AddConnectorName1796318684205,
     CreateCredentialRevokeIdempotency1795820001815,
     AddCredentialRevocationRequest1796840527471,
+    AddCredentialDefinitionIdentityColumns1797287408482,
   ],
   ssl: buildSslConfig(
     process.env.DB_SSL,

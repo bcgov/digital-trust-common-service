@@ -85,6 +85,13 @@ Poll the existing operation endpoint; the definition's GET response includes
 and its pinned `connector_id`. The `credential-definition.register` queue
 processes AnonCreds definitions only; it has no recurring reconciliation job.
 
+The database also has nullable `issuer_id`, `schema_id`, and `cred_def_id`
+columns for a future identity model. Their initial backfill uses confirmed
+AnonCreds registration data only. Current registration still writes the
+existing fields, so these columns can become stale and must not yet be used as
+authoritative identifiers. They require reconciliation before a future
+cutover.
+
 Create is idempotent by `(tenantId, name, format)`. A matching request must
 resolve to the same connector, issuer, schema, and normalized immutable options,
 otherwise it returns `409`. Metadata is free-form annotation data and does not
