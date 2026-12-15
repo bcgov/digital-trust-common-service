@@ -23,7 +23,12 @@ Connection metadata retains the short URL
 and expiry while the invitation remains available. The UI uses the short URL
 for its QR code and falls back to the original URL after expiry or for older
 invitations. API clients accepting an invitation should use the original URL.
-`APP_PUBLIC_URL` must be reachable by the wallet resolving the link.
+`GET /api/v1/tenants/{tenantId}/connections/{connectionId}/qr` returns a PNG QR
+code of the short URL (`connections:manage`, `Cache-Control: no-store`). It
+responds 404 when the connection has no short link and 410 once it expires or
+the connection is abandoned; there is no fallback to the original URL.
+`APP_PUBLIC_URL` must be reachable by the wallet resolving the link; outside
+production it defaults to `http://localhost:$PORT`, as for the OIDC issuer.
 Short links resolve at `/api/v1/tenants/{tenantId}/invitation-id/{code}`.
 The shared `common/short-link` module stores tenant-scoped codes, target URLs,
 expiry, and revocation in the independent `short_link` table. Its service can

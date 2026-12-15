@@ -1,5 +1,6 @@
+import { OidcConfigService } from '@app/oidc/config';
 import { GoneException, Injectable, NotFoundException } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
+import QRCode from 'qrcode';
 
 import { API_BASE_PATH } from '../../common/constants/api-version.constants';
 import { UrlDecoderRegistry } from '../../common/decoder/url-decoder.registry';
@@ -7,13 +8,15 @@ import { ShortLinkService } from '../../common/short-link/short-link.service';
 import { ConnectionState } from '../connection.entity';
 import { ConnectionRepository } from '../connection.repository';
 
+import { qrTarget } from './qr-target';
+
 const SHORT_INVITATION_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
 export class ShortInvitationService<T = unknown> {
   public constructor(
     private readonly connections: ConnectionRepository,
-    private readonly config: ConfigService,
+    private readonly oidcConfig: OidcConfigService,
     private readonly decoder: UrlDecoderRegistry<T>,
     private readonly links: ShortLinkService,
   ) {}
@@ -27,7 +30,7 @@ export class ShortInvitationService<T = unknown> {
     url: string;
   }> {
     this.decoder.decode(invitationUrl);
-    const origin = this.config.getOrThrow<string>('APP_PUBLIC_URL');
+    const origin = this.oidcConfig.getConfig().publicUrl;
     const baseUrl = new URL(
       `${API_BASE_PATH}/tenants/${tenantId}/invitation-id/`,
       origin,
@@ -59,5 +62,29 @@ export class ShortInvitationService<T = unknown> {
     }
 
     return this.decoder.decode(link.targetUrl);
+  }
+
+  public async qrCode(tenantId: string, connectionId: string): Promise<Buffer> {
+    const connection = await this.connections.findByIdForTenant(
+      tenantId,
+      connectionId,
+    );
+    if (!connection) {
+      throw new NotFoundException('Connection not found');
+    }
+
+    const target = qrTarget(connection, Date.now());
+    switch (target.kind) {
+      case 'missing':
+        throw new NotFoundException('Invitation not available');
+      case 'gone':
+        throw new GoneException('Invitation expired or abandoned');
+      case 'ready':
+        return await QRCode.toBuffer(target.url, { type: 'png' });
+      default: {
+        const unreachable: never = target;
+        return unreachable;
+      }
+    }
   }
 }

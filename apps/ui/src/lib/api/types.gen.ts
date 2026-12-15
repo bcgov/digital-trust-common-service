@@ -1217,6 +1217,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tenants/{tenantId}/connections/{connectionId}/qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant UUID */
+                tenantId: components["parameters"]["TenantId"];
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get the connection invitation QR code
+         * @description Returns a PNG QR code encoding the connection's short invitation link.
+         *     The image embeds a bearer link, so the response is never cached.
+         */
+        get: operations["getConnectionInvitationQr"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tenants/{tenantId}/connections/{connectionId}": {
         parameters: {
             query?: never;
@@ -5348,6 +5373,46 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             /** @description The short invitation link has expired or its connection is abandoned. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getConnectionInvitationQr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant UUID */
+                tenantId: components["parameters"]["TenantId"];
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PNG QR code of the short invitation link */
+            200: {
+                headers: {
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description The connection was not found or has no short invitation. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The short invitation link has expired or the invitation was abandoned. */
             410: {
                 headers: {
                     [name: string]: unknown;

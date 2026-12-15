@@ -11,6 +11,7 @@ import {
   CanActivate,
   ExecutionContext,
   INestApplication,
+  StreamableFile,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
@@ -288,6 +289,7 @@ describe('ConnectionController', () => {
   let mockFindByTenantId: jest.Mock;
   let mockFindByTenantIdAndFilters: jest.Mock;
   let mockDelete: jest.Mock;
+  let mockQrCode: jest.Mock;
 
   const mockConnection: Connection = {
     id: '123e4567-e89b-12d3-a456-426614174000',
@@ -340,6 +342,7 @@ describe('ConnectionController', () => {
     mockFindByTenantId = jest.fn();
     mockFindByTenantIdAndFilters = jest.fn();
     mockDelete = jest.fn();
+    mockQrCode = jest.fn();
 
     const mockService = {
       create: mockCreate,
@@ -357,6 +360,10 @@ describe('ConnectionController', () => {
         {
           provide: ConnectionService,
           useValue: mockService,
+        },
+        {
+          provide: ShortInvitationService,
+          useValue: { qrCode: mockQrCode },
         },
       ],
     })
@@ -534,6 +541,25 @@ describe('ConnectionController', () => {
         auth,
       );
       expect(result).toEqual(ConnectionResponseDto.fromEntity(mockConnection));
+    });
+  });
+
+  describe('GET /connections/:id/qr', () => {
+    it('returns the PNG from the invitation service as a stream', async () => {
+      const png = Buffer.from('png');
+      mockQrCode.mockResolvedValue(png);
+
+      const result = await controller.qrCode(
+        mockConnection.tenantId,
+        mockConnection.id,
+      );
+
+      expect(mockQrCode).toHaveBeenCalledWith(
+        mockConnection.tenantId,
+        mockConnection.id,
+      );
+      expect(result).toBeInstanceOf(StreamableFile);
+      expect(result.getHeaders().type).toBe('image/png');
     });
   });
 
