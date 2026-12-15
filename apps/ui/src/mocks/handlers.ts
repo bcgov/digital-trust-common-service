@@ -892,31 +892,25 @@ export const handlers = [
       });
     },
   ),
-  http.get(
-    `${API_BASE_PATH}/tenants/:id/invitation-id/:code`,
-    ({ params }) => {
-      const invitation = connections.find(
-        (connection) =>
-          connection.tenant_id === params.id &&
-          connection.metadata?.invitationId === params.code,
-      );
-      if (!invitation) return new HttpResponse(null, { status: 404 });
-      const expiresAt = invitation.metadata?.shortInvitationExpiresAt;
-      if (
-        typeof expiresAt !== 'string' ||
-        Date.parse(expiresAt) <= Date.now()
-      ) {
-        return new HttpResponse(null, { status: 410 });
-      }
-      return HttpResponse.json(
-        {
-          '@id': params.code,
-          '@type': 'https://didcomm.org/out-of-band/1.1/invitation',
-        },
-        { headers: { 'Cache-Control': 'no-store' } },
-      );
-    },
-  ),
+  http.get(`${API_BASE_PATH}/tenants/:id/invitation-id/:code`, ({ params }) => {
+    const invitation = connections.find(
+      (connection) =>
+        connection.tenant_id === params.id &&
+        connection.metadata?.invitationId === params.code,
+    );
+    if (!invitation) return new HttpResponse(null, { status: 404 });
+    const expiresAt = invitation.metadata?.shortInvitationExpiresAt;
+    if (typeof expiresAt !== 'string' || Date.parse(expiresAt) <= Date.now()) {
+      return new HttpResponse(null, { status: 410 });
+    }
+    return HttpResponse.json(
+      {
+        '@id': params.code,
+        '@type': 'https://didcomm.org/out-of-band/1.1/invitation',
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }),
   // Envelope, scoped by tenant like the API. Mutations answer statically;
   // tests that need a body or a conflict override them.
   http.get(`${API_BASE_PATH}/tenants/:id/users`, ({ params }) =>
