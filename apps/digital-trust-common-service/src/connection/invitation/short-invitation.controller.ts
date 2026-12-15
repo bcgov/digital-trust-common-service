@@ -1,5 +1,6 @@
 import { Controller, Get, Header, Param, ParseUUIDPipe } from '@nestjs/common';
 import {
+  ApiForbiddenResponse,
   ApiGoneResponse,
   ApiNotFoundResponse,
   ApiOkResponse,
@@ -26,18 +27,19 @@ export class ShortInvitationController {
   @ApiOperation({
     summary: 'Resolve a short invitation link',
     description:
-      'Public bearer link returning the DIDComm invitation JSON. Expires after 24 hours and may be revoked earlier when the invitation is removed.',
+      'Public bearer link returning the DIDComm invitation JSON only for an active tenant and a non-abandoned connection. Expires after 24 hours and may be revoked earlier when the invitation is removed.',
   })
   @ApiOkResponse({
     description: 'The DIDComm out-of-band invitation JSON',
     schema: { type: 'object', additionalProperties: true },
   })
   @ApiNotFoundResponse({ description: 'Invitation not found' })
-  @ApiGoneResponse({ description: 'Invitation expired' })
+  @ApiForbiddenResponse({ description: 'The target tenant is not active' })
+  @ApiGoneResponse({ description: 'Invitation expired or abandoned' })
   public resolve(
     @Param('tenantId', ParseUUIDPipe) tenantId: string,
     @Param('code') code: string,
-  ): Promise<Record<string, unknown>> {
+  ): Promise<unknown> {
     return this.invitations.resolve(tenantId, code);
   }
 }

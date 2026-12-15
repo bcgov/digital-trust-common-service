@@ -6,11 +6,13 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 
+import { DecoderModule } from '../../common/decoder/decoder.module';
+import { UrlDecoderRegistry } from '../../common/decoder/url-decoder.registry';
+import { TenantNotActiveException } from '../../tenant/tenant-not-active.exception';
+import { TenantStatus } from '../../tenant/tenant.entity';
+import { ConnectionState } from '../connection.entity';
 import { ConnectionRepository } from '../connection.repository';
 
-import { OobInvitationDecoder } from './decoders/oob-invitation.decoder';
-import { INVITATION_DECODERS } from './invitation-decoder';
-import { InvitationDecoderRegistry } from './invitation-decoder.registry';
 import { ShortInvitationService } from './short-invitation.service';
 
 describe('ShortInvitationService', () => {
@@ -22,20 +24,24 @@ describe('ShortInvitationService', () => {
   const encoded = Buffer.from(JSON.stringify(invitation)).toString('base64url');
   const invitationUrl = `https://agent.example.test/invite?oob=${encoded}`;
   const find = jest.fn();
+  const activeConnection = () => ({
+    tenant: { id: tenantId, status: TenantStatus.ACTIVE },
+    state: ConnectionState.INVITED,
+    metadata: {
+      invitationUrl,
+      shortInvitationExpiresAt: '2026-01-02T00:00:00.000Z',
+    },
+  });
   let service: ShortInvitationService;
-  let decoder: InvitationDecoderRegistry;
+  let decoder: UrlDecoderRegistry<Record<string, unknown>>;
 
   beforeEach(async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
     find.mockReset();
     const module = await Test.createTestingModule({
+      imports: [DecoderModule],
       providers: [
         ShortInvitationService,
-        InvitationDecoderRegistry,
-        {
-          provide: INVITATION_DECODERS,
-          useValue: [new OobInvitationDecoder()],
-        },
         {
           provide: ConnectionRepository,
           useValue: { findByShortInvitationCode: find },
@@ -49,7 +55,7 @@ describe('ShortInvitationService', () => {
       ],
     }).compile();
     service = module.get(ShortInvitationService);
-    decoder = module.get(InvitationDecoderRegistry);
+    decoder = module.get(UrlDecoderRegistry);
   });
 
   afterEach(() => jest.useRealTimers());
@@ -65,6 +71,7 @@ describe('ShortInvitationService', () => {
     expect(service.create(tenantId, invitationUrl).code).not.toBe(link.code);
 
     find.mockResolvedValue({
+      ...activeConnection(),
       metadata: {
         invitationUrl,
         shortInvitationExpiresAt: link.expiresAt,
@@ -87,6 +94,62 @@ describe('ShortInvitationService', () => {
       service.resolve('other-tenant', 'code'),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(find).toHaveBeenCalledWith('other-tenant', 'code');
+  });
+
+  it.each([
+    TenantStatus.SUSPENDED,
+    TenantStatus.DEACTIVATED,
+    TenantStatus.PENDING_APPROVAL,
+    TenantStatus.REJECTED,
+  ])(
+    'stops resolving an existing link when its tenant becomes %s',
+    async (status) => {
+      const connection = activeConnection();
+      find.mockResolvedValue(connection);
+      const decode = jest.spyOn(decoder, 'decode');
+
+      await expect(service.resolve(tenantId, 'code')).resolves.toEqual(
+        invitation,
+      );
+      connection.tenant.status = status;
+
+      await expect(service.resolve(tenantId, 'code')).rejects.toBeInstanceOf(
+        TenantNotActiveException,
+      );
+      expect(decode).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('refuses a link whose tenant is missing or soft deleted', async () => {
+    find.mockResolvedValue({ ...activeConnection(), tenant: null });
+    const decode = jest.spyOn(decoder, 'decode');
+
+    await expect(service.resolve(tenantId, 'code')).rejects.toBeInstanceOf(
+      TenantNotActiveException,
+    );
+    expect(decode).not.toHaveBeenCalled();
+  });
+
+  it('does not revive an abandoned invitation after tenant reactivation', async () => {
+    const connection = activeConnection();
+    find.mockResolvedValue(connection);
+    const decode = jest.spyOn(decoder, 'decode');
+
+    await expect(service.resolve(tenantId, 'code')).resolves.toEqual(
+      invitation,
+    );
+    connection.tenant.status = TenantStatus.DEACTIVATED;
+    await expect(service.resolve(tenantId, 'code')).rejects.toBeInstanceOf(
+      TenantNotActiveException,
+    );
+
+    connection.state = ConnectionState.ABANDONED;
+    connection.tenant.status = TenantStatus.ACTIVE;
+    await expect(service.resolve(tenantId, 'code')).rejects.toMatchObject({
+      status: 410,
+      message: 'Invitation abandoned',
+    });
+    expect(decode).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -113,7 +176,7 @@ describe('ShortInvitationService', () => {
   ])(
     'rejects invalid stored metadata: $message',
     async ({ metadata, status, message }) => {
-      find.mockResolvedValue({ metadata });
+      find.mockResolvedValue({ ...activeConnection(), metadata });
       await expect(service.resolve(tenantId, 'code')).rejects.toMatchObject({
         status,
         message,
@@ -123,6 +186,7 @@ describe('ShortInvitationService', () => {
 
   it('rejects an unsupported stored invitation when resolving a link', async () => {
     find.mockResolvedValue({
+      ...activeConnection(),
       metadata: {
         invitationUrl: 'https://agent.example.test/invite?c_i=unsupported',
         shortInvitationExpiresAt: '2026-01-02T00:00:00.000Z',
@@ -139,6 +203,7 @@ describe('ShortInvitationService', () => {
     const customUrl = 'https://agent.example.test/custom-invitation';
     const link = service.create(tenantId, customUrl);
     find.mockResolvedValue({
+      ...activeConnection(),
       metadata: {
         invitationUrl: customUrl,
         shortInvitationExpiresAt: link.expiresAt,

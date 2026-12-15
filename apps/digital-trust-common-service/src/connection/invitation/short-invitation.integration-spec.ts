@@ -8,6 +8,8 @@ import { DataSource, In } from 'typeorm';
 
 import { AdapterRegistry } from '../../adapter-registry/adapter-registry.service';
 import { DomainAuditService } from '../../audit-log/domain-audit.service';
+import { OobUrlDecoder } from '../../common/decoder/decoders/oob-url.decoder';
+import { UrlDecoderRegistry } from '../../common/decoder/url-decoder.registry';
 import { JobsService } from '../../jobs/jobs.service';
 import { OperationState } from '../../operation/operation.entity';
 import { OperationService } from '../../operation/operation.service';
@@ -22,8 +24,6 @@ import {
 import { ConnectionRepository } from '../connection.repository';
 import { ConnectionService } from '../connection.service';
 
-import { OobInvitationDecoder } from './decoders/oob-invitation.decoder';
-import { InvitationDecoderRegistry } from './invitation-decoder.registry';
 import { ShortInvitationService } from './short-invitation.service';
 
 describe('short invitation lookup (integration)', () => {
@@ -119,7 +119,7 @@ describe('short invitation lookup (integration)', () => {
     const shortInvitations = new ShortInvitationService(
       repository,
       new ConfigService({ APP_PUBLIC_URL: 'https://service.example.test' }),
-      new InvitationDecoderRegistry([new OobInvitationDecoder()]),
+      new UrlDecoderRegistry([new OobUrlDecoder()]),
     );
     const module = await Test.createTestingModule({
       providers: [

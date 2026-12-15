@@ -7,17 +7,27 @@ Back to the [developer guide](../DEVELOPER.md).
 ## Connection invitation links
 
 Creating a DIDComm connection invitation returns the original `invitation_url`
-and a separate `short_invitation_url` with `short_invitation_expires_at` in the
-operation result. The short URL is built from `APP_PUBLIC_URL` and resolves
+and, when shortening succeeds, a separate `short_invitation_url` with
+`short_invitation_expires_at` in the operation result. If shortening fails
+(for example, an unsupported format or missing `APP_PUBLIC_URL`), creation
+still completes and preserves the original invitation and connector identity.
+The short-link fields are omitted and a warning is logged without the
+invitation URL or payload. The short URL is built from `APP_PUBLIC_URL` and resolves
 without authentication to the invitation JSON; anyone with the link can read
 the invitation. It expires after 24 hours and can be revoked sooner when the
-connection's invitation is removed. Connection metadata retains the short URL
+connection's invitation is removed. Resolution checks the target tenant's
+current status and refuses inactive tenants with `403`; expired links and
+abandoned connections return `410`. Reactivating a tenant does not restore
+invitations on connections abandoned during deactivation.
+Connection metadata retains the short URL
 and expiry while the invitation remains available. The UI uses the short URL
 for its QR code and falls back to the original URL after expiry or for older
 invitations. API clients accepting an invitation should use the original URL.
 `APP_PUBLIC_URL` must be reachable by the wallet resolving the link.
-The server selects the first registered invitation decoder matching the URL;
-currently only out-of-band (`oob`) invitation URLs are supported.
+The shared `common/decoder` module selects the first registered URL decoder
+matching the URL. Decoder, registry, and short-invitation service result types
+are generic and default to `unknown`; the OOB decoder returns an invitation
+object. Currently only out-of-band (`oob`) invitation URLs are supported.
 
 ## AnonCreds credential-definition registration
 

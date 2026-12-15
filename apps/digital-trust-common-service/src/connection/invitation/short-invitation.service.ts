@@ -9,18 +9,19 @@ import {
 import { ConfigService } from '@nestjs/config';
 
 import { API_BASE_PATH } from '../../common/constants/api-version.constants';
+import { UrlDecoderRegistry } from '../../common/decoder/url-decoder.registry';
+import { assertTenantActive } from '../../tenant/assert-tenant-active';
+import { ConnectionState } from '../connection.entity';
 import { ConnectionRepository } from '../connection.repository';
-
-import { InvitationDecoderRegistry } from './invitation-decoder.registry';
 
 const SHORT_INVITATION_LIFETIME_MS = 24 * 60 * 60 * 1000;
 
 @Injectable()
-export class ShortInvitationService {
+export class ShortInvitationService<T = unknown> {
   public constructor(
     private readonly connections: ConnectionRepository,
     private readonly config: ConfigService,
-    private readonly decoder: InvitationDecoderRegistry,
+    private readonly decoder: UrlDecoderRegistry<T>,
   ) {}
 
   public create(
@@ -47,16 +48,18 @@ export class ShortInvitationService {
     };
   }
 
-  public async resolve(
-    tenantId: string,
-    code: string,
-  ): Promise<Record<string, unknown>> {
+  public async resolve(tenantId: string, code: string): Promise<T> {
     const connection = await this.connections.findByShortInvitationCode(
       tenantId,
       code,
     );
     if (!connection) {
       throw new NotFoundException('Invitation not found');
+    }
+
+    assertTenantActive(connection.tenant);
+    if (connection.state === ConnectionState.ABANDONED) {
+      throw new GoneException('Invitation abandoned');
     }
 
     const invitationUrl = this.validateInvitationMetadata(connection.metadata);

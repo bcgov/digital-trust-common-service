@@ -1172,8 +1172,10 @@ export interface paths {
          *
          *     Both modes return an Operation with `type: connection.create`. The `result` object
          *     indicates the mode: creation returns `connection_id`, the original
-         *     `invitation_url`, `short_invitation_url`, and
-         *     `short_invitation_expires_at`. Acceptance returns `connection_id` and `state`.
+         *     `invitation_url` and, when shortening succeeds, `short_invitation_url` and
+         *     `short_invitation_expires_at`. Shortening failures are logged and do not fail
+         *     invitation creation; the short-link fields are omitted.
+         *     Acceptance returns `connection_id` and `state`.
          *     The short URL returns the invitation JSON without authentication, expires
          *     after 24 hours, and may be revoked earlier when the invitation is removed.
          *     The original URL remains the supported input for accepting an invitation.
@@ -1201,6 +1203,8 @@ export interface paths {
          * @description Public bearer link returning the DIDComm out-of-band invitation JSON.
          *     Links expire 24 hours after creation and may be revoked earlier when
          *     the underlying invitation is removed.
+         *     Resolution requires an active target tenant and a non-abandoned connection.
+         *     Reactivating a tenant does not restore abandoned invitations.
          */
         get: operations["resolveShortInvitation"];
         put?: never;
@@ -5310,8 +5314,17 @@ export interface operations {
                     };
                 };
             };
+            /** @description The target tenant is not active. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             404: components["responses"]["NotFound"];
-            /** @description The short invitation link has expired. */
+            /** @description The short invitation link has expired or its connection is abandoned. */
             410: {
                 headers: {
                     [name: string]: unknown;

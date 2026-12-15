@@ -235,10 +235,20 @@ export class ConnectionService {
       multiUse,
     });
 
-    const shortInvitation = this.shortInvitations.create(
-      created.tenantId,
-      invitation.invitationUrl,
-    );
+    let shortInvitation:
+      ReturnType<ShortInvitationService['create']> | undefined;
+    try {
+      shortInvitation = this.shortInvitations.create(
+        created.tenantId,
+        invitation.invitationUrl,
+      );
+    } catch (error) {
+      this.logger.warn({
+        message: 'Invitation shortening failed; preserving the original URL',
+        connection_id: created.id,
+        error_type: error instanceof Error ? error.name : 'UnknownError',
+      });
+    }
     await this.applyInvitationResult(
       created.id,
       invitation,
@@ -249,8 +259,12 @@ export class ConnectionService {
     return {
       connection_id: created.id,
       invitation_url: invitation.invitationUrl,
-      short_invitation_url: shortInvitation.url,
-      short_invitation_expires_at: shortInvitation.expiresAt,
+      ...(shortInvitation
+        ? {
+            short_invitation_url: shortInvitation.url,
+            short_invitation_expires_at: shortInvitation.expiresAt,
+          }
+        : {}),
     };
   }
 
@@ -278,7 +292,7 @@ export class ConnectionService {
   private async applyInvitationResult(
     connectionId: string,
     invitation: Invitation,
-    shortInvitation: { code: string; expiresAt: string; url: string },
+    shortInvitation: ReturnType<ShortInvitationService['create']> | undefined,
     multiUse?: boolean,
   ): Promise<Connection> {
     const connection = await this.connectionRepository.findById(connectionId);
@@ -297,9 +311,13 @@ export class ConnectionService {
       ...connection.metadata,
       invitationUrl: invitation.invitationUrl,
       invitationId: invitation.invitationId,
-      shortInvitationCode: shortInvitation.code,
-      shortInvitationExpiresAt: shortInvitation.expiresAt,
-      shortInvitationUrl: shortInvitation.url,
+      ...(shortInvitation
+        ? {
+            shortInvitationCode: shortInvitation.code,
+            shortInvitationExpiresAt: shortInvitation.expiresAt,
+            shortInvitationUrl: shortInvitation.url,
+          }
+        : {}),
       // Distinguishes a reusable multi-use invitation template (never itself
       // a specific party's connection) from a single-use invitation's own
       // connection row, for applyConnectionOutcome's create-vs-update choice.

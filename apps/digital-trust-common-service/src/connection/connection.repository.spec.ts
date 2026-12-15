@@ -81,6 +81,18 @@ describe('ConnectionRepository', () => {
     });
   });
 
+  it('loads the target tenant when looking up a short invitation code', async () => {
+    await repository.findByShortInvitationCode('tenant-1', 'code-1');
+
+    expect(mockRepo.findOne).toHaveBeenCalledWith({
+      where: {
+        tenantId: 'tenant-1',
+        metadata: expect.anything(),
+      },
+      relations: { tenant: true },
+    });
+  });
+
   describe('reconcile', () => {
     const remote = { id: 'external-1', state: ConnectionState.COMPLETED };
     let row: Partial<Connection> | null;

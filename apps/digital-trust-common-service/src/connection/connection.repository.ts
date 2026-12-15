@@ -61,6 +61,7 @@ export class ConnectionRepository {
           code,
         }),
       },
+      relations: { tenant: true },
     });
   }
 

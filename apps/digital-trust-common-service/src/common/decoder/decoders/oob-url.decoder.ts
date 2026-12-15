@@ -1,16 +1,16 @@
 import { BadGatewayException, Injectable } from '@nestjs/common';
 
-import { InvitationDecoder } from '../invitation-decoder';
+import { UrlDecoder } from '../url-decoder';
 
 @Injectable()
-export class OobInvitationDecoder extends InvitationDecoder {
-  public supports(invitationUrl: URL): boolean {
-    return invitationUrl.searchParams.has('oob');
+export class OobUrlDecoder extends UrlDecoder<Record<string, unknown>> {
+  public supports(url: URL): boolean {
+    return url.searchParams.has('oob');
   }
 
-  public decode(invitationUrl: URL): Record<string, unknown> {
+  public decode(url: URL): Record<string, unknown> {
     try {
-      const encoded = invitationUrl.searchParams.get('oob');
+      const encoded = url.searchParams.get('oob');
       if (!encoded) {
         throw new Error('Missing OOB invitation');
       }

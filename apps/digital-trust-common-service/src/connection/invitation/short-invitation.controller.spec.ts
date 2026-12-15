@@ -5,11 +5,11 @@ import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 
+import { DecoderModule } from '../../common/decoder/decoder.module';
+import { TenantStatus } from '../../tenant/tenant.entity';
+import { ConnectionState } from '../connection.entity';
 import { ConnectionRepository } from '../connection.repository';
 
-import { OobInvitationDecoder } from './decoders/oob-invitation.decoder';
-import { INVITATION_DECODERS } from './invitation-decoder';
-import { InvitationDecoderRegistry } from './invitation-decoder.registry';
 import { ShortInvitationController } from './short-invitation.controller';
 import { ShortInvitationService } from './short-invitation.service';
 
@@ -23,14 +23,10 @@ describe('ShortInvitationController', () => {
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
+      imports: [DecoderModule],
       controllers: [ShortInvitationController],
       providers: [
         ShortInvitationService,
-        InvitationDecoderRegistry,
-        {
-          provide: INVITATION_DECODERS,
-          useValue: [new OobInvitationDecoder()],
-        },
         {
           provide: ConnectionRepository,
           useValue: { findByShortInvitationCode: find },
@@ -51,6 +47,8 @@ describe('ShortInvitationController', () => {
       Promise.resolve(
         tenant === tenantId && (code === 'valid' || code === 'expired')
           ? {
+              tenant: { status: TenantStatus.ACTIVE },
+              state: ConnectionState.INVITED,
               metadata: {
                 invitationUrl: `https://agent.example.test/?oob=${encoded}`,
                 shortInvitationExpiresAt:
@@ -79,4 +77,35 @@ describe('ShortInvitationController', () => {
       .get(`/api/v1/tenants/${tenantId}/short-invitations/expired`)
       .expect(410);
   });
+
+  it.each([TenantStatus.SUSPENDED, TenantStatus.DEACTIVATED])(
+    'refuses a public link after tenant %s',
+    async (status) => {
+      const connection = {
+        tenant: { status: TenantStatus.ACTIVE },
+        state: ConnectionState.INVITED,
+        metadata: {
+          invitationUrl: `https://agent.example.test/?oob=${encoded}`,
+          shortInvitationExpiresAt: '2099-01-01T00:00:00.000Z',
+        },
+      };
+      find.mockResolvedValue(connection);
+      const url = `/api/v1/tenants/${tenantId}/short-invitations/valid`;
+
+      await request(app.getHttpServer() as Server)
+        .get(url)
+        .expect(200);
+      connection.tenant.status = status;
+      const response = await request(app.getHttpServer() as Server)
+        .get(url)
+        .expect(403);
+      expect(response.body).not.toEqual(message);
+
+      connection.state = ConnectionState.ABANDONED;
+      connection.tenant.status = TenantStatus.ACTIVE;
+      await request(app.getHttpServer() as Server)
+        .get(url)
+        .expect(410);
+    },
+  );
 });
