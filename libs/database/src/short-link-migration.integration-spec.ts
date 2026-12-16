@@ -107,6 +107,13 @@ describe('short-link migration (integration)', () => {
   });
 
   it('clears the connection link on deletion and cascades tenant-owned links', async () => {
+    expect(
+      await runner.query(`
+        SELECT pg_get_indexdef(indexrelid, 1, true) AS leading_column
+        FROM pg_index
+        WHERE indexrelid = 'uq_connection_tenant_invitation_short_link'::regclass
+      `),
+    ).toEqual([{ leading_column: 'invitation_short_link_id' }]);
     const id = randomUUID();
     await runner.query(
       `INSERT INTO short_link (id, tenant_id, code, target_url, expires_at)

@@ -39,7 +39,7 @@ export enum ConnectionProtocol {
 })
 @Index(
   'uq_connection_tenant_invitation_short_link',
-  ['tenantId', 'invitationShortLinkId'],
+  ['invitationShortLinkId', 'tenantId'],
   { unique: true, where: '"invitation_short_link_id" IS NOT NULL' },
 )
 export class Connection {

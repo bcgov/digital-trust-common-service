@@ -30,7 +30,7 @@ export class CreateShortLink1797374794725 implements MigrationInterface {
     `);
     await queryRunner.query(`
       CREATE UNIQUE INDEX uq_connection_tenant_invitation_short_link
-      ON connection (tenant_id, invitation_short_link_id)
+      ON connection (invitation_short_link_id, tenant_id)
       WHERE invitation_short_link_id IS NOT NULL
     `);
   }
