@@ -270,6 +270,7 @@ export function buildOidcConfiguration(
         grantId?: string;
         aud?: string;
         platformTenantId?: string;
+        ignorePlatformTenant?: boolean;
       };
       const client = tokenMetadata.client;
       const accountId = tokenMetadata.accountId;
@@ -281,14 +282,16 @@ export function buildOidcConfiguration(
           return undefined;
         }
 
-        const selectedTenant =
-          tokenMetadata.platformTenantId ??
-          (tokenMetadata.sessionUid
-            ? await adapterFactory.findPlatformTenant(
-                tokenMetadata.sessionUid,
-                accountId,
-              )
-            : undefined);
+        const selectedTenant = tokenMetadata.ignorePlatformTenant
+          ? undefined
+          : (tokenMetadata.platformTenantId ??
+            (tokenMetadata.sessionUid
+              ? await adapterFactory.findPlatformTenant(
+                  tokenMetadata.sessionUid,
+                  accountId,
+                  tokenMetadata.grantId,
+                )
+              : undefined));
 
         if (selectedTenant && !user.isPlatformOperator) {
           throw new errors.InvalidGrant('Platform operator access was revoked');

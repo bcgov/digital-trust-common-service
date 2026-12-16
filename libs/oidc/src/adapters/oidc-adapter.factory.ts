@@ -1,11 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import type { Adapter } from 'oidc-provider';
+import { errors, type Adapter } from 'oidc-provider';
 import type { Repository } from 'typeorm';
 
 import { OidcModel } from '../entities/oidc-model.entity';
 import {
   PLATFORM_TENANT_CONTEXT_MODEL,
+  PLATFORM_TENANT_GRANT_MODEL,
   SESSION_MODEL,
 } from '../oidc-account-session.repository';
 import { OIDC_CLIENT_LOOKUP_PORT } from '../ports/oidc-client-lookup.port';
@@ -48,7 +49,13 @@ export class OidcAdapterFactory {
   public async findPlatformTenant(
     sessionUid: string,
     accountId: string,
+    grantId?: string,
   ): Promise<string | undefined> {
+    const binding = grantId
+      ? await this.oidcModelRepository.findOne({
+          where: { modelName: PLATFORM_TENANT_GRANT_MODEL, oidcId: grantId },
+        })
+      : undefined;
     const context = await this.oidcModelRepository.findOne({
       where: {
         modelName: PLATFORM_TENANT_CONTEXT_MODEL,
@@ -56,7 +63,22 @@ export class OidcAdapterFactory {
       },
     });
 
+    if (grantId && !binding) {
+      const grant = await this.oidcModelRepository.findOne({
+        where: { modelName: 'Grant', oidcId: grantId, accountId },
+      });
+      if (
+        !grant ||
+        (grant.expiresAt && grant.expiresAt.getTime() <= Date.now())
+      ) {
+        throw new errors.InvalidGrant('Invalid grant');
+      }
+    }
+
     if (!context) {
+      if (binding) {
+        throw new errors.InvalidGrant('Invalid platform tenant session');
+      }
       return undefined;
     }
 
@@ -70,9 +92,14 @@ export class OidcAdapterFactory {
       !session ||
       (session.expiresAt && session.expiresAt.getTime() <= Date.now()) ||
       (context.expiresAt && context.expiresAt.getTime() <= Date.now()) ||
-      typeof tenantId !== 'string'
+      typeof tenantId !== 'string' ||
+      (binding &&
+        ((binding.expiresAt && binding.expiresAt.getTime() <= Date.now()) ||
+          binding.accountId !== accountId ||
+          binding.payload.sessionUid !== sessionUid ||
+          binding.payload.tenantId !== tenantId))
     ) {
-      throw new Error('Invalid platform tenant session');
+      throw new errors.InvalidGrant('Invalid platform tenant session');
     }
 
     return tenantId;

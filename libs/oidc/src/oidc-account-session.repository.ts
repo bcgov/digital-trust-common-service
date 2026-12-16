@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, Repository } from 'typeorm';
+import { EntityManager, In, Repository } from 'typeorm';
 
 import { OidcModel } from './entities/oidc-model.entity';
 
@@ -29,10 +29,12 @@ export const ACCOUNT_BOUND_MODELS = [
   'DeviceCode',
   'BackchannelAuthenticationRequest',
   'PlatformTenantContext',
+  'PlatformTenantGrant',
 ] as const;
 
 export const SESSION_MODEL = 'Session';
 export const PLATFORM_TENANT_CONTEXT_MODEL = 'PlatformTenantContext';
+export const PLATFORM_TENANT_GRANT_MODEL = 'PlatformTenantGrant';
 
 export interface AccountSession {
   oidcId: string;
@@ -141,6 +143,13 @@ export class OidcAccountSessionRepository {
         return false;
       }
 
+      const grant = await repository.findOne({
+        where: { modelName: 'Grant', oidcId: grantId, accountId },
+      });
+      if (!grant) {
+        return false;
+      }
+
       authorization.grantId = grantId;
       await repository.save(session);
       await repository.upsert(
@@ -153,7 +162,82 @@ export class OidcAccountSessionRepository {
         },
         { conflictPaths: ['modelName', 'oidcId'] },
       );
+      // The grant binding outlives the session context, preventing refresh
+      // from falling back to the operator's membership after context purge.
+      await repository.upsert(
+        {
+          modelName: PLATFORM_TENANT_GRANT_MODEL,
+          oidcId: grantId,
+          grantId,
+          accountId,
+          payload: { tenantId, sessionUid },
+          expiresAt: grant.expiresAt,
+        },
+        { conflictPaths: ['modelName', 'oidcId'] },
+      );
       return true;
+    });
+  }
+
+  public async bindMembershipTenant(
+    sessionUid: string,
+    accountId: string,
+    targetAccountId: string,
+    clientId: string,
+    previousGrantId: string,
+    grantId: string,
+  ): Promise<boolean> {
+    return await this.repo.manager.transaction(async (manager) => {
+      const repository = manager.getRepository(OidcModel);
+      const session = await repository.findOne({
+        where: { modelName: SESSION_MODEL, uid: sessionUid, accountId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const authorizations = session?.payload.authorizations as
+        Record<string, { grantId?: string }> | undefined;
+      const authorization = authorizations?.[clientId];
+
+      if (
+        !session ||
+        (session.expiresAt && session.expiresAt.getTime() <= Date.now()) ||
+        !authorization ||
+        authorization.grantId !== previousGrantId
+      ) {
+        return false;
+      }
+
+      authorization.grantId = grantId;
+      session.accountId = targetAccountId;
+      session.payload.accountId = targetAccountId;
+      await repository.save(session);
+      await repository.delete({
+        modelName: PLATFORM_TENANT_CONTEXT_MODEL,
+        oidcId: sessionUid,
+        accountId,
+      });
+      // Revoke the old grant in the same transaction as the session rebind.
+      await repository.delete({
+        modelName: 'Grant',
+        oidcId: previousGrantId,
+        accountId,
+      });
+      await repository.delete({
+        modelName: In([
+          'AccessToken',
+          'RefreshToken',
+          PLATFORM_TENANT_GRANT_MODEL,
+        ]),
+        grantId: previousGrantId,
+        accountId,
+      });
+      return true;
+    });
+  }
+
+  public async deletePlatformGrant(grantId: string): Promise<void> {
+    await this.repo.delete({
+      modelName: PLATFORM_TENANT_GRANT_MODEL,
+      oidcId: grantId,
     });
   }
 

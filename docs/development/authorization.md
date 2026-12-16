@@ -242,6 +242,10 @@ active membership** at login. To change context, the SPA calls
 Platform operator user tokens include `logs:read` when it is allowed by the server, including when
 their tenant role lacks that scope. The log gateway still authorizes only the token's selected tenant
 and includes its eligible connectors; the platform role does not bypass this boundary.
+Switched platform refresh tokens require their original, unexpired tenant selection and fail rather
+than reverting to the home tenant if it is lost. After platform access is revoked, an unexpired
+access token can still switch its browser session to an active membership; other sessions are not
+rebound.
 
 ### Controller auth inventory
 

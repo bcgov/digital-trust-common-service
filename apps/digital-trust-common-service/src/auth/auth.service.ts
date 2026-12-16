@@ -173,23 +173,47 @@ export class AuthService {
       throw new ForbiddenException('Target membership is missing');
     }
 
+    const recoverPlatformSession =
+      auth.roles.includes(PLATFORM_ADMIN_ROLE) &&
+      auth.oidcSessionUid &&
+      previousGrantId;
     const issued = await this.issueTokensForMembership(auth.clientId, target, {
       sessionUid: auth.oidcSessionUid,
+      ignorePlatformTenant: Boolean(recoverPlatformSession),
     });
 
-    if (previousGrantId && previousGrantId !== issued.grantId) {
-      await this.revokeGrant(previousGrantId);
-    }
-
-    await this.accountSessions.rebindSessionsToAccount(
-      auth.sub,
-      target.id,
-      auth.clientId,
-      issued.grantId,
-    );
-
-    if (auth.sub !== target.id) {
-      await this.accountSessions.deleteAllForAccount(auth.sub);
+    if (recoverPlatformSession && auth.oidcSessionUid && previousGrantId) {
+      let bound: boolean;
+      try {
+        bound = await this.accountSessions.bindMembershipTenant(
+          auth.oidcSessionUid,
+          auth.sub,
+          target.id,
+          auth.clientId,
+          previousGrantId,
+          issued.grantId,
+        );
+      } catch (error) {
+        await this.revokeGrant(issued.grantId);
+        throw error;
+      }
+      if (!bound) {
+        await this.revokeGrant(issued.grantId);
+        throw new ForbiddenException('The browser session has changed');
+      }
+    } else {
+      if (previousGrantId && previousGrantId !== issued.grantId) {
+        await this.revokeGrant(previousGrantId);
+      }
+      await this.accountSessions.rebindSessionsToAccount(
+        auth.sub,
+        target.id,
+        auth.clientId,
+        issued.grantId,
+      );
+      if (auth.sub !== target.id) {
+        await this.accountSessions.deleteAllForAccount(auth.sub);
+      }
     }
 
     await this.domainAudit.emit({
@@ -258,7 +282,11 @@ export class AuthService {
   private async issueTokensForMembership(
     clientId: string,
     membership: TenantUser,
-    options: { sessionUid?: string; platformTenantId?: string } = {},
+    options: {
+      sessionUid?: string;
+      platformTenantId?: string;
+      ignorePlatformTenant?: boolean;
+    } = {},
   ): Promise<{ accessToken: string; refreshToken: string; grantId: string }> {
     const provider = this.oidcProvider.getProvider();
     const { audience } = this.oidcConfig.getConfig();
@@ -288,45 +316,57 @@ export class AuthService {
 
     const grantId = await grant.save();
 
-    const accessTokenModel = new provider.AccessToken({
-      accountId: membership.id,
-      client,
-      grantId,
-      gty: 'authorization_code',
-      scope: resourceScope.length > 0 ? resourceScope : oidcScope,
-      expiresWithSession: false,
-      resource: audience,
-      sessionUid: options.sessionUid,
-      resourceServer: {
-        audience,
-        accessTokenFormat: 'jwt',
-        jwt: { sign: { alg: 'RS256' } },
+    try {
+      const accessTokenModel = new provider.AccessToken({
+        accountId: membership.id,
+        client,
+        grantId,
+        gty: 'authorization_code',
         scope: resourceScope.length > 0 ? resourceScope : oidcScope,
-      },
-    });
-    if (options.platformTenantId) {
-      (
-        accessTokenModel as typeof accessTokenModel & {
-          platformTenantId: string;
-        }
-      ).platformTenantId = options.platformTenantId;
+        expiresWithSession: false,
+        resource: audience,
+        sessionUid: options.sessionUid,
+        resourceServer: {
+          audience,
+          accessTokenFormat: 'jwt',
+          jwt: { sign: { alg: 'RS256' } },
+          scope: resourceScope.length > 0 ? resourceScope : oidcScope,
+        },
+      });
+      if (options.platformTenantId) {
+        (
+          accessTokenModel as typeof accessTokenModel & {
+            platformTenantId: string;
+          }
+        ).platformTenantId = options.platformTenantId;
+      }
+      if (options.ignorePlatformTenant) {
+        (
+          accessTokenModel as typeof accessTokenModel & {
+            ignorePlatformTenant: boolean;
+          }
+        ).ignorePlatformTenant = true;
+      }
+      const accessToken = await accessTokenModel.save();
+
+      const refreshTokenModel = new provider.RefreshToken({
+        client,
+        accountId: membership.id,
+        grantId,
+        gty: 'authorization_code',
+        scope: oidcScope,
+        expiresWithSession: false,
+        rotations: 0,
+        resource: audience,
+        sessionUid: options.sessionUid,
+      });
+      const refreshToken = await refreshTokenModel.save();
+
+      return { accessToken, refreshToken, grantId };
+    } catch (error) {
+      await this.revokeGrant(grantId);
+      throw error;
     }
-    const accessToken = await accessTokenModel.save();
-
-    const refreshTokenModel = new provider.RefreshToken({
-      client,
-      accountId: membership.id,
-      grantId,
-      gty: 'authorization_code',
-      scope: oidcScope,
-      expiresWithSession: false,
-      rotations: 0,
-      resource: audience,
-      sessionUid: options.sessionUid,
-    });
-    const refreshToken = await refreshTokenModel.save();
-
-    return { accessToken, refreshToken, grantId };
   }
 
   private async revokeGrant(grantId: string): Promise<void> {
@@ -336,5 +376,6 @@ export class AuthService {
     await grant?.destroy();
     await provider.AccessToken.revokeByGrantId(grantId);
     await provider.RefreshToken.revokeByGrantId(grantId);
+    await this.accountSessions.deletePlatformGrant(grantId);
   }
 }

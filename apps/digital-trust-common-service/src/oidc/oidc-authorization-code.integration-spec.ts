@@ -1485,6 +1485,171 @@ describe('OIDC authorization_code grant (integration)', () => {
     }
   });
 
+  it.each(['expired', 'purged'] as const)(
+    'rejects a switched refresh token when its session context is %s',
+    async (contextState) => {
+      const [{ id: otherTenant }] = await dataSource.query<
+        Array<{ id: string }>
+      >(
+        `INSERT INTO tenant (name, slug, status)
+         VALUES ($1, $2, 'active') RETURNING id`,
+        ['Platform refresh tenant', `platform-refresh-${randomUUID()}`],
+      );
+      try {
+        await dataSource.query(
+          `UPDATE tenant_user SET is_platform_operator = true
+           WHERE tenant_id = $1 AND external_user_id = $2`,
+          [tenantId, federatedExternalUserId],
+        );
+        const login = await startPublicClientSession({
+          scope: IDENTITY_SCOPES,
+        });
+        const switched = await request(app.getHttpServer())
+          .post(`${API_BASE_PATH}/auth/switch-tenant`)
+          .set('Authorization', `Bearer ${login.access_token as string}`)
+          .send({ tenant_id: otherTenant })
+          .expect(200);
+        const tokens = switched.body as {
+          access_token: string;
+          refresh_token: string;
+        };
+        const claims = await verifyTokenAgainstJwks(
+          app.getHttpServer(),
+          tokens.access_token,
+        );
+        const sessionUid = claims.oidc_session_uid;
+        const rotated = await refreshWithoutClientAuth(
+          publicClientId,
+          tokens.refresh_token,
+        ).expect(200);
+        const rotatedRefreshToken = (rotated.body as { refresh_token: string })
+          .refresh_token;
+
+        await dataSource.query(
+          `UPDATE oidc_model SET expires_at = now() - interval '1 minute'
+           WHERE model_name = 'PlatformTenantContext' AND oidc_id = $1`,
+          [sessionUid],
+        );
+        if (contextState === 'purged') {
+          await dataSource.query(
+            `DELETE FROM oidc_model
+             WHERE model_name = 'PlatformTenantContext' AND oidc_id = $1`,
+            [sessionUid],
+          );
+        }
+
+        const response = await refreshWithoutClientAuth(
+          publicClientId,
+          rotatedRefreshToken,
+        ).expect(400);
+        expect(response.body).toMatchObject({ error: 'invalid_grant' });
+      } finally {
+        await dataSource.query(
+          `UPDATE tenant_user SET is_platform_operator = false
+           WHERE tenant_id = $1 AND external_user_id = $2`,
+          [tenantId, federatedExternalUserId],
+        );
+        await dataSource.query(`DELETE FROM tenant WHERE id = $1`, [
+          otherTenant,
+        ]);
+      }
+    },
+  );
+
+  it.each(['original', 'other'] as const)(
+    'switches a demoted operator to an active %s membership',
+    async (target) => {
+      const [{ id: otherTenant }] = await dataSource.query<
+        Array<{ id: string }>
+      >(
+        `INSERT INTO tenant (name, slug, status)
+         VALUES ($1, $2, 'active') RETURNING id`,
+        ['Demoted operator tenant', `operator-demotion-${randomUUID()}`],
+      );
+      try {
+        await dataSource.query(
+          `UPDATE tenant_user SET is_platform_operator = true
+           WHERE tenant_id = $1 AND external_user_id = $2`,
+          [tenantId, federatedExternalUserId],
+        );
+        const otherSession =
+          target === 'other'
+            ? await startPublicClientSession({ scope: IDENTITY_SCOPES })
+            : undefined;
+        const login = await startPublicClientSession({
+          scope: IDENTITY_SCOPES,
+        });
+        const switched = await request(app.getHttpServer())
+          .post(`${API_BASE_PATH}/auth/switch-tenant`)
+          .set('Authorization', `Bearer ${login.access_token as string}`)
+          .send({ tenant_id: otherTenant })
+          .expect(200);
+        const switchedTokens = switched.body as {
+          access_token: string;
+          refresh_token: string;
+        };
+        const accessToken = switchedTokens.access_token;
+        await dataSource.query(
+          `UPDATE tenant_user SET is_platform_operator = false
+           WHERE tenant_id = $1 AND external_user_id = $2`,
+          [tenantId, federatedExternalUserId],
+        );
+
+        const targetId = target === 'original' ? tenantId : secondTenantId;
+        const recovered = await request(app.getHttpServer())
+          .post(`${API_BASE_PATH}/auth/switch-tenant`)
+          .set('Authorization', `Bearer ${accessToken}`)
+          .send({ tenant_id: targetId })
+          .expect(200);
+        const recoveredTokens = recovered.body as {
+          access_token: string;
+          refresh_token: string;
+        };
+        const claims = await verifyTokenAgainstJwks(
+          app.getHttpServer(),
+          recoveredTokens.access_token,
+        );
+        expect(claims.tenant_id).toBe(targetId);
+        expect(claims.roles).not.toContain('platform-admin');
+        const refreshed = await refreshWithoutClientAuth(
+          publicClientId,
+          recoveredTokens.refresh_token,
+        ).expect(200);
+        const refreshedClaims = await verifyTokenAgainstJwks(
+          app.getHttpServer(),
+          (refreshed.body as { access_token: string }).access_token,
+        );
+        expect(refreshedClaims.tenant_id).toBe(targetId);
+        expect(refreshedClaims.roles).not.toContain('platform-admin');
+        await refreshWithoutClientAuth(
+          publicClientId,
+          switchedTokens.refresh_token,
+        ).expect(400);
+        if (otherSession) {
+          const otherSessionRefresh = await refreshWithoutClientAuth(
+            publicClientId,
+            otherSession.refresh_token as string,
+          ).expect(200);
+          const otherSessionClaims = await verifyTokenAgainstJwks(
+            app.getHttpServer(),
+            (otherSessionRefresh.body as { access_token: string }).access_token,
+          );
+          expect(otherSessionClaims.tenant_id).toBe(tenantId);
+          expect(otherSessionClaims.roles).not.toContain('platform-admin');
+        }
+      } finally {
+        await dataSource.query(
+          `UPDATE tenant_user SET is_platform_operator = false
+           WHERE tenant_id = $1 AND external_user_id = $2`,
+          [tenantId, federatedExternalUserId],
+        );
+        await dataSource.query(`DELETE FROM tenant WHERE id = $1`, [
+          otherTenant,
+        ]);
+      }
+    },
+  );
+
   it('rejects tenant switching for client_credentials tokens', async () => {
     const machineClientId = `oidc-machine-${randomUUID()}`;
     const machineSecret = 'machine-secret-value';

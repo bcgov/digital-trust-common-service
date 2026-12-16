@@ -72,7 +72,38 @@ describe('OidcAdapterFactory', () => {
 
       await expect(
         factory.findPlatformTenant('session-1', 'account-1'),
-      ).rejects.toThrow('Invalid platform tenant session');
+      ).rejects.toMatchObject({
+        error: 'invalid_grant',
+        error_detail: 'Invalid platform tenant session',
+      });
     },
   );
+
+  it('rejects a grant if its selected tenant no longer matches the session', async () => {
+    mockFindOne
+      .mockResolvedValueOnce({
+        accountId: 'account-1',
+        payload: { sessionUid: 'session-1', tenantId: 'tenant-1' },
+      })
+      .mockResolvedValueOnce({
+        accountId: 'account-1',
+        payload: { tenantId: 'tenant-2' },
+      })
+      .mockResolvedValueOnce({ expiresAt: null });
+
+    await expect(
+      factory.findPlatformTenant('session-1', 'account-1', 'grant-1'),
+    ).rejects.toMatchObject({ error: 'invalid_grant' });
+  });
+
+  it('rejects an expired grant even if its binding was already purged', async () => {
+    mockFindOne
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({ expiresAt: new Date(0) });
+
+    await expect(
+      factory.findPlatformTenant('session-1', 'account-1', 'grant-1'),
+    ).rejects.toMatchObject({ error: 'invalid_grant' });
+  });
 });
