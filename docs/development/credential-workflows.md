@@ -127,16 +127,34 @@ enter the registration request or application database.
 
 The response is a `202` Operation with `result.credential_definition_id`.
 Poll the existing operation endpoint; the definition's GET response includes
-`registration_state`, `registration_operation_id`, resolved `issuer`/`schema`,
+`registration_state`, `registration_operation_id`, resolved `issuer`/`schema`/`cred_def`,
 and its pinned `connector_id`. The `credential-definition.register` queue
 processes AnonCreds definitions only; it has no recurring reconciliation job.
 
 The database also has nullable `issuer_id`, `schema_id`, and `cred_def_id`
-columns for a future identity model. Their initial backfill uses confirmed
+identity columns. Their initial backfill uses confirmed
 AnonCreds registration data only. Registration now writes these columns
 alongside the existing fields; provisional artifact IDs remain in registration
-progress until confirmed. Existing fields remain authoritative until rows
-written by older versions have been reconciled before a future cutover.
+progress until confirmed. Definition API responses now read these columns
+directly, without falling back to registration JSON or `external_id`. Rows written
+by older versions with missing or stale columns must be reconciled for their
+identifiers to appear correctly. Remaining registration and issuance readers
+continue using the existing fields until the later cleanup step.
+
+The `issuer`, `schema`, and `cred_def` response objects are always present, each
+with a nullable `id`. Their meanings depend on format:
+
+| Format | `issuer.id` | `schema.id` | `cred_def.id` |
+| --- | --- | --- | --- |
+| AnonCreds | Issuer DID | Ledger schema ID | Ledger credential-definition ID |
+| mDL | IACA AKI, lowercase hex without separators | doctype | null |
+| SD-JWT VC | iss | vct | null |
+| W3C VC | Issuer DID/URL | Explicitly selected specific type | null |
+
+Unknown identifiers are `null`, including on unverified drafts. Provisional
+artifact IDs remain registration progress only. The root `id` and `connector_id`
+remain internal UUIDs. The legacy `external_id` field is deprecated but retained
+temporarily; use `cred_def.id` for the confirmed AnonCreds identifier.
 
 Seeded credential definitions are unverified drafts without native identifiers.
 Their seeded issuance profiles cannot issue credentials until the definitions
@@ -294,12 +312,18 @@ Earlier stored `about:blank` diagnostics are normalized to the documented
 registration type/title on reads, without fabricating an instance.
 
 The `result` retains `credential_definition_id` on failure, along with
-`external_id`, `code`, `message`, and `registration` progress. Progress exposes
+`cred_def: { id }`, legacy `external_id`, `code`, `message`, and `registration`
+progress. Newly created and retried operations include `cred_def` immediately,
+with a null ID until confirmed. Worker results use the same confirmed identity
+written to the definition columns, including while revocation setup is pending
+or has failed. Existing stored operations are not rewritten, so historical
+results and idempotent replays of those operations may omit `cred_def`.
+Progress exposes
 `stage`, the active `artifact`, and that artifact's `id`, `job_id`,
 `transaction_id`, and `state`. An `id` returned with `wait` or `action` is
 provisional; only `finished` establishes a published artifact ID. Preflight
 and completed stages have no active artifact. Resolved identities are exposed
-separately as the definition response's `schema.id` and `external_id`.
+separately as the definition response's `issuer.id`, `schema.id`, and `cred_def.id`.
 Per-artifact correlations remain persisted internally so a repeated POST can
 continue.
 `wait`/`action` responses are accepted pending progress, never proof of

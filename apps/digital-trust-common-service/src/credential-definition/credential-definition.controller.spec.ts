@@ -1,6 +1,7 @@
 import { JwtGuard, ScopeGuard, TenantGuard, type AuthContext } from '@app/auth';
 import { CanActivate } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
+import { instanceToPlain } from 'class-transformer';
 
 import { OperationResponseDto } from '../operation/dto/operation-response.dto';
 import { Operation, OperationState } from '../operation/operation.entity';
@@ -180,22 +181,95 @@ describe('CredentialDefinitionController', () => {
       expect(result.metadata).toEqual(mockCredentialDefinition.metadata);
     });
 
-    it('does not repeat the format in the resolved schema', () => {
+    it('serializes native identity columns rather than legacy registration fields', () => {
       const definition: CredentialDefinition = {
         ...mockCredentialDefinition,
+        issuerId: 'did:indy:column-issuer',
+        schemaId: 'column-schema',
+        credDefId: 'column-cred-def',
         registration: {
-          issuerId: 'issuer',
-          schema: { id: 'schema-id', state: 'finished' },
-          definition: {},
+          issuerId: 'legacy-issuer',
+          schema: { id: 'legacy-schema', state: 'finished' },
+          definition: { id: 'legacy-cred-def', state: 'finished' },
         },
       };
 
-      expect(
-        CredentialDefinitionResponseDto.fromEntity(definition).schema,
-      ).toEqual({
-        id: 'schema-id',
+      const response = instanceToPlain(
+        CredentialDefinitionResponseDto.fromEntity(definition),
+      );
+      expect(response).toMatchObject({
+        issuer: { id: 'did:indy:column-issuer' },
+        schema: { id: 'column-schema' },
+        cred_def: { id: 'column-cred-def' },
+        external_id: mockCredentialDefinition.externalId,
       });
+      expect(response.schema).toEqual({ id: 'column-schema' });
+      expect(response).not.toHaveProperty('credDef');
+      expect(response).not.toHaveProperty('issuerId');
+      expect(response).not.toHaveProperty('schemaId');
+      expect(response).not.toHaveProperty('credDefId');
+      expect(response).not.toHaveProperty('registration');
     });
+
+    it('always returns identity objects without promoting provisional or legacy IDs', () => {
+      const definition: CredentialDefinition = {
+        ...mockCredentialDefinition,
+        issuerId: null,
+        schemaId: null,
+        credDefId: null,
+        registration: {
+          issuerId: 'legacy-issuer',
+          schema: { id: 'provisional-schema', state: 'wait' },
+          definition: { id: 'provisional-definition', state: 'action' },
+        },
+      };
+      for (const registration of [null, definition.registration]) {
+        const response = instanceToPlain(
+          CredentialDefinitionResponseDto.fromEntity({
+            ...definition,
+            registration,
+          }),
+        );
+        expect(response).toMatchObject({
+          issuer: { id: null },
+          schema: { id: null },
+          cred_def: { id: null },
+          external_id: mockCredentialDefinition.externalId,
+        });
+      }
+    });
+
+    it.each<[CredentialDefinitionFormat, string, string]>([
+      [CredentialDefinitionFormat.MDL, 'abcdef012345', 'org.iso.18013.5.1.mDL'],
+      [
+        CredentialDefinitionFormat.SD_JWT,
+        'https://issuer.example.test',
+        'urn:example:employee',
+      ],
+      [
+        CredentialDefinitionFormat.W3C_VC,
+        'did:web:issuer.example.test',
+        'EmployeeCredential',
+      ],
+    ])(
+      'returns native identities without a cred-def ID for %s',
+      (format, issuerId, schemaId) => {
+        const response = instanceToPlain(
+          CredentialDefinitionResponseDto.fromEntity({
+            ...mockCredentialDefinition,
+            format,
+            issuerId,
+            schemaId,
+            credDefId: 'not-applicable',
+          }),
+        );
+        expect(response).toMatchObject({
+          issuer: { id: issuerId },
+          schema: { id: schemaId },
+          cred_def: { id: null },
+        });
+      },
+    );
 
     it('should throw NotFoundException if credential definition not found', async () => {
       const tenantId = mockCredentialDefinition.tenantId;

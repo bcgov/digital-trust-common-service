@@ -2227,7 +2227,10 @@ export interface components {
             schema_definition?: {
                 [key: string]: unknown;
             };
-            /** @description Backend registry reference (e.g., cred_def_id) */
+            /**
+             * @deprecated
+             * @description Legacy connector reference; use cred_def.id for AnonCreds.
+             */
             external_id?: string | null;
             /**
              * Format: uuid
@@ -2241,12 +2244,18 @@ export interface components {
             registration_state?: "unverified" | "pending" | "ready" | "failed";
             /** Format: uuid */
             registration_operation_id?: string | null;
-            issuer?: {
-                id?: string;
-            } | null;
-            schema?: {
-                id?: string | null;
-            } | null;
+            /**
+             * @description Issuer DID for AnonCreds; IACA AKI (lowercase hexadecimal without
+             *     separators) for mDL; iss for SD-JWT VC; issuer DID/URL for W3C VC.
+             */
+            issuer: components["schemas"]["CredentialDefinitionIdentity"];
+            /**
+             * @description Ledger schema ID for AnonCreds; doctype for mDL; vct for SD-JWT VC;
+             *     explicitly selected specific type for W3C VC.
+             */
+            schema: components["schemas"]["CredentialDefinitionIdentity"];
+            /** @description Ledger credential-definition ID for AnonCreds; id is null for other formats. */
+            cred_def: components["schemas"]["CredentialDefinitionIdentity"];
             connector_type?: components["schemas"]["ConnectorType"];
             /** @description The version of this credential definition */
             version?: string;
@@ -2267,6 +2276,10 @@ export interface components {
             created_at?: string;
             /** Format: date-time */
             updated_at?: string;
+        };
+        CredentialDefinitionIdentity: {
+            /** @description Confirmed native identifier, or null when unknown. */
+            id: string | null;
         };
         /** @enum {string} */
         CredentialFormat: "anoncreds" | "sd-jwt" | "mdl" | "w3c-vc";
@@ -2783,11 +2796,12 @@ export interface components {
             /**
              * @description State-dependent result:
              *     - pending/processing: usually null; credential-definition.register
-             *       includes { credential_definition_id } immediately
+             *       includes { credential_definition_id, cred_def: { id } } immediately;
+             *       id is null until confirmed
              *     - completed: operation-type-specific data; exchange-linked actions
              *       return the local { exchange_id }
              *     - failed: { code, message }; credential registration additionally
-             *       retains credential_definition_id, external_id, and registration
+             *       retains credential_definition_id, cred_def, legacy external_id, and registration
              *       progress/correlation identifiers.
              *     - batch processing: { total, pending, processing, completed, failed }
              *     - settled credential.revoke-batch: { total, completed, failed, errors,
@@ -2802,11 +2816,18 @@ export interface components {
              *     Registration progress includes the active artifact, its id, and any
              *     job_id, transaction_id, and state. IDs returned with wait/action are
              *     provisional, not readiness proof.
+             *     New registration results include cred_def with a nullable confirmed id.
+             *     Historical results are not rewritten and may omit cred_def.
              */
             result: ({
                 /** Format: uuid */
                 credential_definition_id?: string;
+                /**
+                 * @deprecated
+                 * @description Legacy registration reference; use cred_def.id.
+                 */
                 external_id?: string | null;
+                cred_def?: components["schemas"]["CredentialDefinitionIdentity"];
                 code?: string;
                 message?: string;
                 profile?: components["schemas"]["IssuanceProfile"];

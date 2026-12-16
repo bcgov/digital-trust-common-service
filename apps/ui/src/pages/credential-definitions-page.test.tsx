@@ -155,6 +155,9 @@ describe('CredentialDefinitionsPage', () => {
               connector_id: connector.id,
               options: { format } as CredentialDefinition['options'],
               external_id: 'unsupported-draft',
+              issuer: { id: null },
+              schema: { id: null },
+              cred_def: { id: null },
               schema_definition: { properties: { name: { type: 'string' } } },
             } satisfies CredentialDefinition),
         ),
@@ -320,6 +323,9 @@ describe('CredentialDefinitionsPage', () => {
 
   it('refreshes a pending registration until it reaches a terminal state', async () => {
     const pendingDefinition: CredentialDefinition = {
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       tenant_id: tenantId,
       name: 'Registration in progress',
@@ -384,6 +390,9 @@ describe('CredentialDefinitionsPage', () => {
     const user = userEvent.setup();
     const successToast = vi.spyOn(notify, 'success');
     const createdDefinition: CredentialDefinition = {
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       tenant_id: tenantId,
       name: 'Visitor pass',
@@ -913,6 +922,9 @@ describe('CredentialDefinitionsPage', () => {
     const user = userEvent.setup();
     const successToast = vi.spyOn(notify, 'success');
     const draft: CredentialDefinition = {
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       tenant_id: tenantId,
       name: 'Employee badge',
@@ -1093,6 +1105,9 @@ describe('CredentialDefinitionsPage', () => {
   it('confirms and deletes a credential definition from its row', async () => {
     const user = userEvent.setup();
     const definition: CredentialDefinition = {
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       tenant_id: tenantId,
       name: 'Employee badge',
@@ -1171,6 +1186,9 @@ describe('CredentialDefinitionsPage', () => {
   it('lists lifecycle details and links to the new definition wizard', async () => {
     const user = userEvent.setup();
     const existingDefinition: CredentialDefinition = {
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       tenant_id: tenantId,
       name: 'Employee badge',
