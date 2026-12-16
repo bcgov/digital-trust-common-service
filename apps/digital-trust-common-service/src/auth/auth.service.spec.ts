@@ -37,6 +37,8 @@ describe('AuthService', () => {
   let accountSessions: {
     rebindSessionsToAccount: jest.Mock;
     deleteAllForAccount: jest.Mock;
+    bindMembershipTenant: jest.Mock;
+    deletePlatformGrant: jest.Mock;
   };
   let domainAudit: { emit: jest.Mock };
   let tenantRepo: { findById: jest.Mock };
@@ -146,6 +148,8 @@ describe('AuthService', () => {
     accountSessions = {
       rebindSessionsToAccount: jest.fn().mockResolvedValue(undefined),
       deleteAllForAccount: jest.fn().mockResolvedValue([]),
+      bindMembershipTenant: jest.fn().mockResolvedValue(true),
+      deletePlatformGrant: jest.fn().mockResolvedValue(undefined),
     };
     domainAudit = { emit: jest.fn().mockResolvedValue(undefined) };
     tenantRepo = {
@@ -376,4 +380,53 @@ describe('AuthService', () => {
       'new-grant',
     );
   });
+
+  it.each([false, 'error'] as const)(
+    'revokes only the new grant when demoted session rebinding fails: %s',
+    async (failure) => {
+      if (failure === 'error') {
+        accountSessions.bindMembershipTenant.mockRejectedValue(
+          new Error('transaction failed'),
+        );
+      } else {
+        accountSessions.bindMembershipTenant.mockResolvedValue(false);
+      }
+
+      await expect(
+        service.switchTenant(
+          {
+            ...userAuth,
+            roles: ['member', 'platform-admin'],
+            oidcSessionUid: 'session-1',
+          },
+          targetUser.tenantId,
+        ),
+      ).rejects.toThrow();
+
+      expect(grantFind).toHaveBeenCalledWith('new-grant');
+      expect(grantFind).not.toHaveBeenCalledWith('old-grant');
+      expect(revokeAccessByGrantId).toHaveBeenCalledWith('new-grant');
+      expect(revokeRefreshByGrantId).toHaveBeenCalledWith('new-grant');
+      expect(accountSessions.deleteAllForAccount).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['access', 'refresh'] as const)(
+    'revokes the new grant when %s token issuance fails',
+    async (tokenType) => {
+      const failingSave =
+        tokenType === 'access' ? accessTokenSave : refreshTokenSave;
+      failingSave.mockRejectedValue(new Error('issuance failed'));
+
+      await expect(
+        service.switchTenant(userAuth, targetUser.tenantId),
+      ).rejects.toThrow('issuance failed');
+
+      expect(grantFind).toHaveBeenCalledWith('new-grant');
+      expect(grantFind).not.toHaveBeenCalledWith('old-grant');
+      expect(revokeAccessByGrantId).toHaveBeenCalledWith('new-grant');
+      expect(revokeRefreshByGrantId).toHaveBeenCalledWith('new-grant');
+      expect(accountSessions.rebindSessionsToAccount).not.toHaveBeenCalled();
+    },
+  );
 });

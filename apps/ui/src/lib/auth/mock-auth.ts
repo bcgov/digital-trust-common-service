@@ -144,7 +144,11 @@ export function createMockAuthClient(): AuthClient {
         );
       }
 
-      const roles = membership ? [membership.role] : session.user.roles;
+      const roles = session.user.roles.includes('platform-admin')
+        ? session.user.roles
+        : membership
+          ? [membership.role]
+          : session.user.roles;
       setSession({
         user: {
           ...session.user,

@@ -68,12 +68,12 @@ export function TenantsPage() {
       )
     : tenants;
 
-  // Switch into another membership before opening it. Platform admins can
-  // also view tenants they do not belong to without changing their token.
+  // Switch into active tenants before opening them.
   const switchesInto = (tenant: Tenant) =>
-    !canCreate &&
     tenant.id !== user?.tenantId &&
-    memberships.some((membership) => membership.id === tenant.id);
+    (canCreate
+      ? tenant.status === 'active'
+      : memberships.some((membership) => membership.id === tenant.id));
   const openTenant = (tenant: Tenant) => {
     if (!tenant.id) return;
     const path = `/tenants/${tenant.id}`;

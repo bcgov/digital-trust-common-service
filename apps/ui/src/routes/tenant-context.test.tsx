@@ -51,11 +51,14 @@ const tenantRoutes = [
 async function platformAdmin() {
   const client = createMockAuthClient();
   await client.login();
-  const state = client.getState();
-  client.getState = () => ({
-    ...state,
-    user: state.user && { ...state.user, roles: ['platform-admin'] },
-  });
+  const getState = client.getState.bind(client);
+  client.getState = () => {
+    const state = getState();
+    return {
+      ...state,
+      user: state.user && { ...state.user, roles: ['platform-admin'] },
+    };
+  };
   client.listAuthTenants = () => Promise.resolve([signedInTenant]);
   return client;
 }
@@ -115,8 +118,8 @@ describe('working tenant routes', () => {
         expect(requests).toContain(`${selectedTenant.id}/${resource}`);
       });
     }
-    expect(switchTenant).not.toHaveBeenCalled();
-    expect(client.getState().user?.tenantId).toBe(signedInTenant.id);
+    expect(switchTenant).toHaveBeenCalledWith(selectedTenant.id);
+    expect(client.getState().user?.tenantId).toBe(selectedTenant.id);
   });
 
   it('discards editor state on tenant change and accepts a direct route', async () => {

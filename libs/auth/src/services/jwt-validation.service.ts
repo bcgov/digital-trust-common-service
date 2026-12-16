@@ -89,10 +89,14 @@ export function normalizeAuthPayload(payload: JWTPayload): AuthContext {
   const scope = readScope(payload.scope);
   const roles = readRoles(payload.roles);
   const externalUserId = readOptionalString(payload.external_user_id);
+  const oidcSessionUid = readOptionalString(payload.oidc_session_uid);
+  const oidcGrantId = readOptionalString(payload.oidc_grant_id);
 
   return {
     sub,
     ...(externalUserId ? { externalUserId } : {}),
+    ...(oidcSessionUid ? { oidcSessionUid } : {}),
+    ...(oidcGrantId ? { oidcGrantId } : {}),
     tokenType,
     clientId,
     tenantId: readOptionalString(payload.tenant_id),

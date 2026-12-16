@@ -52,12 +52,12 @@ export class AuthController {
   @ApiOperation({
     summary: 'Switch active tenant context',
     description:
-      'Exchange the current valid user token for a new token scoped to a different tenant. The previous grant is revoked. A target tenant that is not active is refused.',
+      'Exchange the current valid user token for a token scoped to an active tenant. Platform operators may select a tenant without a membership using their active browser session. The previous grant is revoked.',
   })
   @ApiOkResponse({ type: SwitchTenantResponseDto })
   @ApiForbiddenResponse({
     description:
-      'Caller is a machine client, is not an active member of the target tenant, or the target tenant is not active',
+      'Caller is a machine client, lacks an active membership or platform operator access, has a stale session, or the target tenant is not active',
   })
   public async switchTenant(
     @CurrentAuth() auth: AuthContext,
