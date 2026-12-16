@@ -6,8 +6,10 @@ import {
   TimeoutError,
 } from '@app/credential-ports';
 import {
+  BadGatewayException,
   BadRequestException,
   ConflictException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
@@ -32,6 +34,7 @@ import {
 import { ConnectionRepository } from './connection.repository';
 import { ConnectionService } from './connection.service';
 import { CreateConnectionDto } from './dto/create-connection.dto';
+import { ShortInvitationService } from './invitation/short-invitation.service';
 
 describe('ConnectionService', () => {
   let service: ConnectionService;
@@ -47,6 +50,7 @@ describe('ConnectionService', () => {
   let mockCreateOperation: jest.Mock;
   let mockTransitionState: jest.Mock;
   let mockCreateInvitation: jest.Mock;
+  let mockShortInvitationCreate: jest.Mock;
   let mockAcceptInvitation: jest.Mock;
   let mockGetById: jest.Mock;
   let mockList: jest.Mock;
@@ -103,6 +107,7 @@ describe('ConnectionService', () => {
     createdAt: new Date(),
     updatedAt: new Date(),
     tenant: undefined as any,
+    steps: [],
   };
 
   const auth = {
@@ -140,6 +145,11 @@ describe('ConnectionService', () => {
     mockCreateOperation = jest.fn();
     mockTransitionState = jest.fn();
     mockCreateInvitation = jest.fn();
+    mockShortInvitationCreate = jest.fn().mockResolvedValue({
+      id: 'short-link-1',
+      expiresAt: '2026-01-02T00:00:00.000Z',
+      url: 'https://service.example.test/short',
+    });
     mockAcceptInvitation = jest.fn();
     mockGetById = jest.fn();
     mockList = jest.fn();
@@ -170,6 +180,12 @@ describe('ConnectionService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         ConnectionService,
+        {
+          provide: ShortInvitationService,
+          useValue: {
+            create: mockShortInvitationCreate,
+          },
+        },
         { provide: JobsService, useValue: { sendInTransaction } },
         { provide: EventEmitter2, useValue: { emit: eventEmit } },
         {
@@ -666,6 +682,7 @@ describe('ConnectionService', () => {
       });
       expect(mockUpdate).toHaveBeenCalledWith(
         expect.objectContaining({
+          invitationShortLinkId: 'short-link-1',
           externalConnectionId: 'traction-conn-1',
           metadata: expect.objectContaining({
             invitationUrl: 'https://traction.example.test/invite',
@@ -681,11 +698,78 @@ describe('ConnectionService', () => {
         {
           connection_id: mockConnection.id,
           invitation_url: 'https://traction.example.test/invite',
+          short_invitation_url: 'https://service.example.test/short',
+          short_invitation_expires_at: '2026-01-02T00:00:00.000Z',
         },
       );
       expect(result).toEqual(
         expect.objectContaining({ state: OperationState.COMPLETED }),
       );
+    });
+
+    it.each([
+      {
+        reason: 'unsupported invitation format',
+        error: new BadGatewayException('No decoder supports this URL'),
+      },
+      {
+        reason: 'missing APP_PUBLIC_URL',
+        error: new TypeError(
+          'Configuration key "APP_PUBLIC_URL" does not exist',
+        ),
+      },
+      {
+        reason: 'short-link persistence failure',
+        error: new Error('Short-link persistence failed'),
+      },
+    ])('preserves the original invitation after $reason', async ({ error }) => {
+      const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+      mockCreateInvitation.mockResolvedValue({
+        invitationId: 'invitation-1',
+        invitationUrl: 'https://traction.example.test/?c_i=original',
+        connectionId: 'traction-connection-1',
+      });
+      mockShortInvitationCreate.mockRejectedValueOnce(error);
+
+      try {
+        const result = await service.create(
+          mockConnection.tenantId,
+          { ...dto, metadata: { ...dto.metadata, multiUse: true } },
+          auth,
+        );
+
+        expect(result).toMatchObject({
+          state: OperationState.COMPLETED,
+          result: {
+            connection_id: mockConnection.id,
+            invitation_url: 'https://traction.example.test/?c_i=original',
+          },
+        });
+        expect(result.result).not.toHaveProperty('short_invitation_url');
+        expect(result.result).not.toHaveProperty('short_invitation_expires_at');
+        expect(mockUpdate).toHaveBeenCalledTimes(1);
+        const saved = mockUpdate.mock.calls[0][0] as Connection;
+        expect(saved).toMatchObject({
+          invitationShortLinkId: null,
+          externalConnectionId: 'traction-connection-1',
+          metadata: {
+            invitationId: 'invitation-1',
+            invitationUrl: 'https://traction.example.test/?c_i=original',
+            multiUse: true,
+          },
+        });
+        expect(saved.metadata).not.toHaveProperty('shortInvitationCode');
+        expect(saved.metadata).not.toHaveProperty('shortInvitationUrl');
+        expect(saved.metadata).not.toHaveProperty('shortInvitationExpiresAt');
+        expect(warn).toHaveBeenCalledWith({
+          message: 'Invitation shortening failed; preserving the original URL',
+          connection_id: mockConnection.id,
+          error_type: error.name,
+        });
+        expect(JSON.stringify(warn.mock.calls)).not.toContain('c_i=original');
+      } finally {
+        warn.mockRestore();
+      }
     });
 
     it.each([undefined, 'default'])(
@@ -797,6 +881,9 @@ describe('ConnectionService', () => {
           key: 'value',
           invitationId: 'attacker-invi-1',
           invitationUrl: 'https://attacker.example.test/invite',
+          shortInvitationCode: 'attacker-code',
+          shortInvitationUrl: 'https://attacker.example.test/short',
+          shortInvitationExpiresAt: '2099-01-01T00:00:00.000Z',
           multiUse: true,
         },
       };
@@ -1277,6 +1364,7 @@ describe('ConnectionService', () => {
         const connection = {
           ...mockConnection,
           connectorId: mockConnector.id,
+          invitationShortLinkId: 'short-link-1',
           state: ConnectionState.RESPONDED,
           metadata: {
             invitationId: 'invitation-1',
@@ -1310,6 +1398,7 @@ describe('ConnectionService', () => {
         expect(result).toMatchObject({
           ...details,
           state,
+          invitationShortLinkId: null,
           metadata: { label: 'Issuer' },
         });
       },
@@ -1447,6 +1536,7 @@ describe('ConnectionService', () => {
       const connection = {
         ...mockConnection,
         connectorId: mockConnector.id,
+        invitationShortLinkId: 'short-link-1',
         metadata,
       };
       await service.applyProtocolStateIfForward(
@@ -1457,6 +1547,7 @@ describe('ConnectionService', () => {
         { externalConnectionId: 'peer-1' },
       );
       expect(connection.metadata).toEqual(metadata);
+      expect(connection.invitationShortLinkId).toBe('short-link-1');
       expect(mockUpdateStateIfForward).toHaveBeenLastCalledWith(
         connection.id,
         connection.tenantId,
@@ -1505,9 +1596,13 @@ describe('ConnectionService', () => {
         ...mockConnection,
         id: 'invitation-conn-1',
         externalConnectionId: undefined,
+        invitationShortLinkId: 'short-link-1',
         metadata: {
           invitationId: 'invi-1',
           invitationUrl: 'https://example.com/invite',
+          shortInvitationCode: 'short-code',
+          shortInvitationUrl: 'https://example.com/short',
+          shortInvitationExpiresAt: '2099-01-01T00:00:00.000Z',
           multiUse: true,
         },
       };

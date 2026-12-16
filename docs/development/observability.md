@@ -97,6 +97,11 @@ Unauthenticated traffic carries no `tenant.id` at all; searching
 trusted tenant context are deliberately left unattributed rather than assigned
 to a placeholder tenant.
 
+Invitation bearer-link requests retain HTTP spans, but their `url.path` replaces
+the code with `:code` before span creation. Their query strings and legacy
+`http.url`/`http.target` attributes are omitted to avoid exporting replayable
+invitation codes. Other request paths are unchanged.
+
 ## Application logs
 
 The service logs structured JSON to stdout — one object per line, from startup

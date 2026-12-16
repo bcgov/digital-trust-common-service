@@ -53,7 +53,7 @@ describe('shared connection mock handler', () => {
         (await listConnections(tenantId)).data.map(
           (connection) => connection.metadata?.invitationUrl,
         ),
-      ).toEqual([secondUrl, firstUrl, undefined]);
+      ).toEqual([secondUrl.url, firstUrl.url, undefined]);
     } finally {
       generateId.mockRestore();
       vi.useRealTimers();
@@ -73,7 +73,9 @@ describe('shared connection mock handler', () => {
       expect(invitation?.metadata).toMatchObject({
         label: 'Issuer',
         invitationId: expect.any(String),
-        invitationUrl: url,
+        invitationUrl: url.url,
+        shortInvitationUrl: url.shortUrl,
+        shortInvitationExpiresAt: url.shortExpiresAt,
         multiUse,
       });
     },

@@ -15,6 +15,7 @@ export const JOB_QUEUES = {
   TENANT_STATUS_CHANGE: 'tenant.status-change',
   TENANT_CONFIG_CHANGE: 'tenant.config-change',
   RATE_LIMIT_PRUNE: 'rate-limit.prune',
+  SHORT_LINK_PURGE: 'short-link.purge',
 } as const;
 
 export type JobQueueName = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];
@@ -31,6 +32,7 @@ export const JOB_DEAD_LETTER_QUEUES = {
   TENANT_STATUS_CHANGE: 'tenant.status-change.dlq',
   TENANT_CONFIG_CHANGE: 'tenant.config-change.dlq',
   RATE_LIMIT_PRUNE: 'rate-limit.prune.dlq',
+  SHORT_LINK_PURGE: 'short-link.purge.dlq',
 } as const;
 
 export type QueueDefinition = {
@@ -43,6 +45,14 @@ export type QueueDefinition = {
 };
 
 export const QUEUE_DEFINITIONS: QueueDefinition[] = [
+  {
+    name: JOB_QUEUES.SHORT_LINK_PURGE,
+    deadLetter: JOB_DEAD_LETTER_QUEUES.SHORT_LINK_PURGE,
+    retryLimit: 3,
+    retryDelay: 60,
+    retryBackoff: true,
+    policy: 'exclusive',
+  },
   {
     name: JOB_QUEUES.CREDENTIAL_ISSUANCE,
     deadLetter: JOB_DEAD_LETTER_QUEUES.CREDENTIAL_ISSUANCE,

@@ -47,6 +47,7 @@ import { ConnectionRepository } from './connection.repository';
 import { ConnectionService } from './connection.service';
 import { ConnectionResponseDto } from './dto/connection-response.dto';
 import { CreateConnectionDto } from './dto/create-connection.dto';
+import { ShortInvitationService } from './invitation/short-invitation.service';
 
 class AllowGuard implements CanActivate {
   public canActivate(): boolean {
@@ -105,6 +106,10 @@ describe('Connection connector selection over HTTP', () => {
       controllers: [ConnectionController],
       providers: [
         ConnectionService,
+        {
+          provide: ShortInvitationService,
+          useValue: { create: jest.fn() },
+        },
         AdapterRegistry,
         RequestContextService,
         { provide: APP_FILTER, useClass: GlobalExceptionFilter },

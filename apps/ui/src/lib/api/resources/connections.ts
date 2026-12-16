@@ -47,7 +47,7 @@ export async function deleteConnection(
 export async function createInvitation(
   tenantId: string,
   body: CreateInvitationRequest,
-): Promise<string> {
+): Promise<{ url: string; shortUrl?: string; shortExpiresAt?: string }> {
   const { data: operation } = await apiClient.post<
     components['schemas']['Operation']
   >(`/tenants/${tenantId}/connections`, body);
@@ -68,5 +68,21 @@ export async function createInvitation(
       message: i18n.t('connections.create.invalidResponse'),
     });
   }
-  return url;
+  const shortUrl = operation.result?.short_invitation_url;
+  const shortExpiresAt = operation.result?.short_invitation_expires_at;
+  if (shortUrl !== undefined || shortExpiresAt !== undefined) {
+    if (
+      typeof shortUrl !== 'string' ||
+      !shortUrl.trim() ||
+      typeof shortExpiresAt !== 'string' ||
+      Number.isNaN(Date.parse(shortExpiresAt))
+    ) {
+      throw new ApiError({
+        code: 'INVALID_INVITATION_RESPONSE',
+        message: i18n.t('connections.create.invalidResponse'),
+      });
+    }
+    return { url, shortUrl, shortExpiresAt };
+  }
+  return { url };
 }

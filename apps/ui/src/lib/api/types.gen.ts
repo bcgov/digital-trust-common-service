@@ -1171,10 +1171,44 @@ export interface paths {
          *     if none is configured, the tenant must have exactly one active connector.
          *
          *     Both modes return an Operation with `type: connection.create`. The `result` object
-         *     indicates the mode: it contains `invitation_url` when creating, or `connection_id` + `state`
-         *     when accepting.
+         *     indicates the mode: creation returns `connection_id`, the original
+         *     `invitation_url` and, when shortening succeeds, `short_invitation_url` and
+         *     `short_invitation_expires_at`. Shortening failures are logged and do not fail
+         *     invitation creation; the short-link fields are omitted.
+         *     Acceptance returns `connection_id` and `state`.
+         *     The short URL returns the invitation JSON without authentication, expires
+         *     after 24 hours, and may be revoked earlier when the invitation is removed.
+         *     The original URL remains the supported input for accepting an invitation.
          */
         post: operations["createConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/invitation-id/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant UUID */
+                tenantId: components["parameters"]["TenantId"];
+                code: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Resolve a short invitation link
+         * @description Public bearer link returning the DIDComm out-of-band invitation JSON.
+         *     Links expire 24 hours after creation and may be revoked earlier when
+         *     the underlying invitation is removed.
+         *     Resolution requires an active target tenant and a non-abandoned connection.
+         *     Reactivating a tenant does not restore abandoned invitations.
+         */
+        get: operations["resolveShortInvitation"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5209,6 +5243,8 @@ export interface operations {
                      *       "updated_at": "2025-01-15T10:30:00.000Z",
                      *       "result": {
                      *         "invitation_url": "https://...",
+                     *         "short_invitation_url": "https://service.example.test/api/v1/tenants/tenant-id/invitation-id/code",
+                     *         "short_invitation_expires_at": "2025-01-16T10:30:00.000Z",
                      *         "connection_id": "uuid"
                      *       }
                      *     }
@@ -5249,6 +5285,51 @@ export interface operations {
                      */
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    resolveShortInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant UUID */
+                tenantId: components["parameters"]["TenantId"];
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invitation JSON */
+            200: {
+                headers: {
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The target tenant is not active. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description The short invitation link has expired or its connection is abandoned. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };
