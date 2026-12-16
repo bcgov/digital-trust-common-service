@@ -255,6 +255,9 @@ describe('shared credential-definition mock handlers', () => {
       tenant_id: tenantId,
       status: 'draft',
       external_id: null,
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       registration_state: 'unverified',
       schema_definition:
         'definition' in draftRequest.schema
@@ -300,7 +303,7 @@ describe('shared credential-definition mock handlers', () => {
     expect(operation).toMatchObject({
       type: 'credential-definition.register',
       state: 'pending',
-      result: { credential_definition_id: id },
+      result: { credential_definition_id: id, cred_def: { id: null } },
     });
     expect(await getCredentialDefinition(tenantId, id)).toMatchObject({
       status: 'published',

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { isEligibleDefinition } from '@/components/issuance-profile/eligible-definitions';
 import {
   useCredentialDefinitionRegistrationOperation,
   useCredentialDefinitions,
@@ -63,11 +64,7 @@ export function useTenantOnboardingSetup({
         definition.registration_state === 'pending',
     ) === true;
   const hasReadyCredentialDefinition =
-    definitionsQuery.data?.data.some(
-      (definition) =>
-        definition.status === 'published' &&
-        definition.registration_state === 'ready',
-    ) === true;
+    definitionsQuery.data?.data.some(isEligibleDefinition) === true;
   const pendingDefinition = definitionsQuery.data?.data.find(
     (definition) =>
       definition.status === 'published' &&

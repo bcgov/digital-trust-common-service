@@ -1,7 +1,10 @@
 {
   "credentialDefinitionDetails": {
     "title": "Détails de la définition de justificatif",
-    "id": "Identifiant de la définition de justificatif",
+    "id": "Identifiant interne de la définition",
+    "issuerId": "Identifiant de l'émetteur",
+    "schemaId": "Identifiant du schéma",
+    "credDefId": "Identifiant de la définition de justificatif",
     "notFound": "Cette définition de justificatif est introuvable dans le locataire actif.",
     "schema": "Attributs",
     "attributes": "Attributs",

@@ -1925,6 +1925,50 @@ describe('IssuanceProfilesPage', () => {
     ).toBeVisible();
   });
 
+  it('offers definitions with native identities and no legacy reference', async () => {
+    server.use(
+      http.get(`${API_BASE_PATH}/tenants/:id/credential-definitions`, () =>
+        HttpResponse.json([
+          { ...mockCredentialDefinitions[0], external_id: null },
+        ]),
+      ),
+    );
+    await renderPage();
+    const user = userEvent.setup();
+    const create = await screen.findByRole('button', {
+      name: 'Create profile',
+    });
+    await waitFor(() => expect(create).toBeEnabled());
+    await user.click(create);
+    const form = await screen.findByRole('form', { name: 'Create profile' });
+    await user.click(
+      within(form).getByRole('button', { name: /Credential definition/ }),
+    );
+    expect(
+      await screen.findByRole('option', { name: /Employee badge/ }),
+    ).toBeVisible();
+  });
+
+  it.each(['issuer', 'schema', 'cred_def'] as const)(
+    'disables creation when a ready definition lacks its %s identity',
+    async (identity) => {
+      server.use(
+        http.get(`${API_BASE_PATH}/tenants/:id/credential-definitions`, () =>
+          HttpResponse.json([
+            { ...mockCredentialDefinitions[0], [identity]: { id: null } },
+          ]),
+        ),
+      );
+      await renderPage();
+      expect(
+        await screen.findByText(/published, issuance-ready/),
+      ).toBeVisible();
+      expect(
+        screen.getByRole('button', { name: 'Create profile' }),
+      ).toBeDisabled();
+    },
+  );
+
   it('requires valid lengths before saving and cancels without a request', async () => {
     const requested = vi.fn();
     server.use(
