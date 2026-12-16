@@ -7,7 +7,9 @@ describe('credential definition issuance readiness', () => {
   const ready = {
     format: CredentialDefinitionFormat.ANONCREDS,
     registrationState: 'ready' as const,
-    externalId: 'published-definition',
+    issuerId: 'issuer',
+    schemaId: 'schema',
+    credDefId: 'published-definition',
     connectorId: 'connector',
   };
 
@@ -16,7 +18,7 @@ describe('credential definition issuance readiness', () => {
     expect(
       isCredentialDefinitionReadyForIssuance({
         ...ready,
-        externalId: null,
+        credDefId: null,
       }),
     ).toBe(false);
     expect(
@@ -31,11 +33,11 @@ describe('credential definition issuance readiness', () => {
     CredentialDefinitionFormat.SD_JWT,
     CredentialDefinitionFormat.MDL,
     CredentialDefinitionFormat.W3C_VC,
-  ])(
-    'does not make the unsupported %s placeholder issuance-ready',
-    (format) => {
-      const placeholder = { ...ready, format, externalId: null };
-      expect(isCredentialDefinitionReadyForIssuance(placeholder)).toBe(false);
-    },
-  );
+  ])('does not require a credential-definition ID for %s', (format) => {
+    const definition = { ...ready, format, credDefId: null };
+    expect(isCredentialDefinitionReadyForIssuance(definition)).toBe(true);
+    expect(
+      isCredentialDefinitionReadyForIssuance({ ...definition, schemaId: ' ' }),
+    ).toBe(false);
+  });
 });

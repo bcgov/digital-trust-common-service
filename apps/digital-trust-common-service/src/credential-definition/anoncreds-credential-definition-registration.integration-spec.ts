@@ -152,7 +152,7 @@ describe('credential definition registration (integration)', () => {
       name: dto.name,
     });
     expect(row.registrationState).toBe('pending');
-    expect(row.externalId).toBeNull();
+    expect(row.credDefId).toBeNull();
     expect(row.registrationOperationId).toBe(operation.id);
     expect(row.options).toEqual({
       format: CredentialDefinitionFormat.ANONCREDS,
@@ -166,10 +166,10 @@ describe('credential definition registration (integration)', () => {
       id: row.id,
     });
     expect(row.registrationState).toBe('ready');
-    expect(row.externalId).toBe('cred-def');
+    expect(row.credDefId).toBe('cred-def');
     expect(row.registration).toMatchObject({
-      schema: { id: 'schema', state: 'finished' },
-      definition: { id: 'cred-def', state: 'finished' },
+      schema: { state: 'finished' },
+      definition: { state: 'finished' },
       stage: 'completed',
     });
     const completed = await db.getRepository(Operation).findOneByOrFail({
@@ -179,6 +179,56 @@ describe('credential definition registration (integration)', () => {
     expect(completed.state).toBe(OperationState.COMPLETED);
     expect(port.publishSchema).toHaveBeenCalledTimes(1);
     expect(port.publishDefinition).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails one of two concurrent registrations for the same tenant-local ID', async () => {
+    const first = await service.create(tenant.id, dto, auth);
+    const second = await service.create(
+      tenant.id,
+      { ...dto, name: 'Another employee' },
+      auth,
+    );
+    const definitions = db.getRepository(CredentialDefinition);
+    const rows = await definitions.find({
+      where: { tenantId: tenant.id },
+    });
+    for (const row of rows) {
+      await definitions.update(
+        { id: row.id, tenantId: tenant.id },
+        {
+          schemaId: 'schema',
+          registration: {
+            ...row.registration!,
+            schema: { state: 'finished' },
+          },
+        },
+      );
+    }
+    port.findDefinition.mockResolvedValue('shared-definition');
+
+    await Promise.all(rows.map((row) => worker.process(tenant.id, row.id)));
+
+    const saved = await definitions.find({ where: { tenantId: tenant.id } });
+    expect(saved.map((row) => row.registrationState).sort()).toEqual([
+      'failed',
+      'ready',
+    ]);
+    expect(
+      saved.filter((row) => row.credDefId === 'shared-definition'),
+    ).toHaveLength(1);
+    const operations = await db.getRepository(Operation).find({
+      where: [
+        { id: first.id, tenantId: tenant.id },
+        { id: second.id, tenantId: tenant.id },
+      ],
+    });
+    const failed = operations.find(
+      (operation) => operation.state === OperationState.FAILED,
+    );
+    expect(failed?.result).toMatchObject({
+      cred_def: { id: null },
+      problem_details: { backend_code: 'CREDENTIAL_DEFINITION_ID_CONFLICT' },
+    });
   });
 
   it.each([
@@ -430,6 +480,8 @@ describe('credential definition registration (integration)', () => {
       id: randomUUID(),
       isActive: false,
       registrationState: 'ready',
+      schemaId: 'old-schema',
+      credDefId: 'old-definition',
       options: { ...dto.options, tag: 'old' },
     });
     const replay = await service.create(tenant.id, dto, auth);
@@ -482,9 +534,10 @@ describe('credential definition registration (integration)', () => {
         await repository.update(
           { tenantId: tenant.id, id: row.id },
           {
+            schemaId: 'schema',
             registration: {
               ...row.registration!,
-              schema: { id: 'schema', state: 'finished' },
+              schema: { state: 'finished' },
             },
           },
         );
@@ -521,9 +574,10 @@ describe('credential definition registration (integration)', () => {
         await repository.update(
           { tenantId: tenant.id, id: row.id },
           {
+            schemaId: 'schema',
             registration: {
               ...row.registration!,
-              schema: { id: 'schema', state: 'finished' },
+              schema: { state: 'finished' },
             },
           },
         );
@@ -630,9 +684,10 @@ describe('credential definition registration (integration)', () => {
       { tenantId: tenant.id, id: definition.id },
       {
         registrationState: 'failed',
+        schemaId: 'schema',
         registration: {
           ...definition.registration!,
-          schema: { id: 'schema', state: 'finished' },
+          schema: { state: 'finished' },
         },
       },
     );
@@ -644,7 +699,7 @@ describe('credential definition registration (integration)', () => {
     });
     expect(resumed.registrationState).toBe('pending');
     expect(resumed.registration).toMatchObject({
-      schema: { id: 'schema', state: 'finished' },
+      schema: { state: 'finished' },
     });
     await db
       .getRepository(Operation)

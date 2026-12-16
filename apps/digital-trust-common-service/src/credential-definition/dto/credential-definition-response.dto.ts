@@ -67,18 +67,6 @@ export class CredentialDefinitionResponseDto {
   })
   public schemaDefinition!: Record<string, unknown>;
 
-  @Expose({ name: 'external_id' })
-  @ApiProperty({
-    name: 'external_id',
-    type: String,
-    nullable: true,
-    description:
-      'Legacy connector reference. Use cred_def.id for AnonCreds identifiers.',
-    deprecated: true,
-    example: 'cred-def-123456',
-  })
-  public externalId!: string | null;
-
   @Expose({ name: 'connector_id' })
   @ApiProperty({ name: 'connector_id', nullable: true, format: 'uuid' })
   public connectorId!: string | null;
@@ -197,7 +185,6 @@ export class CredentialDefinitionResponseDto {
     dto.name = credentialDefinition.name;
     dto.format = credentialDefinition.format;
     dto.schemaDefinition = credentialDefinition.schemaDefinition;
-    dto.externalId = credentialDefinition.externalId;
     dto.connectorId = credentialDefinition.connectorId ?? null;
     dto.registrationState =
       credentialDefinition.registrationState ?? 'unverified';

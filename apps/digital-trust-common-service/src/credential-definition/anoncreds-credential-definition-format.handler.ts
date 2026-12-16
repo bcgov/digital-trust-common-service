@@ -201,9 +201,10 @@ export class AnonCredsCredentialDefinitionFormatHandler implements CredentialDef
       connectorId: resolved.connector.id,
       connectorType,
       schemaDefinition,
+      issuerId,
+      schemaId: imported?.id ?? null,
       registration: {
-        issuerId,
-        schema: imported?.id ? { id: imported.id, state: 'finished' } : {},
+        schema: imported?.id ? { state: 'finished' } : {},
         definition: {},
       },
     };

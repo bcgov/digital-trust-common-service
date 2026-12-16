@@ -141,7 +141,9 @@ describe('Tenant onboarding readiness (integration)', () => {
         options: { format: CredentialDefinitionFormat.ANONCREDS },
         status: CredentialDefinitionStatus.PUBLISHED,
         registrationState: 'ready',
-        externalId: `onboarding-external-${forTenantId}`,
+        issuerId: 'issuer',
+        schemaId: 'schema',
+        credDefId: `onboarding-external-${forTenantId}`,
         ...overrides,
       }),
     );
@@ -224,7 +226,7 @@ describe('Tenant onboarding readiness (integration)', () => {
       connector.id,
       {
         registrationState: 'pending',
-        externalId: null,
+        credDefId: null,
       },
     );
     const draftProfile = await createIssuanceProfile(
@@ -247,7 +249,7 @@ describe('Tenant onboarding readiness (integration)', () => {
 
     await credentialDefinitions.update(pendingDefinition.id, {
       registrationState: 'ready',
-      externalId: `registered-${tenantId}`,
+      credDefId: `registered-${tenantId}`,
     });
     await issuanceProfiles.update(draftProfile.id, {
       status: IssuanceProfileStatus.PUBLISHED,

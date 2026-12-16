@@ -61,12 +61,18 @@ describe('TenantOnboardingRepository', () => {
     credentialDefinitions.find.mockResolvedValue([
       {
         registrationState: 'pending',
-        externalId: null,
+        format: 'anoncreds',
+        issuerId: 'issuer',
+        schemaId: null,
+        credDefId: null,
         connectorId: 'connector-1',
       },
       {
         registrationState: 'ready',
-        externalId: 'external-1',
+        format: 'anoncreds',
+        issuerId: 'issuer',
+        schemaId: 'schema',
+        credDefId: 'external-1',
         connectorId: 'connector-1',
       },
     ]);
@@ -82,7 +88,10 @@ describe('TenantOnboardingRepository', () => {
       },
       select: {
         registrationState: true,
-        externalId: true,
+        format: true,
+        issuerId: true,
+        schemaId: true,
+        credDefId: true,
         connectorId: true,
       },
       order: { createdAt: 'ASC' },

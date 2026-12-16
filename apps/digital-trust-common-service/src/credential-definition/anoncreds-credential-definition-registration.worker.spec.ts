@@ -5,7 +5,7 @@ import {
 import { JOB_QUEUES } from '@app/pg-boss';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, QueryFailedError } from 'typeorm';
 
 import { AdapterRegistry } from '../adapter-registry/adapter-registry.service';
 import { RegistrationBackendError } from '../common/registration-backend-error';
@@ -67,7 +67,9 @@ describe('AnonCreds credential-definition registration worker', () => {
       isActive: true,
       registrationState: 'pending',
       registrationOperationId: 'operation',
-      externalId: null,
+      issuerId: 'issuer',
+      schemaId: null,
+      credDefId: null,
       schemaDefinition: {
         schema_name: 'employee',
         schema_version: '1.0',
@@ -78,7 +80,6 @@ describe('AnonCreds credential-definition registration worker', () => {
         status: { revocation: { enabled: true } },
       },
       registration: {
-        issuerId: 'issuer',
         schema: {},
         definition: {},
       },
@@ -245,7 +246,7 @@ describe('AnonCreds credential-definition registration worker', () => {
         schemaId: 'schema',
         credDefId: null,
         registration: expect.objectContaining({
-          schema: { id: 'schema', state: 'finished' },
+          schema: { state: 'finished' },
         }),
       }),
     );
@@ -272,7 +273,6 @@ describe('AnonCreds credential-definition registration worker', () => {
         issuerId: 'issuer',
         schemaId: 'schema',
         credDefId: 'external-definition',
-        externalId: 'external-definition',
       }),
     );
     expect(definitionRepository.findOne).toHaveBeenCalledWith({
@@ -288,7 +288,6 @@ describe('AnonCreds credential-definition registration worker', () => {
       OperationState.COMPLETED,
       expect.objectContaining({
         credential_definition_id: 'definition',
-        external_id: 'external-definition',
         cred_def: { id: 'external-definition' },
       }),
       expect.any(Object),
@@ -299,7 +298,8 @@ describe('AnonCreds credential-definition registration worker', () => {
 
   it('adopts an existing schema and definition without publishing duplicates', async () => {
     const row = definition();
-    row.registration!.schema = { id: 'existing-schema', state: 'finished' };
+    row.schemaId = 'existing-schema';
+    row.registration!.schema = { state: 'finished' };
     definitionRepository.findOne.mockResolvedValueOnce(row);
     port.findDefinition.mockResolvedValueOnce('existing-definition');
 
@@ -324,19 +324,69 @@ describe('AnonCreds credential-definition registration worker', () => {
         issuerId: 'issuer',
         schemaId: 'existing-schema',
         credDefId: 'existing-definition',
-        externalId: 'existing-definition',
       }),
     );
     expect(transitionState).toHaveBeenLastCalledWith(
       'operation',
       OperationState.COMPLETED,
       expect.objectContaining({
-        external_id: 'existing-definition',
         cred_def: { id: 'existing-definition' },
       }),
       expect.any(Object),
       'tenant',
       [{ type: 'register', state: 'completed' }],
+    );
+  });
+
+  it('fails a conflicting definition ID without persisting the duplicate', async () => {
+    const row = definition();
+    row.registration!.definition = {
+      id: 'provisional',
+      jobId: 'job-1',
+      transactionId: 'transaction-1',
+      state: 'wait',
+    };
+    definitionRepository.findOne.mockResolvedValueOnce(row);
+    port.findDefinition.mockResolvedValueOnce('external-definition');
+    const driverError = Object.assign(new Error('duplicate'), {
+      code: '23505',
+      constraint: 'uq_credential_definition_tenant_cred_def',
+    });
+    manager.update
+      .mockResolvedValueOnce({ affected: 1 })
+      .mockRejectedValueOnce(new QueryFailedError('UPDATE', [], driverError));
+
+    await worker.process('tenant', 'definition');
+
+    expect(manager.update).toHaveBeenLastCalledWith(
+      CredentialDefinition,
+      { id: 'definition', tenantId: 'tenant' },
+      expect.objectContaining({
+        registrationState: 'failed',
+        schemaId: 'schema',
+        credDefId: null,
+        registration: expect.objectContaining({
+          definition: {
+            state: 'failed',
+            id: 'provisional',
+            jobId: 'job-1',
+            transactionId: 'transaction-1',
+          },
+        }),
+      }),
+    );
+    expect(transitionState).toHaveBeenLastCalledWith(
+      'operation',
+      OperationState.FAILED,
+      expect.objectContaining({
+        cred_def: { id: null },
+        problem_details: expect.objectContaining({
+          backend_code: 'CREDENTIAL_DEFINITION_ID_CONFLICT',
+        }),
+      }),
+      expect.any(Object),
+      'tenant',
+      [{ type: 'register', state: 'failed' }],
     );
   });
 
@@ -686,7 +736,8 @@ describe('AnonCreds credential-definition registration worker', () => {
     async (artifact) => {
       const row = definition();
       if (artifact === 'definition') {
-        row.registration!.schema = { id: 'schema', state: 'finished' };
+        row.schemaId = 'schema';
+        row.registration!.schema = { state: 'finished' };
       }
       definitionRepository.findOne.mockResolvedValue(row);
       const publish = artifact === 'schema' ? publishSchema : publishDefinition;
@@ -745,7 +796,8 @@ describe('AnonCreds credential-definition registration worker', () => {
     async (artifact) => {
       const row = definition();
       if (artifact === 'definition') {
-        row.registration!.schema = { id: 'schema', state: 'finished' };
+        row.schemaId = 'schema';
+        row.registration!.schema = { state: 'finished' };
       }
       definitionRepository.findOne.mockResolvedValue(row);
       const publish = artifact === 'schema' ? publishSchema : publishDefinition;
