@@ -193,6 +193,19 @@ describe('registration operation response', () => {
     ]);
   });
 
+  it('preserves the nested native ID and legacy reference in new registration results', () => {
+    const result = {
+      credential_definition_id: 'definition',
+      cred_def: { id: 'native-definition' },
+      external_id: 'native-definition',
+    };
+    const response = instanceToPlain(
+      OperationResponseDto.fromEntity(operation(result)),
+    );
+    expect(response.result).toEqual(result);
+    expect(response.problem_details).toBeNull();
+  });
+
   it('exposes sanitized diagnostics separately without losing result references', () => {
     const problem = {
       type: 'https://github.com/bcgov/digital-trust-common-service/blob/main/docs/DEVELOPER.md#credential-registration-failed',

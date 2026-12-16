@@ -19,6 +19,15 @@ import {
   W3cVcCredentialDefinitionOptionsDto,
 } from './credential-definition-options.dto';
 
+export class CredentialDefinitionIdentityDto {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'The confirmed native identifier, or null when unknown',
+  })
+  public id!: string | null;
+}
+
 export class CredentialDefinitionResponseDto {
   @ApiProperty({
     description: 'The unique identifier of the credential definition',
@@ -63,7 +72,9 @@ export class CredentialDefinitionResponseDto {
     name: 'external_id',
     type: String,
     nullable: true,
-    description: 'The external ID from the connector system',
+    description:
+      'Legacy connector reference. Use cred_def.id for AnonCreds identifiers.',
+    deprecated: true,
     example: 'cred-def-123456',
   })
   public externalId!: string | null;
@@ -83,11 +94,28 @@ export class CredentialDefinitionResponseDto {
   @ApiProperty({ name: 'registration_operation_id', nullable: true })
   public registrationOperationId!: string | null;
 
-  @ApiProperty({ nullable: true, description: 'Resolved issuer identity' })
-  public issuer!: { id: string } | null;
+  @ApiProperty({
+    type: CredentialDefinitionIdentityDto,
+    description:
+      'Issuer DID for AnonCreds, IACA AKI (lowercase hexadecimal without separators) for mDL, iss for SD-JWT VC, or issuer DID/URL for W3C VC',
+  })
+  public issuer!: CredentialDefinitionIdentityDto;
 
-  @ApiProperty({ nullable: true, description: 'Resolved schema reference' })
-  public schema!: { id: string | null } | null;
+  @ApiProperty({
+    type: CredentialDefinitionIdentityDto,
+    description:
+      'Ledger schema ID for AnonCreds, doctype for mDL, vct for SD-JWT VC, or the explicitly selected specific type for W3C VC',
+  })
+  public schema!: CredentialDefinitionIdentityDto;
+
+  @Expose({ name: 'cred_def' })
+  @ApiProperty({
+    name: 'cred_def',
+    type: CredentialDefinitionIdentityDto,
+    description:
+      'Ledger credential-definition ID for AnonCreds; id is null for other formats',
+  })
+  public credDef!: CredentialDefinitionIdentityDto;
 
   @Expose({ name: 'connector_type' })
   @ApiProperty({
@@ -175,17 +203,14 @@ export class CredentialDefinitionResponseDto {
       credentialDefinition.registrationState ?? 'unverified';
     dto.registrationOperationId =
       credentialDefinition.registrationOperationId ?? null;
-    dto.issuer = credentialDefinition.registration
-      ? { id: credentialDefinition.registration.issuerId }
-      : null;
-    dto.schema = credentialDefinition.registration
-      ? {
-          id:
-            credentialDefinition.registration.schema?.state === 'finished'
-              ? (credentialDefinition.registration.schema.id ?? null)
-              : null,
-        }
-      : null;
+    dto.issuer = { id: credentialDefinition.issuerId ?? null };
+    dto.schema = { id: credentialDefinition.schemaId ?? null };
+    dto.credDef = {
+      id:
+        credentialDefinition.format === CredentialDefinitionFormat.ANONCREDS
+          ? (credentialDefinition.credDefId ?? null)
+          : null,
+    };
     dto.connectorType = credentialDefinition.connectorType;
     dto.version = credentialDefinition.version;
     dto.status = credentialDefinition.status;

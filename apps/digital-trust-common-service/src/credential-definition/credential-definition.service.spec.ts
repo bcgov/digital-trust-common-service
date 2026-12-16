@@ -436,7 +436,13 @@ describe('CredentialDefinitionService', () => {
           },
           auth,
         ),
-      ).resolves.toMatchObject({ id: 'draft-operation' });
+      ).resolves.toMatchObject({
+        id: 'draft-operation',
+        result: {
+          credential_definition_id: localDraft.id,
+          cred_def: { id: null },
+        },
+      });
 
       expect(localDraft).toMatchObject({
         status: CredentialDefinitionStatus.PUBLISHED,
@@ -700,7 +706,7 @@ describe('CredentialDefinitionService', () => {
       });
       mockFindExistingByTenantAndNameAndFormat.mockResolvedValueOnce(failed);
 
-      await service.create(
+      const operation = await service.create(
         auth.tenantId,
         {
           name: 'Employee',
@@ -710,6 +716,10 @@ describe('CredentialDefinitionService', () => {
         auth,
       );
 
+      expect(operation.result).toEqual({
+        credential_definition_id: failed.id,
+        cred_def: { id: 'ledger-definition' },
+      });
       const updates = manager.update.mock.calls.find(
         ([entity, where]) =>
           entity === CredentialDefinition && where.id === failed.id,
@@ -978,8 +988,12 @@ describe('CredentialDefinitionService', () => {
       mockFindByTenantAndNameAndFormat.mockResolvedValue(null);
       mockCreate.mockResolvedValue(mockCredentialDefinition);
 
-      await service.create(tenantId, dto, auth);
+      const operation = await service.create(tenantId, dto, auth);
 
+      expect(operation.result).toEqual({
+        credential_definition_id: mockCredentialDefinition.id,
+        cred_def: { id: null },
+      });
       expect(mockCreate).toHaveBeenCalledWith(
         expect.objectContaining({
           status: CredentialDefinitionStatus.PUBLISHED,

@@ -93,6 +93,9 @@ export const mockCredentialDefinitions: CredentialDefinition[] = [
     connector_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
     registration_state: 'ready',
     external_id: 'employee-badge-1-0',
+    issuer: { id: null },
+    schema: { id: null },
+    cred_def: { id: 'employee-badge-1-0' },
     schema_definition: {
       properties: {
         employee_id: { type: 'string' },
@@ -123,6 +126,9 @@ export const mockCredentialDefinitions: CredentialDefinition[] = [
     connector_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
     registration_state: 'unverified',
     external_id: null,
+    issuer: { id: null },
+    schema: { id: null },
+    cred_def: { id: null },
     schema_definition: {
       properties: { visitor_name: { type: 'string' } },
       schema_name: 'Visitor pass',
@@ -636,6 +642,9 @@ export const handlers = [
         format: body.options.format,
         schema_definition: schemaDefinition,
         external_id: null,
+        issuer: { id: null },
+        schema: { id: null },
+        cred_def: { id: null },
         connector_id: connector.id,
         connector_type: connector.connector_type,
         registration_state: isDraft ? 'unverified' : 'pending',
@@ -673,7 +682,10 @@ export const handlers = [
         steps: [{ type: 'register', state: 'pending' }],
         created_at: now,
         updated_at: now,
-        result: { credential_definition_id: definition.id },
+        result: {
+          credential_definition_id: definition.id,
+          cred_def: { id: null },
+        },
       };
       return HttpResponse.json(operation, { status: 202 });
     },
