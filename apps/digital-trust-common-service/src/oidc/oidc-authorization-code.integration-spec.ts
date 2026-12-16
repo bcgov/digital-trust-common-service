@@ -23,6 +23,8 @@ import {
 import { configureApp } from '../app.config';
 import { AppModule } from '../app.module';
 import { API_BASE_PATH } from '../common/constants/api-version.constants';
+import { EncryptionService } from '../common/crypto/encryption.service';
+import { LogAccessService } from '../log-access/log-access.service';
 import { UpstreamOidcService } from '../upstream-oidc/oidc-upstream.service';
 
 async function getFreePort(): Promise<number> {
@@ -93,6 +95,9 @@ describe('OIDC authorization_code grant (integration)', () => {
   const clientSecret = 'authorization-code-secret-value';
   const redirectUri = 'https://oidc.localhost/callback';
   const postLogoutRedirectUri = 'https://oidc.localhost/login';
+  const logAudience = 'https://logs.integration.example.test';
+  const previousAdditionalAudiences = process.env.JWT_ADDITIONAL_AUDIENCES;
+  const previousLogGatewayAudience = process.env.LOG_GATEWAY_AUDIENCE;
 
   const mockBoss = {
     start: jest.fn().mockResolvedValue(undefined),
@@ -380,6 +385,7 @@ describe('OIDC authorization_code grant (integration)', () => {
     return {
       code: authorizationCode as string,
       codeVerifier,
+      browser,
     };
   };
 
@@ -474,6 +480,8 @@ describe('OIDC authorization_code grant (integration)', () => {
     process.env.OIDC_COOKIE_KEYS = 'authorization-code-cookie-key';
     process.env.OIDC_GRANT_TYPES =
       'client_credentials,authorization_code,refresh_token';
+    process.env.JWT_ADDITIONAL_AUDIENCES = logAudience;
+    process.env.LOG_GATEWAY_AUDIENCE = logAudience;
 
     dataSource = new DataSource({
       ...AppDataSource.options,
@@ -652,6 +660,16 @@ describe('OIDC authorization_code grant (integration)', () => {
     delete process.env.APP_PUBLIC_URL;
     delete process.env.JWT_JWKS_URI;
     delete process.env.OIDC_COOKIE_KEYS;
+    if (previousAdditionalAudiences === undefined) {
+      delete process.env.JWT_ADDITIONAL_AUDIENCES;
+    } else {
+      process.env.JWT_ADDITIONAL_AUDIENCES = previousAdditionalAudiences;
+    }
+    if (previousLogGatewayAudience === undefined) {
+      delete process.env.LOG_GATEWAY_AUDIENCE;
+    } else {
+      process.env.LOG_GATEWAY_AUDIENCE = previousLogGatewayAudience;
+    }
 
     rmSync(keysDir, {
       recursive: true,
@@ -1230,6 +1248,241 @@ describe('OIDC authorization_code grant (integration)', () => {
       issuer,
     );
     expect(refreshed.tenant_id).toBe(secondTenantId);
+  });
+
+  it('switches a platform operator to an active tenant without a membership', async () => {
+    const [{ id: otherTenant }] = await dataSource.query<Array<{ id: string }>>(
+      `INSERT INTO tenant (name, slug, status)
+       VALUES ($1, $2, 'suspended') RETURNING id`,
+      ['Platform switch tenant', `platform-switch-${randomUUID()}`],
+    );
+    await dataSource.query(
+      `UPDATE tenant_user SET is_platform_operator = true
+       WHERE tenant_id = $1 AND external_user_id = $2`,
+      [tenantId, federatedExternalUserId],
+    );
+    const logClientId = `log-viewer-${randomUUID()}`;
+    const firstWallets = [randomUUID(), randomUUID()];
+    const secondWallet = randomUUID();
+    const connectorIds: string[] = [];
+    const encryption = app.get(EncryptionService);
+    for (const [connectorTenant, wallets] of [
+      [otherTenant, firstWallets],
+      [secondTenantId, [secondWallet]],
+    ] as const) {
+      for (const wallet of wallets) {
+        const encrypted = encryption.encrypt({ agentLogId: wallet });
+        const [{ id }] = await dataSource.query<Array<{ id: string }>>(
+          `INSERT INTO connector_credential (
+             tenant_id, connector_type, credentials_encrypted, endpoint_url, key_version
+           ) VALUES ($1, 'traction', $2, $3, $4) RETURNING id`,
+          [
+            connectorTenant,
+            encrypted.ciphertext,
+            'https://traction.example.test',
+            encrypted.keyVersion,
+          ],
+        );
+        connectorIds.push(id);
+      }
+    }
+    await dataSource.query(
+      `INSERT INTO oauth_client (
+         tenant_id, client_id, client_secret_hash, is_public, name,
+         scopes, redirect_uris, grant_types
+       ) VALUES ($1, $2, NULL, TRUE, $3, $4, $5, $6)`,
+      [
+        otherTenant,
+        logClientId,
+        'Log Viewer',
+        ['openid', 'tenant', 'offline_access'],
+        [redirectUri],
+        ['authorization_code', 'refresh_token'],
+      ],
+    );
+
+    try {
+      const { code, codeVerifier, browser } =
+        await completeAuthorizationCodeFlow(`rp-state-${randomUUID()}`, {
+          clientId: publicClientId,
+          scope: IDENTITY_SCOPES,
+          prompt: 'consent',
+        });
+      const loginResponse = await exchangeCodeWithoutClientAuth(
+        publicClientId,
+        code,
+        codeVerifier,
+      ).expect(200);
+      const login = loginResponse.body as { access_token: string };
+      const loginClaims = await verifyTokenAgainstJwks(
+        app.getHttpServer(),
+        login.access_token,
+      );
+
+      await request(app.getHttpServer())
+        .post(`${API_BASE_PATH}/auth/switch-tenant`)
+        .set('Authorization', `Bearer ${login.access_token}`)
+        .send({ tenant_id: otherTenant })
+        .expect(403);
+      await dataSource.query(
+        `UPDATE tenant SET status = 'active' WHERE id = $1`,
+        [otherTenant],
+      );
+      expect(loginClaims.oidc_session_uid).toEqual(expect.any(String));
+      expect(loginClaims.oidc_grant_id).toEqual(expect.any(String));
+      const switched = await request(app.getHttpServer())
+        .post(`${API_BASE_PATH}/auth/switch-tenant`)
+        .set('Authorization', `Bearer ${login.access_token}`)
+        .send({ tenant_id: otherTenant })
+        .expect(200);
+      const tokens = switched.body as {
+        access_token: string;
+        refresh_token: string;
+      };
+      const claims = await verifyTokenAgainstJwks(
+        app.getHttpServer(),
+        tokens.access_token,
+      );
+
+      expect(claims.sub).toBe(loginClaims.sub);
+      expect(claims.tenant_id).toBe(otherTenant);
+      expect(claims.roles).toContain('platform-admin');
+      expect(scopesOf(claims)).toContain('logs:read');
+
+      await request(app.getHttpServer())
+        .post(`${API_BASE_PATH}/auth/switch-tenant`)
+        .set('Authorization', `Bearer ${login.access_token}`)
+        .send({ tenant_id: tenantId })
+        .expect(403);
+
+      const authorizeLogViewer = async () => {
+        const logVerifier = generatePkceVerifier();
+        const logState = `log-state-${randomUUID()}`;
+        const authorize = await browser
+          .get('/oidc/auth')
+          .query({
+            client_id: logClientId,
+            redirect_uri: redirectUri,
+            response_type: 'code',
+            scope: IDENTITY_SCOPES,
+            prompt: 'consent',
+            resource: logAudience,
+            state: logState,
+            nonce: randomUUID(),
+            code_challenge: toS256CodeChallenge(logVerifier),
+            code_challenge_method: 'S256',
+          })
+          .expect((response) => {
+            expect([302, 303]).toContain(response.status);
+          });
+        let location = authorize.headers.location;
+        let logRedirect: URL | undefined;
+
+        for (let hop = 0; hop < 10; hop++) {
+          const url = new URL(location, issuer);
+          if (url.href.startsWith(redirectUri)) {
+            logRedirect = url;
+            break;
+          }
+          const response = await browser.get(`${url.pathname}${url.search}`);
+          expect([302, 303]).toContain(response.status);
+          location = response.headers.location;
+        }
+
+        expect(logRedirect?.searchParams.get('state')).toBe(logState);
+        const logCode = logRedirect?.searchParams.get('code');
+        expect(logCode).toEqual(expect.any(String));
+        const logResponse = await exchangeCodeWithoutClientAuth(
+          logClientId,
+          logCode as string,
+          logVerifier,
+        ).expect(200);
+        const accessToken = (logResponse.body as { access_token: string })
+          .access_token;
+        const claims = await verifyTokenAgainstJwks(
+          app.getHttpServer(),
+          accessToken,
+        );
+        return { claims, accessToken };
+      };
+      const { claims: logClaims, accessToken: logToken } =
+        await authorizeLogViewer();
+      expect(logClaims.aud).toBe(logAudience);
+      expect(logClaims.tenant_id).toBe(otherTenant);
+      expect(scopesOf(logClaims)).toContain('logs:read');
+      const firstScope = await app
+        .get(LogAccessService)
+        .resolveScope(`Bearer ${logToken}`);
+      expect(firstScope.split('|').sort()).toEqual(
+        [
+          `t-${otherTenant}`,
+          ...firstWallets.map((id) => `a-traction-${id}`),
+        ].sort(),
+      );
+
+      const refreshed = await refreshWithoutClientAuth(
+        publicClientId,
+        tokens.refresh_token,
+      ).expect(200);
+      const refreshedTokens = refreshed.body as {
+        access_token: string;
+        refresh_token: string;
+      };
+      const refreshedClaims = await verifyTokenAgainstJwks(
+        app.getHttpServer(),
+        refreshedTokens.access_token,
+      );
+      expect(refreshedClaims.tenant_id).toBe(otherTenant);
+      expect(refreshedClaims.roles).toContain('platform-admin');
+
+      const switchedAgain = await request(app.getHttpServer())
+        .post(`${API_BASE_PATH}/auth/switch-tenant`)
+        .set('Authorization', `Bearer ${refreshedTokens.access_token}`)
+        .send({ tenant_id: secondTenantId })
+        .expect(200);
+      const latest = switchedAgain.body as {
+        access_token: string;
+        refresh_token: string;
+      };
+      const latestClaims = await verifyTokenAgainstJwks(
+        app.getHttpServer(),
+        latest.access_token,
+      );
+      expect(latestClaims.tenant_id).toBe(secondTenantId);
+      expect(latestClaims.roles).toContain('platform-admin');
+      const { claims: latestLogClaims, accessToken: latestLogToken } =
+        await authorizeLogViewer();
+      expect(latestLogClaims.tenant_id).toBe(secondTenantId);
+      expect(latestLogClaims.aud).toBe(logAudience);
+      expect(scopesOf(latestLogClaims)).toContain('logs:read');
+      const secondScope = await app
+        .get(LogAccessService)
+        .resolveScope(`Bearer ${latestLogToken}`);
+      expect(secondScope.split('|').sort()).toEqual(
+        [`t-${secondTenantId}`, `a-traction-${secondWallet}`].sort(),
+      );
+
+      await dataSource.query(
+        `UPDATE tenant_user SET is_platform_operator = false
+         WHERE tenant_id = $1 AND external_user_id = $2`,
+        [tenantId, federatedExternalUserId],
+      );
+      await refreshWithoutClientAuth(
+        publicClientId,
+        latest.refresh_token,
+      ).expect(400);
+    } finally {
+      await dataSource.query(
+        `UPDATE tenant_user SET is_platform_operator = false
+         WHERE tenant_id = $1 AND external_user_id = $2`,
+        [tenantId, federatedExternalUserId],
+      );
+      await dataSource.query(
+        `DELETE FROM connector_credential WHERE id = ANY($1::uuid[])`,
+        [connectorIds],
+      );
+      await dataSource.query(`DELETE FROM tenant WHERE id = $1`, [otherTenant]);
+    }
   });
 
   it('rejects tenant switching for client_credentials tokens', async () => {

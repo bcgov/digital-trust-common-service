@@ -4,6 +4,10 @@ import type { Adapter } from 'oidc-provider';
 import type { Repository } from 'typeorm';
 
 import { OidcModel } from '../entities/oidc-model.entity';
+import {
+  PLATFORM_TENANT_CONTEXT_MODEL,
+  SESSION_MODEL,
+} from '../oidc-account-session.repository';
 import { OIDC_CLIENT_LOOKUP_PORT } from '../ports/oidc-client-lookup.port';
 import type { OidcClientLookupPort } from '../ports/oidc-client-lookup.port';
 import { OIDC_UPSTREAM_FEDERATION_PORT } from '../ports/oidc-upstream-federation.port';
@@ -40,4 +44,37 @@ export class OidcAdapterFactory {
       this.oidcModelRepository,
     ).setUpstreamFederation(this.upstreamFederation);
   };
+
+  public async findPlatformTenant(
+    sessionUid: string,
+    accountId: string,
+  ): Promise<string | undefined> {
+    const context = await this.oidcModelRepository.findOne({
+      where: {
+        modelName: PLATFORM_TENANT_CONTEXT_MODEL,
+        oidcId: sessionUid,
+      },
+    });
+
+    if (!context) {
+      return undefined;
+    }
+
+    const session = await this.oidcModelRepository.findOne({
+      where: { modelName: SESSION_MODEL, uid: sessionUid, accountId },
+    });
+    const tenantId = context.payload.tenantId;
+
+    if (
+      context.accountId !== accountId ||
+      !session ||
+      (session.expiresAt && session.expiresAt.getTime() <= Date.now()) ||
+      (context.expiresAt && context.expiresAt.getTime() <= Date.now()) ||
+      typeof tenantId !== 'string'
+    ) {
+      throw new Error('Invalid platform tenant session');
+    }
+
+    return tenantId;
+  }
 }

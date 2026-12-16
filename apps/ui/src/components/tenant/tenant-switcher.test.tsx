@@ -71,7 +71,7 @@ describe('TenantSwitcher', () => {
     expect(check?.parentElement).not.toBe(current);
   });
 
-  it('lets a platform admin view tenants from every page without switching tokens', async () => {
+  it('switches the platform admin token when selecting a non-member tenant', async () => {
     const user = userEvent.setup();
     const client = await signedIn();
     const state = client.getState();
@@ -122,12 +122,11 @@ describe('TenantSwitcher', () => {
       name: /example agency/i,
     });
     expect(within(selected).getByText('Platform admin')).toBeInTheDocument();
-    expect(cursors).toEqual([null, 'next']);
-    expect(switchTenant).not.toHaveBeenCalled();
-    expect(client.getState().user?.tenantId).toBe(acme.id);
+    expect(cursors.slice(0, 2)).toEqual([null, 'next']);
+    expect(switchTenant).toHaveBeenCalledWith(agency.id);
   });
 
-  it('does not exchange a platform admin token when selecting another membership', async () => {
+  it('switches the platform admin token when selecting another membership', async () => {
     const user = userEvent.setup();
     const client = await signedIn();
     const state = client.getState();
@@ -153,7 +152,7 @@ describe('TenantSwitcher', () => {
         `/tenants/${agency.id}/connections`,
       );
     });
-    expect(switchTenant).not.toHaveBeenCalled();
+    expect(switchTenant).toHaveBeenCalledWith(agency.id);
   });
 
   it('reports an invalid pagination cursor instead of a partial tenant list', async () => {

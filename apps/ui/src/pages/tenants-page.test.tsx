@@ -92,7 +92,7 @@ describe('TenantsPage', () => {
     expect(router.state.historyAction).toBe('PUSH');
   });
 
-  it('opens another membership without switching a platform admin token', async () => {
+  it('switches the platform admin token before opening another tenant', async () => {
     const user = userEvent.setup();
     const { client, router } = await renderTenantsPage({ platformAdmin: true });
     const switchTenant = vi.spyOn(client, 'switchTenant');
@@ -103,7 +103,7 @@ describe('TenantsPage', () => {
 
     expect(await screen.findByText('Tenant overview')).toBeInTheDocument();
     expect(router.state.location.pathname).toBe(`/tenants/${membership(1).id}`);
-    expect(switchTenant).not.toHaveBeenCalled();
+    expect(switchTenant).toHaveBeenCalledWith(membership(1).id);
   });
 
   it('lets a platform admin invite into the selected non-member tenant', async () => {

@@ -758,6 +758,43 @@ describe('buildOidcConfiguration', () => {
       expect(scope).toBeUndefined();
     });
 
+    it('adds logs:read for a platform operator only when allowed', async () => {
+      findScopesForRole.mockResolvedValue([]);
+      const payload = {
+        ...ownerPayload(),
+        tenant_role: 'readonly',
+        roles: ['readonly', 'platform-admin'],
+      };
+
+      expect(
+        await resolveUserAccessTokenScope(
+          userToken,
+          payload,
+          roleScopeService,
+          {
+            ...scopeRules,
+            allowedScopes: [...allowedScopes, 'logs:read'],
+          },
+        ),
+      ).toBe('openid offline_access logs:read');
+      expect(
+        await resolveUserAccessTokenScope(
+          userToken,
+          payload,
+          roleScopeService,
+          scopeRules,
+        ),
+      ).toBeUndefined();
+      expect(
+        await resolveUserAccessTokenScope(
+          userToken,
+          { ...payload, roles: ['readonly'] },
+          roleScopeService,
+          { ...scopeRules, allowedScopes: [...allowedScopes, 'logs:read'] },
+        ),
+      ).toBeUndefined();
+    });
+
     it('keeps the OIDC protocol scopes first and rebuilds the API scopes from the role', async () => {
       findScopesForRole.mockResolvedValue([
         'credentials:offer',

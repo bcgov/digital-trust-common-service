@@ -229,12 +229,19 @@ active membership** at login. To change context, the SPA calls
 `POST /api/v1/auth/switch-tenant` with a valid user Bearer token. The API:
 
 1. Rejects machine (`client_credentials`) tokens with 403.
-2. Requires an active `tenant_user` row for the same Keycloak subject in the target tenant.
+2. Requires an active `tenant_user` row for the same Keycloak subject in the target tenant, unless
+   the caller is an active platform operator with an active browser session.
 3. Requires the target tenant itself to be `active`; a suspended or deactivated target is refused with the same `TENANT_NOT_ACTIVE` error the tenant status guard returns.
-4. Issues a new access token and refresh token whose `tenant_id`, `roles`, and `scope` come from the target membership.
+4. Issues a new access token and refresh token scoped to the target. For a platform operator, the
+   original identity and platform role remain intact even without a target membership. The selected
+   tenant is bound to the browser session so a subsequent log-viewer sign-in uses that tenant.
 5. Revokes the previous grant so both tokens cannot be used at once (the old JWT may still verify until `exp`, at most 5 minutes).
 
 `GET /api/v1/auth/tenants` lists the caller's active memberships for the UI selector, including each tenant's lifecycle `status`; memberships in soft-deleted tenants are omitted. `GET /api/v1/tenants` is not membership-filtered.
+
+Platform operator user tokens include `logs:read` when it is allowed by the server, including when
+their tenant role lacks that scope. The log gateway still authorizes only the token's selected tenant
+and includes its eligible connectors; the platform role does not bypass this boundary.
 
 ### Controller auth inventory
 

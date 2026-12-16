@@ -28,9 +28,11 @@ export const ACCOUNT_BOUND_MODELS = [
   'AuthorizationCode',
   'DeviceCode',
   'BackchannelAuthenticationRequest',
+  'PlatformTenantContext',
 ] as const;
 
 export const SESSION_MODEL = 'Session';
+export const PLATFORM_TENANT_CONTEXT_MODEL = 'PlatformTenantContext';
 
 export interface AccountSession {
   oidcId: string;
@@ -107,6 +109,52 @@ export class OidcAccountSessionRepository {
       session.payload = payload;
       await this.repo.save(session);
     }
+  }
+
+  public async bindPlatformTenant(
+    sessionUid: string,
+    accountId: string,
+    clientId: string,
+    previousGrantId: string,
+    grantId: string,
+    tenantId: string,
+  ): Promise<boolean> {
+    return await this.repo.manager.transaction(async (manager) => {
+      const repository = manager.getRepository(OidcModel);
+      const session = await repository.findOne({
+        where: { modelName: SESSION_MODEL, uid: sessionUid, accountId },
+        lock: { mode: 'pessimistic_write' },
+      });
+
+      if (
+        !session ||
+        (session.expiresAt && session.expiresAt.getTime() <= Date.now())
+      ) {
+        return false;
+      }
+
+      const authorizations = session.payload.authorizations as
+        Record<string, { grantId?: string }> | undefined;
+      const authorization = authorizations?.[clientId];
+
+      if (!authorization || authorization.grantId !== previousGrantId) {
+        return false;
+      }
+
+      authorization.grantId = grantId;
+      await repository.save(session);
+      await repository.upsert(
+        {
+          modelName: PLATFORM_TENANT_CONTEXT_MODEL,
+          oidcId: sessionUid,
+          accountId,
+          payload: { tenantId },
+          expiresAt: session.expiresAt,
+        },
+        { conflictPaths: ['modelName', 'oidcId'] },
+      );
+      return true;
+    });
   }
 
   /**

@@ -56,8 +56,7 @@ const cardClassName =
   'flex w-full min-w-0 items-center gap-3 rounded-(--layout-border-radius-large) border border-(--surface-color-border-default) p-3';
 
 /**
- * Members switch their signed-in tenant; platform admins view tenants without
- * changing their token.
+ * Members and platform admins switch their signed-in tenant.
  */
 export function TenantSwitcher() {
   const { t } = useTranslation();
@@ -155,7 +154,16 @@ export function TenantSwitcher() {
                     selected.id,
                   )
                 : `/tenants/${selected.id}`;
-              void navigate(target);
+              if (
+                selected.status === 'active' &&
+                selected.id !== user?.tenantId
+              ) {
+                void switchTo(selected.id, { destinationPath: target }).catch(
+                  () => undefined,
+                );
+              } else {
+                void navigate(target);
+              }
               return;
             }
             const membership = memberships.find((item) => item.id === key);

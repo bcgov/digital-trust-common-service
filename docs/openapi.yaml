@@ -456,7 +456,9 @@ paths:
       summary: Switch active tenant context
       description: |
         Exchange the current valid **user** token for a new token scoped to a different tenant.
-        The caller must have an active membership in the target tenant.
+        The caller must have an active membership in the target tenant, unless they are an active
+        platform operator with an active browser session. Platform operators may select an active
+        tenant without membership; their identity and platform role are retained.
         Machine (`client_credentials`) tokens cannot switch; each client is bound to one tenant.
         The previous grant is revoked so the old refresh token cannot be used alongside the new one.
         A target tenant that is not active is refused with a TENANT_NOT_ACTIVE error.

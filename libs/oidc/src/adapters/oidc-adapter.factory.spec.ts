@@ -9,11 +9,15 @@ import { OidcModelAdapter } from './oidc-model.adapter';
 
 describe('OidcAdapterFactory', () => {
   let repository: jest.Mocked<Repository<OidcModel>>;
+  let mockFindOne: jest.Mock;
   let clientLookup: jest.Mocked<OidcClientLookupPort>;
   let factory: OidcAdapterFactory;
 
   beforeEach(() => {
-    repository = {} as jest.Mocked<Repository<OidcModel>>;
+    mockFindOne = jest.fn();
+    repository = { findOne: mockFindOne } as unknown as jest.Mocked<
+      Repository<OidcModel>
+    >;
     clientLookup = { findActiveClient: jest.fn() };
     factory = new OidcAdapterFactory(repository, clientLookup);
   });
@@ -32,4 +36,43 @@ describe('OidcAdapterFactory', () => {
 
     expect(forModel('Client')).toBeInstanceOf(OidcClientAdapter);
   });
+
+  it('resolves a selected tenant only for its live account session', async () => {
+    mockFindOne
+      .mockResolvedValueOnce({
+        accountId: 'account-1',
+        payload: { tenantId: 'tenant-1' },
+        expiresAt: new Date(Date.now() + 60_000),
+      })
+      .mockResolvedValueOnce({
+        expiresAt: new Date(Date.now() + 60_000),
+      });
+
+    await expect(
+      factory.findPlatformTenant('session-1', 'account-1'),
+    ).resolves.toBe('tenant-1');
+    expect(mockFindOne).toHaveBeenLastCalledWith({
+      where: { modelName: 'Session', uid: 'session-1', accountId: 'account-1' },
+    });
+  });
+
+  it.each([
+    ['another account', 'account-2', { expiresAt: null }],
+    ['a deleted session', 'account-1', null],
+    ['an expired session', 'account-1', { expiresAt: new Date(0) }],
+  ])(
+    'rejects a selected tenant with %s',
+    async (_label, accountId, session) => {
+      mockFindOne
+        .mockResolvedValueOnce({
+          accountId,
+          payload: { tenantId: 'tenant-1' },
+        })
+        .mockResolvedValueOnce(session);
+
+      await expect(
+        factory.findPlatformTenant('session-1', 'account-1'),
+      ).rejects.toThrow('Invalid platform tenant session');
+    },
+  );
 });

@@ -100,6 +100,30 @@ describe('OidcModelAdapter', () => {
 
       expect(mockUpsert).toHaveBeenCalledTimes(2);
     });
+
+    it('extends the selected tenant context with its browser session', async () => {
+      const repository = {
+        upsert: mockUpsert,
+        update: mockUpdate,
+      } as unknown as Repository<OidcModel>;
+      const sessionAdapter = new OidcModelAdapter('Session', repository);
+
+      await sessionAdapter.upsert(
+        'session-id',
+        { uid: 'session-uid', accountId: 'account-1' },
+        3600,
+      );
+
+      const session = mockUpsert.mock.calls[0][0] as OidcModel;
+      expect(mockUpdate).toHaveBeenCalledWith(
+        {
+          modelName: 'PlatformTenantContext',
+          oidcId: 'session-uid',
+          accountId: 'account-1',
+        },
+        { expiresAt: session.expiresAt },
+      );
+    });
   });
 
   describe('find', () => {

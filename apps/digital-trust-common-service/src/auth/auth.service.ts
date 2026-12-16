@@ -1,4 +1,5 @@
 import { TenantAccessDeniedException, type AuthContext } from '@app/auth';
+import { PLATFORM_ADMIN_ROLE } from '@app/auth/constants/scopes.constants';
 import { OidcConfigService, OidcProviderService } from '@app/oidc';
 import { OidcAccountSessionRepository } from '@app/oidc/sessions';
 import {
@@ -78,12 +79,20 @@ export class AuthService {
     const { current, externalUserId } =
       await this.resolveExternalIdentity(auth);
 
+    const platformOperator =
+      current?.status === TenantUserStatus.ACTIVE &&
+      current.isPlatformOperator &&
+      auth.roles.includes(PLATFORM_ADMIN_ROLE);
+
     const target = await this.tenantUsers.findByTenantAndExternalUserId(
       targetTenantId,
       externalUserId,
     );
 
-    if (!target || target.status !== TenantUserStatus.ACTIVE) {
+    if (
+      !platformOperator &&
+      (!target || target.status !== TenantUserStatus.ACTIVE)
+    ) {
       throw new TenantAccessDeniedException(
         'User is not an active member of the target tenant',
         {
@@ -105,9 +114,68 @@ export class AuthService {
     const existingAccessToken = auth.jti
       ? await provider.AccessToken.find(auth.jti)
       : undefined;
-    const previousGrantId = existingAccessToken?.grantId;
+    const previousGrantId = existingAccessToken?.grantId ?? auth.oidcGrantId;
 
-    const issued = await this.issueTokensForMembership(auth.clientId, target);
+    if (platformOperator && current) {
+      const sessionUid = auth.oidcSessionUid;
+
+      if (!sessionUid || !previousGrantId) {
+        throw new ForbiddenException('An active browser session is required');
+      }
+
+      const issued = await this.issueTokensForMembership(
+        auth.clientId,
+        { ...current, tenantId: targetTenantId },
+        { sessionUid, platformTenantId: targetTenantId },
+      );
+      let bound: boolean;
+
+      try {
+        bound = await this.accountSessions.bindPlatformTenant(
+          sessionUid,
+          current.id,
+          auth.clientId,
+          previousGrantId,
+          issued.grantId,
+          targetTenantId,
+        );
+      } catch (error) {
+        await this.revokeGrant(issued.grantId);
+        throw error;
+      }
+
+      if (!bound) {
+        await this.revokeGrant(issued.grantId);
+        throw new ForbiddenException('The browser session has changed');
+      }
+
+      await this.revokeGrant(previousGrantId);
+      await this.domainAudit.emit({
+        tenantId: targetTenantId,
+        action: AuditAction.TOKEN_GRANT,
+        resourceType: 'oidc_grant',
+        resourceId: issued.grantId,
+        metadata: {
+          from_tenant_id: auth.tenantId,
+          to_tenant_id: targetTenantId,
+        },
+      });
+
+      return SwitchTenantResponseDto.from(
+        issued.accessToken,
+        issued.refreshToken,
+        'Bearer',
+        this.oidcConfig.getConfig().accessTokenTtlSeconds,
+      );
+    }
+
+    if (!target) {
+      throw new ForbiddenException('Target membership is missing');
+    }
+
+    const issued = await this.issueTokensForMembership(auth.clientId, target, {
+      sessionUid: auth.oidcSessionUid,
+    });
 
     if (previousGrantId && previousGrantId !== issued.grantId) {
       await this.revokeGrant(previousGrantId);
@@ -190,6 +258,7 @@ export class AuthService {
   private async issueTokensForMembership(
     clientId: string,
     membership: TenantUser,
+    options: { sessionUid?: string; platformTenantId?: string } = {},
   ): Promise<{ accessToken: string; refreshToken: string; grantId: string }> {
     const provider = this.oidcProvider.getProvider();
     const { audience } = this.oidcConfig.getConfig();
@@ -227,6 +296,7 @@ export class AuthService {
       scope: resourceScope.length > 0 ? resourceScope : oidcScope,
       expiresWithSession: false,
       resource: audience,
+      sessionUid: options.sessionUid,
       resourceServer: {
         audience,
         accessTokenFormat: 'jwt',
@@ -234,6 +304,13 @@ export class AuthService {
         scope: resourceScope.length > 0 ? resourceScope : oidcScope,
       },
     });
+    if (options.platformTenantId) {
+      (
+        accessTokenModel as typeof accessTokenModel & {
+          platformTenantId: string;
+        }
+      ).platformTenantId = options.platformTenantId;
+    }
     const accessToken = await accessTokenModel.save();
 
     const refreshTokenModel = new provider.RefreshToken({
@@ -245,6 +322,7 @@ export class AuthService {
       expiresWithSession: false,
       rotations: 0,
       resource: audience,
+      sessionUid: options.sessionUid,
     });
     const refreshToken = await refreshTokenModel.save();
 

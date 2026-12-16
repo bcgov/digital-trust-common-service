@@ -122,8 +122,8 @@ export interface UserScopeRules {
 /**
  * The `scope` claim for a JWT access token about to be signed: the identity
  * scopes oidc-provider granted plus the allowlisted scopes of the current
- * role. The role is the upper limit, so any other granted scope is dropped
- * and a demotion reaches the token at the next refresh.
+ * role, plus logs:read for platform operators when enabled. Other granted
+ * scopes are dropped and a demotion reaches the token at the next refresh.
  *
  * A JWT customizer rather than the Grant because oidc-provider intersects the
  * Grant with the requested scopes at every step, and the SPA never requests
@@ -165,6 +165,11 @@ export async function resolveUserAccessTokenScope(
   const scopes = new Set([
     ...granted.filter((scope) => identity.has(scope)),
     ...roleScopes.filter((scope) => allowed.has(scope)),
+    ...(Array.isArray(payload.roles) &&
+    payload.roles.includes(PLATFORM_ADMIN_ROLE) &&
+    allowed.has('logs:read')
+      ? ['logs:read']
+      : []),
   ]);
   const unchanged =
     scopes.size === granted.length &&
@@ -261,6 +266,10 @@ export function buildOidcConfiguration(
       const tokenMetadata = token as {
         client?: ClientExtraMetadata;
         accountId?: string;
+        sessionUid?: string;
+        grantId?: string;
+        aud?: string;
+        platformTenantId?: string;
       };
       const client = tokenMetadata.client;
       const accountId = tokenMetadata.accountId;
@@ -272,11 +281,32 @@ export function buildOidcConfiguration(
           return undefined;
         }
 
+        const selectedTenant =
+          tokenMetadata.platformTenantId ??
+          (tokenMetadata.sessionUid
+            ? await adapterFactory.findPlatformTenant(
+                tokenMetadata.sessionUid,
+                accountId,
+              )
+            : undefined);
+
+        if (selectedTenant && !user.isPlatformOperator) {
+          throw new errors.InvalidGrant('Platform operator access was revoked');
+        }
+
         return {
-          tenant_id: user.tenantId,
+          tenant_id: selectedTenant ?? user.tenantId,
           tenant_role: user.role,
           ...(user.externalUserId
             ? { external_user_id: user.externalUserId }
+            : {}),
+          ...(tokenMetadata.aud === config.audience &&
+          tokenMetadata.sessionUid &&
+          tokenMetadata.grantId
+            ? {
+                oidc_session_uid: tokenMetadata.sessionUid,
+                oidc_grant_id: tokenMetadata.grantId,
+              }
             : {}),
           roles: user.isPlatformOperator
             ? [user.role, PLATFORM_ADMIN_ROLE]
