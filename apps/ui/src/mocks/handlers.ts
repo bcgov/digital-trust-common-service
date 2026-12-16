@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw';
 
+import { isEligibleDefinition } from '@/components/issuance-profile/eligible-definitions';
 import { API_BASE_PATH } from '@/lib/api/constants';
 import type {
   ApiClient,
@@ -92,10 +93,10 @@ export const mockCredentialDefinitions: CredentialDefinition[] = [
     connector_type: 'traction',
     connector_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
     registration_state: 'ready',
-    external_id: 'employee-badge-1-0',
-    issuer: { id: null },
-    schema: { id: null },
-    cred_def: { id: 'employee-badge-1-0' },
+    external_id: 'did:indy:example:issuer:3:CL:123:default',
+    issuer: { id: 'did:indy:example:issuer' },
+    schema: { id: 'did:indy:example:issuer:2:Employee badge:1.0' },
+    cred_def: { id: 'did:indy:example:issuer:3:CL:123:default' },
     schema_definition: {
       properties: {
         employee_id: { type: 'string' },
@@ -440,13 +441,7 @@ export const handlers = [
           item.tenant_id === params.id &&
           item.is_active,
       );
-      if (
-        !definition ||
-        definition.status !== 'published' ||
-        definition.registration_state !== 'ready' ||
-        !definition.connector_id ||
-        !definition.external_id
-      ) {
+      if (!definition || !isEligibleDefinition(definition)) {
         return HttpResponse.json(
           { message: 'Credential definition is not ready for issuance.' },
           { status: 400 },
@@ -508,13 +503,7 @@ export const handlers = [
           item.id === definition?.connector_id &&
           item.active,
       );
-      if (
-        !definition ||
-        definition.status !== 'published' ||
-        definition.registration_state !== 'ready' ||
-        !definition.external_id ||
-        !connector
-      ) {
+      if (!definition || !isEligibleDefinition(definition) || !connector) {
         return HttpResponse.json(
           {
             statusCode: 400,

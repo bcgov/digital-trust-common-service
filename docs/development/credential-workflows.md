@@ -138,7 +138,7 @@ alongside the existing fields; provisional artifact IDs remain in registration
 progress until confirmed. Definition API responses now read these columns
 directly, without falling back to registration JSON or `external_id`. Rows written
 by older versions with missing or stale columns must be reconciled for their
-identifiers to appear correctly. Remaining registration and issuance readers
+identifiers to appear correctly. Remaining backend registration and issuance readers
 continue using the existing fields until the later cleanup step.
 
 The `issuer`, `schema`, and `cred_def` response objects are always present, each
@@ -155,6 +155,13 @@ Unknown identifiers are `null`, including on unverified drafts. Provisional
 artifact IDs remain registration progress only. The root `id` and `connector_id`
 remain internal UUIDs. The legacy `external_id` field is deprecated but retained
 temporarily; use `cred_def.id` for the confirmed AnonCreds identifier.
+
+The UI shows these native identifiers separately from the internal definition
+UUID, with unknown values displayed as unavailable. Issuance-profile selection and
+onboarding readiness polling require a published, registered definition with a
+connector and nonblank `issuer.id` and `schema.id`, plus `cred_def.id` for
+AnonCreds. They do not fall back to `external_id`. Other formats do not require a
+credential-definition ID; their registration support is unchanged.
 
 Seeded credential definitions are unverified drafts without native identifiers.
 Their seeded issuance profiles cannot issue credentials until the definitions
