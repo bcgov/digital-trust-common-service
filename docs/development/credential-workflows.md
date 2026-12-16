@@ -4,6 +4,52 @@ Register credential definitions, create issuance profiles, offer credentials and
 
 Back to the [developer guide](../DEVELOPER.md).
 
+## Connection invitation links
+
+Creating a DIDComm connection invitation returns the original `invitation_url`
+and, when shortening succeeds, a separate `short_invitation_url` with
+`short_invitation_expires_at` in the operation result. If shortening fails
+(for example, an unsupported format or missing `APP_PUBLIC_URL`), creation
+still completes and preserves the original invitation and connector identity.
+The short-link fields are omitted and a warning is logged without the
+invitation URL or payload. The short URL is built from `APP_PUBLIC_URL` and resolves
+without authentication to the invitation JSON; anyone with the link can read
+the invitation. It expires after 24 hours and can be revoked sooner when the
+connection's invitation is removed. Resolution checks the target tenant's
+current status and refuses inactive tenants with `403`; expired links and
+abandoned connections return `410`. Reactivating a tenant does not restore
+invitations on connections abandoned during deactivation.
+Connection metadata retains the short URL
+and expiry while the invitation remains available. The UI uses the short URL
+for its QR code and falls back to the original URL after expiry or for older
+invitations. API clients accepting an invitation should use the original URL.
+`APP_PUBLIC_URL` must be reachable by the wallet resolving the link.
+Short links resolve at `/api/v1/tenants/{tenantId}/invitation-id/{code}`.
+The shared `common/short-link` module stores tenant-scoped codes, target URLs,
+expiry, and revocation in the independent `short_link` table. Its service can
+create, resolve, and revoke links without a connection or a URL decoder; it
+does not fetch targets or prescribe an HTTP response. Existing metadata-only
+links are not migrated and must be recreated.
+
+The `short-link.purge` job runs hourly on worker-enabled pods and physically
+deletes expired or revoked links, including their target URLs. Each run deletes
+at most 50 batches of 500 links; any backlog remains for the next run. The queue
+is cluster-exclusive, and separate expiry and partial revocation indexes support
+the bounded selections. Active, unrevoked links are retained. Completed or deleted
+connections do not extend link lifetime; their detached links are removed after
+expiry. Once purged, a link resolves as not found (`404`) rather than gone (`410`).
+
+The connection-specific invitation handler associates the stored link with a
+connection through `invitation_short_link_id`, enforces connection lifecycle
+rules, and decodes the target into invitation JSON. Connection metadata keeps
+only the short URL and expiry for presentation, not the lookup code. Future
+handlers can use the same storage for other URL types and responses, such as
+redirects; no generic HTTP endpoint or OpenID handler is provided yet.
+The shared `common/decoder` module selects the first registered URL decoder
+matching the URL. Decoder, registry, and short-invitation service result types
+are generic and default to `unknown`; the OOB decoder returns an invitation
+object. Currently only out-of-band (`oob`) invitation URLs are supported.
+
 ## AnonCreds credential-definition registration
 
 `POST /api/v1/tenants/{tenantId}/credential-definitions` now accepts

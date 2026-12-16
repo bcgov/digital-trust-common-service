@@ -42,6 +42,7 @@ import {
 } from './connection.entity';
 import { ConnectionRepository } from './connection.repository';
 import { CreateConnectionDto } from './dto/create-connection.dto';
+import { ShortInvitationService } from './invitation/short-invitation.service';
 
 /**
  * Maps the connector-reported connection state (the ConnectionPort's
@@ -108,6 +109,7 @@ export class ConnectionService {
     private readonly operationService: OperationService,
     private readonly jobsService: JobsService,
     private readonly eventEmitter: EventEmitter2,
+    private readonly shortInvitations: ShortInvitationService,
   ) {}
 
   /**
@@ -233,11 +235,36 @@ export class ConnectionService {
       multiUse,
     });
 
-    await this.applyInvitationResult(created.id, invitation, multiUse);
+    let shortInvitation:
+      Awaited<ReturnType<ShortInvitationService['create']>> | undefined;
+    try {
+      shortInvitation = await this.shortInvitations.create(
+        created.tenantId,
+        invitation.invitationUrl,
+      );
+    } catch (error) {
+      this.logger.warn({
+        message: 'Invitation shortening failed; preserving the original URL',
+        connection_id: created.id,
+        error_type: error instanceof Error ? error.name : 'UnknownError',
+      });
+    }
+    await this.applyInvitationResult(
+      created.id,
+      invitation,
+      shortInvitation,
+      multiUse,
+    );
 
     return {
       connection_id: created.id,
       invitation_url: invitation.invitationUrl,
+      ...(shortInvitation
+        ? {
+            short_invitation_url: shortInvitation.url,
+            short_invitation_expires_at: shortInvitation.expiresAt,
+          }
+        : {}),
     };
   }
 
@@ -265,6 +292,8 @@ export class ConnectionService {
   private async applyInvitationResult(
     connectionId: string,
     invitation: Invitation,
+    shortInvitation:
+      Awaited<ReturnType<ShortInvitationService['create']>> | undefined,
     multiUse?: boolean,
   ): Promise<Connection> {
     const connection = await this.connectionRepository.findById(connectionId);
@@ -278,11 +307,18 @@ export class ConnectionService {
     if (invitation.connectionId) {
       connection.externalConnectionId = invitation.connectionId;
     }
+    connection.invitationShortLinkId = shortInvitation?.id ?? null;
 
     connection.metadata = {
       ...connection.metadata,
       invitationUrl: invitation.invitationUrl,
       invitationId: invitation.invitationId,
+      ...(shortInvitation
+        ? {
+            shortInvitationExpiresAt: shortInvitation.expiresAt,
+            shortInvitationUrl: shortInvitation.url,
+          }
+        : {}),
       // Distinguishes a reusable multi-use invitation template (never itself
       // a specific party's connection) from a single-use invitation's own
       // connection row, for applyConnectionOutcome's create-vs-update choice.
@@ -701,6 +737,9 @@ export class ConnectionService {
     const metadata = { ...(template.metadata ?? {}) };
     delete metadata.invitationUrl;
     delete metadata.invitationId;
+    delete metadata.shortInvitationCode;
+    delete metadata.shortInvitationExpiresAt;
+    delete metadata.shortInvitationUrl;
 
     const created = await this.connectionRepository.create(
       {
@@ -788,6 +827,7 @@ export class ConnectionService {
     Object.assign(connection, safeDetails, { state });
     if (clearInvitationMetadata) {
       connection.metadata = stripInvitationMetadata(connection.metadata ?? {});
+      connection.invitationShortLinkId = null;
     }
 
     await this.domainAudit.emit(

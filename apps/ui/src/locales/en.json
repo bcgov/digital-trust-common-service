@@ -136,6 +136,8 @@
       "creating": "Creating invitation...",
       "created": "Invitation created",
       "share": "Scan this QR code with a compatible wallet, or share the invitation URL.",
+      "shortUrlExpiry": "Short invitation links expire 24 hours after creation.",
+      "shortUrlExpired": "The short link has expired. The original invitation URL is shown instead.",
       "url": "Invitation URL",
       "copy": "Copy invitation URL",
       "copied": "Invitation URL copied.",

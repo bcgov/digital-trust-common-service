@@ -37,6 +37,11 @@ export enum ConnectionProtocol {
 @Index('idx_connection_external_connection_id', ['externalConnectionId'], {
   unique: true,
 })
+@Index(
+  'uq_connection_tenant_invitation_short_link',
+  ['invitationShortLinkId', 'tenantId'],
+  { unique: true, where: '"invitation_short_link_id" IS NOT NULL' },
+)
 export class Connection {
   @ApiProperty({
     description: 'The unique identifier of the connection',
@@ -131,6 +136,9 @@ export class Connection {
   })
   @Column({ name: 'connector_id', type: 'uuid', nullable: true })
   public connectorId!: string | null;
+
+  @Column({ name: 'invitation_short_link_id', type: 'uuid', nullable: true })
+  public invitationShortLinkId?: string | null;
 
   @ApiProperty({
     description: 'The protocol used for this connection',

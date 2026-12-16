@@ -38,6 +38,22 @@ if (process.env.OTEL_ENABLED === 'true') {
     instrumentations: [
       getNodeAutoInstrumentations({
         '@opentelemetry/instrumentation-http': {
+          startIncomingSpanHook: (request) => {
+            const invitationPath =
+              /^(?:https?:\/\/[^/?#]+)?(\/api\/v[0-9]+\/tenants\/[^/?#]+\/invitation-id)(?:\/|\?|$)/i.exec(
+                request.url ?? '',
+              );
+            if (!invitationPath) {
+              return {};
+            }
+            // Bearer codes must never enter spans, including through query copies.
+            return {
+              'url.path': `${invitationPath[1]}/:code`,
+              'url.query': undefined,
+              'http.url': undefined,
+              'http.target': undefined,
+            };
+          },
           // Runs for outgoing requests too, where `request` is a ClientRequest
           // and there is no server span to remember.
           requestHook: (span, request) => {

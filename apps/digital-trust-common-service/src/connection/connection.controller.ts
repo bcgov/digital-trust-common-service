@@ -69,7 +69,8 @@ export class ConnectionController {
 
   @Post()
   @ApiOkResponse({
-    description: 'Invitation created or accepted (synchronous operation)',
+    description:
+      'Invitation created or accepted (synchronous operation). Creation results include invitation_url and, when shortening succeeds, short_invitation_url and short_invitation_expires_at.',
     type: OperationResponseDto,
   })
   @ApiConflictResponse({
