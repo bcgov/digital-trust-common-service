@@ -42,7 +42,10 @@ export class TenantOnboardingRepository {
       },
       select: {
         registrationState: true,
-        externalId: true,
+        format: true,
+        issuerId: true,
+        schemaId: true,
+        credDefId: true,
         connectorId: true,
       },
       order: { createdAt: 'ASC' },

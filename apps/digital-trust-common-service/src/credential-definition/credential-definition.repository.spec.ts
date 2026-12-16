@@ -286,8 +286,8 @@ describe('CredentialDefinitionRepository', () => {
           id: 'cd-1',
           tenantId: 'tenant-1',
           name: 'Updated',
+          issuerId: 'issuer',
           registration: {
-            issuerId: 'issuer',
             schema: { jobId: 'schema-job', state: 'wait' },
             definition: {},
           },

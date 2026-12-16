@@ -413,8 +413,9 @@ describe('IssuanceProfileRepository', () => {
       expect(guardSql).toContain('connector.tenant_id = definition.tenant_id');
       expect(guardSql).toContain('definition.is_active = true');
       expect(guardSql).toContain("definition.registration_state = 'ready'");
-      expect(guardSql).toContain('definition.external_id IS NOT NULL');
-      expect(guardSql).toContain("definition.external_id <> ''");
+      expect(guardSql).toContain("definition.issuer_id ~ '[^[:space:]]'");
+      expect(guardSql).toContain("definition.schema_id ~ '[^[:space:]]'");
+      expect(guardSql).toContain("definition.cred_def_id ~ '[^[:space:]]'");
       expect(guardSql).toContain(
         'definition.status = :expectedDefinitionStatus',
       );

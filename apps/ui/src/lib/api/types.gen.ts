@@ -2253,11 +2253,6 @@ export interface components {
                 [key: string]: unknown;
             };
             /**
-             * @deprecated
-             * @description Legacy connector reference; use cred_def.id for AnonCreds.
-             */
-            external_id?: string | null;
-            /**
              * Format: uuid
              * @description Issuer wallet binding; cannot be substituted by a profile
              */
@@ -2827,8 +2822,8 @@ export interface components {
              *     - completed: operation-type-specific data; exchange-linked actions
              *       return the local { exchange_id }
              *     - failed: { code, message }; credential registration additionally
-             *       retains credential_definition_id, cred_def, legacy external_id, and registration
-             *       progress/correlation identifiers.
+             *       retains credential_definition_id, cred_def, and registration
+             *       progress/correlation identifiers. Historical results may include external_id.
              *     - batch processing: { total, pending, processing, completed, failed }
              *     - settled credential.revoke-batch: { total, completed, failed, errors,
              *       results }, including ordered per-credential outcomes
@@ -2850,7 +2845,7 @@ export interface components {
                 credential_definition_id?: string;
                 /**
                  * @deprecated
-                 * @description Legacy registration reference; use cred_def.id.
+                 * @description Present only in historical registration results.
                  */
                 external_id?: string | null;
                 cred_def?: components["schemas"]["CredentialDefinitionIdentity"];

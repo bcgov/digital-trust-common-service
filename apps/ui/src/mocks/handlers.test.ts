@@ -254,7 +254,6 @@ describe('shared credential-definition mock handlers', () => {
       connector_id: connectorId,
       tenant_id: tenantId,
       status: 'draft',
-      external_id: null,
       issuer: { id: null },
       schema: { id: null },
       cred_def: { id: null },

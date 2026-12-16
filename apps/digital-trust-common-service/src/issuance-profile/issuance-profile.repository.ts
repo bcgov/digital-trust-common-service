@@ -211,8 +211,10 @@ export class IssuanceProfileRepository {
             AND definition.is_active = true
             AND definition.status = :expectedDefinitionStatus
             AND definition.registration_state = 'ready'
-            AND definition.external_id IS NOT NULL
-            AND definition.external_id <> ''
+            AND definition.issuer_id ~ '[^[:space:]]'
+            AND definition.schema_id ~ '[^[:space:]]'
+            AND (definition.format::text <> 'anoncreds'
+              OR definition.cred_def_id ~ '[^[:space:]]')
             AND definition.connector_id = :expectedConnectorId
             AND definition.format = :expectedFormat
             AND connector.active = true

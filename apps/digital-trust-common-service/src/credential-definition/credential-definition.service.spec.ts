@@ -126,9 +126,10 @@ describe('CredentialDefinitionService', () => {
           connectorId: resolved.connector.id,
           connectorType,
           schemaDefinition: schema.definition,
+          issuerId,
+          schemaId: schema.id ?? null,
           registration: {
-            issuerId,
-            schema: schema.id ? { id: schema.id, state: 'finished' } : {},
+            schema: schema.id ? { state: 'finished' } : {},
             definition: {},
           },
         };
@@ -180,7 +181,6 @@ describe('CredentialDefinitionService', () => {
     name: 'Test Credential',
     format: CredentialDefinitionFormat.ANONCREDS,
     schemaDefinition: { schema: 'test' },
-    externalId: 'external-123',
     connectorType: CredentialDefinitionConnectorType.TRACTION,
     connectorId: '123e4567-e89b-12d3-a456-426614174002',
     registrationState: 'unverified',
@@ -398,13 +398,13 @@ describe('CredentialDefinitionService', () => {
       status: CredentialDefinitionStatus.PUBLISHED,
       registrationState: 'pending',
       registrationOperationId: 'existing-operation',
+      issuerId: 'did:indy:issuer',
       options: {
         format: CredentialDefinitionFormat.ANONCREDS,
         tag: 'default',
         status: { revocation: { enabled: true } },
       },
       registration: {
-        issuerId: 'did:indy:issuer',
         schema: {},
         definition: {},
       },
@@ -449,7 +449,7 @@ describe('CredentialDefinitionService', () => {
         isActive: true,
         registrationState: 'pending',
         registrationOperationId: 'draft-operation',
-        registration: { issuerId: 'did:indy:issuer' },
+        registration: { schema: {}, definition: {} },
         issuerId: 'did:indy:issuer',
         schemaId: null,
         credDefId: null,
@@ -537,9 +537,9 @@ describe('CredentialDefinitionService', () => {
     it('rejects a different explicit schema ID even with identical schema content', async () => {
       mockFindExistingByTenantAndNameAndFormat.mockResolvedValueOnce(
         sameDefinition({
+          schemaId: 'original-schema',
           registration: {
-            issuerId: 'did:indy:issuer',
-            schema: { id: 'original-schema', state: 'finished' },
+            schema: { state: 'finished' },
             definition: {},
           },
         }),
@@ -581,11 +581,7 @@ describe('CredentialDefinitionService', () => {
       [
         'issuer',
         {
-          registration: {
-            issuerId: 'did:indy:other',
-            schema: {},
-            definition: {},
-          },
+          issuerId: 'did:indy:other',
         },
       ],
     ])('rejects a replay with different fixed %s', async (_field, override) => {
@@ -645,7 +641,6 @@ describe('CredentialDefinitionService', () => {
         schemaId: null,
         credDefId: null,
         registration: {
-          issuerId: 'did:indy:issuer',
           schema: { transactionId: 'saved-transaction', state: 'wait' },
           definition: {},
         },
@@ -694,14 +689,12 @@ describe('CredentialDefinitionService', () => {
     it('preserves confirmed identity when retrying after registration failure', async () => {
       const failed = sameDefinition({
         registrationState: 'failed',
-        externalId: 'ledger-definition',
         issuerId: 'did:indy:issuer',
         schemaId: 'ledger-schema',
         credDefId: 'ledger-definition',
         registration: {
-          issuerId: 'did:indy:issuer',
-          schema: { id: 'ledger-schema', state: 'finished' },
-          definition: { id: 'ledger-definition', state: 'finished' },
+          schema: { state: 'finished' },
+          definition: { state: 'finished' },
         },
       });
       mockFindExistingByTenantAndNameAndFormat.mockResolvedValueOnce(failed);
@@ -729,7 +722,6 @@ describe('CredentialDefinitionService', () => {
       expect(updates).not.toHaveProperty('schemaId');
       expect(updates).not.toHaveProperty('credDefId');
       expect(failed).toMatchObject({
-        externalId: 'ledger-definition',
         issuerId: 'did:indy:issuer',
         schemaId: 'ledger-schema',
         credDefId: 'ledger-definition',
@@ -916,6 +908,35 @@ describe('CredentialDefinitionService', () => {
       expect(enqueue).toHaveBeenCalledTimes(1);
     });
 
+    it('reports a tenant-local identity conflict without replaying another definition', async () => {
+      const duplicate = Object.assign(new Error('duplicate'), {
+        code: '23505',
+        constraint: 'uq_credential_definition_tenant_cred_def',
+      });
+      mockCreate.mockRejectedValueOnce(
+        new QueryFailedError('INSERT', [], duplicate),
+      );
+
+      await expect(
+        service.create(
+          auth.tenantId,
+          {
+            name: 'Employee',
+            options: {
+              format: CredentialDefinitionFormat.ANONCREDS,
+              tag: 'default',
+              status: { revocation: { enabled: true } },
+            },
+            schema: { definition: mockCredentialDefinition.schemaDefinition },
+          },
+          auth,
+        ),
+      ).rejects.toThrow(
+        'This credential definition ID is already registered for this tenant.',
+      );
+      expect(mockFindExistingByTenantAndNameAndFormat).toHaveBeenCalledTimes(1);
+    });
+
     it('should create a new credential definition if name is unique for tenant', async () => {
       const tenantId = mockCredentialDefinition.tenantId;
       const dto: CreateCredentialDefinitionDto = {
@@ -946,14 +967,12 @@ describe('CredentialDefinitionService', () => {
           name: dto.name,
           format: dto.options.format,
           schemaDefinition: dto.schema.definition,
-          externalId: null,
           issuerId: 'did:indy:issuer',
           schemaId: null,
           credDefId: null,
           connectorId: 'connector-1',
           registrationState: 'pending',
           registration: {
-            issuerId: 'did:indy:issuer',
             schema: {},
             definition: {},
           },
@@ -1031,7 +1050,6 @@ describe('CredentialDefinitionService', () => {
         expect.objectContaining({
           status: CredentialDefinitionStatus.DRAFT,
           schemaDefinition: dto.schema.definition,
-          externalId: null,
           registrationState: 'unverified',
         }),
       );
@@ -1214,7 +1232,7 @@ describe('CredentialDefinitionService', () => {
           schemaId: 'schema-1',
           credDefId: null,
           registration: expect.objectContaining({
-            schema: { id: 'schema-1', state: 'finished' },
+            schema: { state: 'finished' },
           }),
           options: {
             format: CredentialDefinitionFormat.ANONCREDS,
@@ -1722,9 +1740,8 @@ describe('CredentialDefinitionService', () => {
 
       mockFindById.mockResolvedValue({
         ...mockCredentialDefinition,
-        registration: {
-          issuerId: 'issuer',
-        },
+        issuerId: 'issuer',
+        registration: { schema: {}, definition: {} },
       });
       mockUpdate.mockResolvedValue(updatedDefinition);
 

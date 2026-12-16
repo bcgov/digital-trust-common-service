@@ -293,8 +293,9 @@ describe('credential definition format options', () => {
         type: 'object',
         properties: { name: { type: 'integer' } },
       },
+      issuerId: 'did:indy:issuer',
+      schemaId: null,
       registration: {
-        issuerId: 'did:indy:issuer',
         schema: {},
         definition: {},
       },
@@ -319,9 +320,10 @@ describe('credential definition format options', () => {
     } as CreateCredentialDefinitionDto;
 
     await expect(anonCreds.prepare('tenant', dto)).resolves.toMatchObject({
+      issuerId: 'did:indy:issuer',
+      schemaId: 'schema-id',
       registration: {
-        issuerId: 'did:indy:issuer',
-        schema: { id: 'schema-id', state: 'finished' },
+        schema: { state: 'finished' },
       },
     });
     expect(resolveSchema).toHaveBeenCalledWith(
@@ -346,6 +348,7 @@ describe('credential definition format options', () => {
     await expect(
       anonCreds.prepare('tenant', {
         name: 'Employee',
+        options: { format: CredentialDefinitionFormat.ANONCREDS },
         schema: {
           definition: {
             schema_name: 'Employee',

@@ -82,7 +82,9 @@ describe('Issuance profile lifecycle (integration)', () => {
       options: { format: 'anoncreds' },
       status: CredentialDefinitionStatus.PUBLISHED,
       registrationState: 'ready',
-      externalId: 'lifecycle-definition',
+      issuerId: 'issuer',
+      schemaId: 'schema',
+      credDefId: 'lifecycle-definition',
     });
     profile = await profiles.create({
       tenantId,
