@@ -8,7 +8,6 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useNavigate, useSearchParams } from 'react-router';
-import valid from 'semver/functions/valid';
 
 import { AccessDenied } from '@/components/common/access-denied';
 import { BackLink } from '@/components/common/back-link';
@@ -37,6 +36,10 @@ import { hasScope, TENANT_ADMIN_SCOPE } from '@/lib/auth/scopes';
 import { useWorkingTenant } from '@/lib/tenant/active-tenant';
 
 type SemanticAttributeType = Attribute['type'];
+
+// Indy ledgers reject a schema version unless it is two or three
+// dot-separated numbers.
+const SCHEMA_VERSION_PATTERN = /^(0|[1-9]\d*)(\.(0|[1-9]\d*)){1,2}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -226,11 +229,7 @@ export function CreateCredentialDefinitionPage({
   );
   const hasDuplicateAttributes = duplicateAttributeNames.size > 0;
 
-  const isVersionValid = [
-    version.trim(),
-    `${version.trim()}.0`,
-    `${version.trim()}.0.0`,
-  ].some((candidate) => valid(candidate) !== null);
+  const isVersionValid = SCHEMA_VERSION_PATTERN.test(version.trim());
   const isSetupValid =
     name.trim() !== '' && isVersionValid && selectedConnector?.id !== undefined;
 

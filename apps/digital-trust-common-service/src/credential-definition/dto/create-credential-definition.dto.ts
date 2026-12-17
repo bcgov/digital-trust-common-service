@@ -152,7 +152,7 @@ export class CreateCredentialDefinitionDto {
       },
     ],
     description:
-      'Supply exactly one of id or definition. Drafts require definition. AnonCreds definitions require schema_name, schema_version, and a flat attributes map from names to semantic types.',
+      'Supply exactly one of id or definition. Drafts require definition. AnonCreds definitions require schema_name, schema_version (two or three numbers separated by dots, such as 1.0 or 1.0.0), and a flat attributes map from names to semantic types.',
   })
   @IsDefined()
   @IsObject()

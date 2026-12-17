@@ -94,7 +94,9 @@ create this issuer's credential definition against it. Exactly one schema
 source is required. `options.format` selects the handler that interprets the
 free-form `schema.definition`. AnonCreds requires `schema_name`,
 `schema_version`, and `attr_names`; other formats define their own schema
-shape. Formats without a schema validator may accept the object as-is.
+shape. An inline AnonCreds `schema_version` must be two or three numbers
+separated by dots, such as `1.0` or `1.0.0`, because the ledger rejects any
+other form. Formats without a schema validator may accept the object as-is.
 Select an existing issuer with either `issuer.id` or `issuer.method`,
 never both, or omit `issuer` to use the connector's default. Traction selections
 must match its configured

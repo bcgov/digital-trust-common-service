@@ -155,6 +155,36 @@ describe('credential definition format options', () => {
     ).toThrow(BadRequestException);
   });
 
+  it.each(['1', '1.0.0.0', '1.0.0-beta', 'v1.0', '01.0', ' 1.0', '1..0'])(
+    'rejects schema version %p, which the ledger cannot register',
+    (schemaVersion) => {
+      expect(() =>
+        anonCreds.normalizeSchema({
+          definition: {
+            schema_name: 'employee',
+            schema_version: schemaVersion,
+            attributes: { name: 'string' },
+          },
+        }),
+      ).toThrow('schema_version must be two or three numbers');
+    },
+  );
+
+  it.each(['1.0', '2.10', '1.0.0'])(
+    'accepts schema version %p',
+    (schemaVersion) => {
+      expect(
+        anonCreds.normalizeSchema({
+          definition: {
+            schema_name: 'employee',
+            schema_version: schemaVersion,
+            attributes: { name: 'string' },
+          },
+        }).definition?.schema_version,
+      ).toBe(schemaVersion);
+    },
+  );
+
   it('normalizes an empty draft but rejects it for registration before resolving an issuer', async () => {
     const schema = {
       definition: {
