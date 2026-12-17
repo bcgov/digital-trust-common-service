@@ -11,7 +11,6 @@ import {
   CanActivate,
   ExecutionContext,
   INestApplication,
-  StreamableFile,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { APP_FILTER } from '@nestjs/core';
@@ -545,21 +544,30 @@ describe('ConnectionController', () => {
   });
 
   describe('GET /connections/:id/qr', () => {
-    it('returns the PNG from the invitation service as a stream', async () => {
-      const png = Buffer.from('png');
+    it('serves the PNG over HTTP with image/png and no-store headers', async () => {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]);
       mockQrCode.mockResolvedValue(png);
 
-      const result = await controller.qrCode(
-        mockConnection.tenantId,
-        mockConnection.id,
-      );
+      const response = await request(app.getHttpServer())
+        .get(
+          `/api/v1/tenants/${mockConnection.tenantId}/connections/${mockConnection.id}/qr`,
+        )
+        .buffer(true)
+        .parse((res, callback) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () => callback(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
 
+      expect(response.headers['content-type']).toBe('image/png');
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(Buffer.isBuffer(response.body)).toBe(true);
+      expect((response.body as Buffer).equals(png)).toBe(true);
       expect(mockQrCode).toHaveBeenCalledWith(
         mockConnection.tenantId,
         mockConnection.id,
       );
-      expect(result).toBeInstanceOf(StreamableFile);
-      expect(result.getHeaders().type).toBe('image/png');
     });
   });
 
