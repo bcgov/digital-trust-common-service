@@ -117,7 +117,9 @@ describe('CredentialOfferService', () => {
           age: { type: 'integer' },
         },
       },
-      externalId: externalCredentialDefinitionId,
+      issuerId: 'issuer',
+      schemaId: 'schema',
+      credDefId: externalCredentialDefinitionId,
       connectorId,
       registrationState: 'ready',
       connectorType: CredentialDefinitionConnectorType.TRACTION,
@@ -883,7 +885,7 @@ describe('CredentialOfferService', () => {
 
     it('rejects a definition without an external identifier', async () => {
       mockCredentialDefinitionFindById.mockResolvedValue(
-        buildCredentialDefinition({ externalId: null }),
+        buildCredentialDefinition({ credDefId: null }),
       );
       await expect(service.offer(tenantId, buildDto())).rejects.toThrow(
         'Credential definition is not ready for issuance',

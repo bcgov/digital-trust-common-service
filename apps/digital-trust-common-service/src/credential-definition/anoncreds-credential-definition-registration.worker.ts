@@ -14,6 +14,7 @@ import axios from 'axios';
 import { DataSource } from 'typeorm';
 
 import { AdapterRegistry } from '../adapter-registry/adapter-registry.service';
+import { isUniqueConstraintViolation } from '../common/postgres-error';
 import { RegistrationBackendError } from '../common/registration-backend-error';
 import { JobsService } from '../jobs/jobs.service';
 import { RegistrationProblemDetailsDto } from '../operation/dto/registration-problem-details.dto';
@@ -29,7 +30,6 @@ import {
   CredentialDefinition,
   CredentialDefinitionFormat,
   DefinitionRegistration,
-  registrationIdentity,
 } from './credential-definition.entity';
 
 const WAIT_INTERVAL_SECONDS = 15;
@@ -144,6 +144,10 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
       return;
     }
 
+    const provisionalDefinitionId =
+      registration.definition.state !== 'finished'
+        ? registration.definition.id
+        : undefined;
     try {
       if (!definition.isActive || !definition.connectorId) {
         throw new ValidationError([
@@ -163,15 +167,40 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
       }
       const backend = { port, context: resolved.context };
       await this.transitionOperation(work, OperationState.PROCESSING);
+      if (!definition.issuerId?.trim()) {
+        throw new ValidationError(['The configured issuer is unavailable']);
+      }
       const issuerId = await port.resolveIssuer(resolved.context, {
-        id: registration.issuerId,
+        id: definition.issuerId,
       });
-      if (issuerId !== registration.issuerId) {
+      if (issuerId !== definition.issuerId) {
         throw new ValidationError(['The configured issuer no longer matches']);
       }
       await this.advance(work, backend);
     } catch (error) {
-      await this.persistFailure(error, work, registration.stage ?? 'preflight');
+      let failure: unknown = error;
+      if (this.isCredentialDefinitionConflict(error)) {
+        work.definition.credDefId = null;
+        work.registration.definition = {
+          ...work.registration.definition,
+          state: 'failed',
+        };
+        if (provisionalDefinitionId) {
+          work.registration.definition.id = provisionalDefinitionId;
+        } else {
+          delete work.registration.definition.id;
+        }
+        failure = new RegistrationBackendError(
+          undefined,
+          'CREDENTIAL_DEFINITION_ID_CONFLICT',
+          'This credential definition ID is already registered for this tenant',
+        );
+      }
+      await this.persistFailure(
+        failure,
+        work,
+        registration.stage ?? 'preflight',
+      );
     }
   }
 
@@ -189,12 +218,17 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
     work.registration.stage = 'definition_lookup';
     const found = await backend.port.findDefinition(
       backend.context,
-      work.registration.issuerId,
+      work.definition.issuerId!,
       schemaId,
       options,
     );
-    if (found) {
-      work.definition.externalId = found;
+    if (found !== null) {
+      if (!found.trim()) {
+        throw new ValidationError([
+          'Resolved credential definition ID must not be blank',
+        ]);
+      }
+      work.definition.credDefId = found;
       work.registration.definition = {
         ...work.registration.definition,
         id: found,
@@ -204,7 +238,7 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
     } else if (this.hasSubmission(work.registration.definition)) {
       if (
         work.registration.definition.state === 'finished' &&
-        !work.registration.definition.id
+        !work.definition.credDefId
       ) {
         throw new ValidationError([
           'Completed credential-definition registration has no ID',
@@ -237,14 +271,14 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
         await this.persistWaiting(work);
         return;
       }
-      if (!submitted.id) {
+      if (!submitted.id?.trim()) {
         throw new RegistrationBackendError(
           undefined,
           'INVALID_REGISTRATION_RESPONSE',
           'Backend reported a completed credential definition without an ID',
         );
       }
-      work.definition.externalId = submitted.id;
+      work.definition.credDefId = submitted.id;
       await this.saveProgress(work);
     }
 
@@ -252,7 +286,7 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
       work.registration.stage = 'revocation_verification';
       const revocationReady = await backend.port.verifyRevocation(
         backend.context,
-        work.definition.externalId,
+        work.definition.credDefId,
       );
       if (!revocationReady) {
         work.registration.stage = 'awaiting_revocation_registry';
@@ -301,24 +335,31 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
     backend: RegistrationBackend,
   ): Promise<string | null> {
     const progress = work.registration.schema;
-    if (progress.state === 'finished' && !progress.id) {
+    if (progress.state === 'finished' && !work.definition.schemaId?.trim()) {
       throw new ValidationError([
         'Completed schema registration has no resolvable ID',
       ]);
     }
-    if (progress.state === 'finished' && progress.id) {
+    if (progress.state === 'finished' && work.definition.schemaId) {
       work.registration.stage = 'schema_resolution';
-      await backend.port.resolveSchema(backend.context, progress.id);
-      return progress.id;
+      await backend.port.resolveSchema(
+        backend.context,
+        work.definition.schemaId,
+      );
+      return work.definition.schemaId;
     }
 
     work.registration.stage = 'schema_lookup';
     const found = await backend.port.findSchema(
       backend.context,
-      work.registration.issuerId,
+      work.definition.issuerId!,
       this.nativeSchema(work.definition.schemaDefinition),
     );
     if (found) {
+      if (!found.id.trim()) {
+        throw new ValidationError(['Resolved schema ID must not be blank']);
+      }
+      work.definition.schemaId = found.id;
       work.registration.schema = {
         ...progress,
         id: found.id,
@@ -338,7 +379,17 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
       work.registration.stage = 'awaiting_schema_discovery';
       return null;
     }
+    if (submitted.state === 'finished' && !submitted.id?.trim()) {
+      throw new RegistrationBackendError(
+        undefined,
+        'INVALID_REGISTRATION_RESPONSE',
+        'Backend reported a completed schema without an ID',
+      );
+    }
     work.registration.schema = this.toProgress(submitted);
+    if (submitted.state === 'finished' && submitted.id) {
+      work.definition.schemaId = submitted.id;
+    }
     await this.saveProgress(work);
     if (submitted.state === 'failed') {
       throw this.submissionFailure(submitted);
@@ -347,14 +398,7 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
       work.registration.stage = 'awaiting_schema_endorsement';
       return null;
     }
-    if (!submitted.id) {
-      throw new RegistrationBackendError(
-        undefined,
-        'INVALID_REGISTRATION_RESPONSE',
-        'Backend reported a completed schema without an ID',
-      );
-    }
-    return submitted.id;
+    return submitted.id ?? null;
   }
 
   private hasSubmission(progress: ArtifactProgress): boolean {
@@ -381,11 +425,11 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
       artifact === 'schema'
         ? [
             artifact,
-            work.registration.issuerId,
+            work.definition.issuerId,
             work.definition.schemaDefinition.schema_name,
             work.definition.schemaDefinition.schema_version,
           ]
-        : [artifact, work.registration.issuerId, schemaId, options.tag];
+        : [artifact, work.definition.issuerId, schemaId, options.tag];
     const key = createHash('sha256')
       .update(JSON.stringify(identity))
       .digest('hex');
@@ -414,7 +458,7 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
       if (artifact === 'schema') {
         submitted = await backend.port.publishSchema(
           backend.context,
-          work.registration.issuerId,
+          work.definition.issuerId!,
           this.nativeSchema(work.definition.schemaDefinition),
         );
       } else {
@@ -425,7 +469,7 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
         }
         submitted = await backend.port.publishDefinition(
           backend.context,
-          work.registration.issuerId,
+          work.definition.issuerId!,
           schemaId,
           options,
         );
@@ -510,19 +554,37 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
         CredentialDefinition,
         { id: work.definition.id, tenantId: work.tenantId, isActive: true },
         {
-          registration: work.registration,
-          externalId: work.definition.externalId,
-          ...registrationIdentity({
-            format: work.definition.format,
-            registration: work.registration,
-            externalId: work.definition.externalId,
-          }),
+          registration: this.storedRegistration(work),
+          issuerId: work.definition.issuerId,
+          schemaId: work.definition.schemaId,
+          credDefId: work.definition.credDefId,
         },
       );
       if (!result.affected) {
         throw new Error('Credential definition is no longer active');
       }
     });
+  }
+
+  private storedRegistration(work: RegistrationWork): DefinitionRegistration {
+    const stripConfirmedId = (progress: ArtifactProgress): ArtifactProgress => {
+      if (progress.state !== 'finished') return progress;
+      const saved = { ...progress };
+      delete saved.id;
+      return saved;
+    };
+    return {
+      ...work.registration,
+      schema: stripConfirmedId(work.registration.schema),
+      definition: stripConfirmedId(work.registration.definition),
+    };
+  }
+
+  private isCredentialDefinitionConflict(error: unknown): boolean {
+    return isUniqueConstraintViolation(
+      error,
+      'uq_credential_definition_tenant_cred_def',
+    );
   }
 
   private async persistWaiting(work: RegistrationWork): Promise<void> {
@@ -591,20 +653,16 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
     failure?: RegistrationFailure,
     scheduleFollowUp = false,
   ): Promise<void> {
-    const identity = registrationIdentity({
-      format: work.definition.format,
-      registration: work.registration,
-      externalId: work.definition.externalId,
-    });
     await this.dataSource.transaction(async (manager) => {
       await manager.update(
         CredentialDefinition,
         { id: work.definition.id, tenantId: work.tenantId },
         {
           registrationState: work.definition.registrationState,
-          registration: work.registration,
-          externalId: work.definition.externalId,
-          ...identity,
+          registration: this.storedRegistration(work),
+          issuerId: work.definition.issuerId,
+          schemaId: work.definition.schemaId,
+          credDefId: work.definition.credDefId,
         },
       );
       await this.operations.transitionState(
@@ -612,8 +670,7 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
         state,
         {
           credential_definition_id: work.definition.id,
-          external_id: work.definition.externalId,
-          cred_def: { id: identity.credDefId ?? null },
+          cred_def: { id: work.definition.credDefId ?? null },
           registration: this.progressResult(work),
           ...(failure
             ? {
@@ -665,7 +722,6 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
         state,
         {
           credential_definition_id: work.definition.id,
-          external_id: work.definition.externalId,
           cred_def: { id: work.definition.credDefId ?? null },
           registration: this.progressResult(work),
         },
@@ -721,7 +777,12 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
       artifact,
       ...(current
         ? {
-            id: current.id ?? null,
+            id:
+              current.state === 'finished'
+                ? ((artifact === 'schema'
+                    ? work.definition.schemaId
+                    : work.definition.credDefId) ?? null)
+                : (current.id ?? null),
             job_id: current.jobId ?? null,
             transaction_id: current.transactionId ?? null,
             state: current.state ?? null,

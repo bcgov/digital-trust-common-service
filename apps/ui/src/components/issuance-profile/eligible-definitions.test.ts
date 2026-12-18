@@ -18,20 +18,15 @@ const ready: CredentialDefinition = {
   issuer: { id: 'did:example:issuer' },
   schema: { id: 'ledger-schema-id' },
   cred_def: { id: 'ledger-credential-definition-id' },
-  external_id: 'legacy-id',
 };
 
 describe('eligibleDefinitions', () => {
-  it.each([null, undefined])(
-    'accepts native identities without external_id (%s)',
-    (externalId) => {
-      const definition = { ...ready, external_id: externalId };
-      expect(eligibleDefinitions([definition])).toEqual([definition]);
-    },
-  );
+  it('accepts native identities', () => {
+    expect(eligibleDefinitions([ready])).toEqual([ready]);
+  });
 
   it.each(['issuer', 'schema', 'cred_def'] as const)(
-    'rejects missing or blank %s IDs despite a legacy reference',
+    'rejects missing or blank %s IDs',
     (identity) => {
       for (const id of [null, '', ' \t ']) {
         expect(eligibleDefinitions([{ ...ready, [identity]: { id } }])).toEqual(
@@ -49,7 +44,6 @@ describe('eligibleDefinitions', () => {
         format,
         options: { format },
         cred_def: { id: null },
-        external_id: null,
       };
       expect(eligibleDefinitions([definition])).toEqual([definition]);
     },
