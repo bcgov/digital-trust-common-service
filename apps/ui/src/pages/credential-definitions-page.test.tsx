@@ -476,17 +476,24 @@ describe('CredentialDefinitionsPage', () => {
     await user.type(versionInput, '   ');
     expect(saveDraft).toBeDisabled();
     expect(nextStep).toBeDisabled();
-    for (const invalidVersion of ['1..0', '01.2.3', '1.2.3-01', 'latest']) {
+    for (const invalidVersion of [
+      '1',
+      '1..0',
+      '01.2.3',
+      '1.2.3.4',
+      '2.1.0-beta.1',
+      'latest',
+    ]) {
       await user.clear(versionInput);
       await user.type(versionInput, invalidVersion);
       expect(versionInput).toHaveAttribute('aria-invalid', 'true');
       expect(versionInput).toHaveAccessibleDescription(
-        'Enter a version such as 1, 1.0, 1.0.0 or 1.0.0-beta',
+        'Enter a version with two or three numbers, such as 1.0 or 1.0.0',
       );
       expect(saveDraft).toBeDisabled();
       expect(nextStep).toBeDisabled();
     }
-    for (const validVersion of ['1', '1.0', '2.1', '2.1.0-beta.1+build.7']) {
+    for (const validVersion of ['1.0', '2.1', '2.10.3']) {
       await user.clear(versionInput);
       await user.type(versionInput, validVersion);
       expect(versionInput).not.toHaveAttribute('aria-invalid');

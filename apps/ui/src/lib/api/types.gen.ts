@@ -2367,7 +2367,8 @@ export interface components {
             } | {
                 /**
                  * @description Free-form schema definition interpreted according to options.format.
-                 *     AnonCreds requires schema_name, schema_version, and a flat
+                 *     AnonCreds requires schema_name, schema_version (two or three
+                 *     numbers separated by dots, such as 1.0 or 1.0.0), and a flat
                  *     attributes map from names to semantic types (string, integer,
                  *     number, or boolean). Attribute values on the wire remain strings.
                  *     W3C VC definitions may use JSON Schema. Formats without a

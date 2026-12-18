@@ -261,7 +261,7 @@
       "namePlaceholder": "Saisir le nom du justificatif",
       "version": "Version",
       "versionPlaceholder": "1.0.0",
-      "versionInvalid": "Saisissez une version comme 1, 1.0, 1.0.0 ou 1.0.0-beta.1.",
+      "versionInvalid": "Saisissez une version composée de deux ou trois nombres, comme 1.0 ou 1.0.0.",
       "description": "Description (facultatif)",
       "descriptionPlaceholder": "Une courte description de votre justificatif",
       "chooseConnector": "Choisir un connecteur",

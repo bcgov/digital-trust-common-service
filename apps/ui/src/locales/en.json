@@ -809,7 +809,7 @@
       "namePlaceholder": "Enter credential name",
       "version": "Version",
       "versionPlaceholder": "1.0.0",
-      "versionInvalid": "Enter a version such as 1, 1.0, 1.0.0 or 1.0.0-beta",
+      "versionInvalid": "Enter a version with two or three numbers, such as 1.0 or 1.0.0",
       "description": "Description (optional)",
       "descriptionPlaceholder": "A short description of your credential",
       "chooseConnector": "Choose a connector",
