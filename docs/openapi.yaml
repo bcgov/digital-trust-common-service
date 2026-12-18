@@ -2292,6 +2292,40 @@ paths:
         "410":
           description: The short invitation link has expired or its connection is abandoned.
 
+  /api/v1/tenants/{tenantId}/connections/{connectionId}/qr:
+    parameters:
+      - $ref: "#/components/parameters/TenantId"
+      - name: connectionId
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+    get:
+      operationId: getConnectionInvitationQr
+      summary: Get the connection invitation QR code
+      description: |
+        Returns a PNG QR code encoding the connection's short invitation link.
+        The image embeds a bearer link, so the response is never cached.
+      tags: [Connections]
+      responses:
+        "200":
+          description: PNG QR code of the short invitation link
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+              description: Always `no-store`.
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: The connection was not found or has no short invitation.
+        "410":
+          description: The short invitation link has expired or the invitation was abandoned.
+
   /api/v1/tenants/{tenantId}/connections/{connectionId}:
     parameters:
       - $ref: "#/components/parameters/TenantId"

@@ -288,6 +288,7 @@ describe('ConnectionController', () => {
   let mockFindByTenantId: jest.Mock;
   let mockFindByTenantIdAndFilters: jest.Mock;
   let mockDelete: jest.Mock;
+  let mockQrCode: jest.Mock;
 
   const mockConnection: Connection = {
     id: '123e4567-e89b-12d3-a456-426614174000',
@@ -340,6 +341,7 @@ describe('ConnectionController', () => {
     mockFindByTenantId = jest.fn();
     mockFindByTenantIdAndFilters = jest.fn();
     mockDelete = jest.fn();
+    mockQrCode = jest.fn();
 
     const mockService = {
       create: mockCreate,
@@ -357,6 +359,10 @@ describe('ConnectionController', () => {
         {
           provide: ConnectionService,
           useValue: mockService,
+        },
+        {
+          provide: ShortInvitationService,
+          useValue: { qrCode: mockQrCode },
         },
       ],
     })
@@ -534,6 +540,34 @@ describe('ConnectionController', () => {
         auth,
       );
       expect(result).toEqual(ConnectionResponseDto.fromEntity(mockConnection));
+    });
+  });
+
+  describe('GET /connections/:id/qr', () => {
+    it('serves the PNG over HTTP with image/png and no-store headers', async () => {
+      const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x00, 0xff]);
+      mockQrCode.mockResolvedValue(png);
+
+      const response = await request(app.getHttpServer())
+        .get(
+          `/api/v1/tenants/${mockConnection.tenantId}/connections/${mockConnection.id}/qr`,
+        )
+        .buffer(true)
+        .parse((res, callback) => {
+          const chunks: Buffer[] = [];
+          res.on('data', (chunk: Buffer) => chunks.push(chunk));
+          res.on('end', () => callback(null, Buffer.concat(chunks)));
+        })
+        .expect(200);
+
+      expect(response.headers['content-type']).toBe('image/png');
+      expect(response.headers['cache-control']).toBe('no-store');
+      expect(Buffer.isBuffer(response.body)).toBe(true);
+      expect((response.body as Buffer).equals(png)).toBe(true);
+      expect(mockQrCode).toHaveBeenCalledWith(
+        mockConnection.tenantId,
+        mockConnection.id,
+      );
     });
   });
 

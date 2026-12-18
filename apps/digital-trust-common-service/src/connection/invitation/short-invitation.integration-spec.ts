@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { AppDataSource } from '@app/database/data-source';
+import { OidcConfigService } from '@app/oidc/config';
 import { ConfigService } from '@nestjs/config';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { Test } from '@nestjs/testing';
@@ -137,7 +138,9 @@ describe('short invitation lookup (integration)', () => {
     const invitationUrl = `https://agent.example.test/invite?oob=${encoded}`;
     const shortInvitations = new ShortInvitationService(
       repository,
-      new ConfigService({ APP_PUBLIC_URL: 'https://service.example.test' }),
+      new OidcConfigService(
+        new ConfigService({ APP_PUBLIC_URL: 'https://service.example.test' }),
+      ),
       new UrlDecoderRegistry([new OobUrlDecoder()]),
       links,
     );

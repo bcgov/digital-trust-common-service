@@ -1,5 +1,6 @@
 import type { Server } from 'node:http';
 
+import { OidcConfigService } from '@app/oidc/config';
 import { INestApplication, VersioningType } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
@@ -40,6 +41,7 @@ describe('ShortInvitationController', () => {
           useValue: { findByInvitationShortLinkId: findConnection },
         },
         { provide: ConfigService, useValue: new ConfigService() },
+        OidcConfigService,
       ],
     }).compile();
     app = module.createNestApplication();

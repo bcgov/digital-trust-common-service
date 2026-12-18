@@ -1,3 +1,4 @@
+import { OidcConfigService } from '@app/oidc/config';
 import {
   BadGatewayException,
   GoneException,
@@ -5,6 +6,8 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import jsQR from 'jsqr';
+import { PNG } from 'pngjs';
 
 import { DecoderModule } from '../../common/decoder/decoder.module';
 import { UrlDecoderRegistry } from '../../common/decoder/url-decoder.registry';
@@ -39,10 +42,12 @@ describe('ShortInvitationService', () => {
   });
   let service: ShortInvitationService;
   let decoder: UrlDecoderRegistry;
-  let config: ConfigService;
+  let oidcConfig: OidcConfigService;
 
   beforeEach(async () => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
+    jest
+      .useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+      .setSystemTime(new Date('2026-01-01T00:00:00.000Z'));
     jest.resetAllMocks();
     findConnection.mockResolvedValue({
       state: ConnectionState.INVITED,
@@ -52,7 +57,7 @@ describe('ShortInvitationService', () => {
       Promise.resolve({ ...activeLink(), ...data }),
     );
     links.findByCode.mockResolvedValue(activeLink());
-    config = new ConfigService({
+    const config = new ConfigService({
       APP_PUBLIC_URL: 'https://service.example.test',
     });
     const module = await Test.createTestingModule({
@@ -63,13 +68,18 @@ describe('ShortInvitationService', () => {
         { provide: ShortLinkRepository, useValue: links },
         {
           provide: ConnectionRepository,
-          useValue: { findByInvitationShortLinkId: findConnection },
+          useValue: {
+            findByInvitationShortLinkId: findConnection,
+            findByIdForTenant: findConnection,
+          },
         },
         { provide: ConfigService, useValue: config },
+        OidcConfigService,
       ],
     }).compile();
     service = module.get(ShortInvitationService);
     decoder = module.get(UrlDecoderRegistry);
+    oidcConfig = module.get(OidcConfigService);
   });
 
   afterEach(() => jest.useRealTimers());
@@ -177,8 +187,8 @@ describe('ShortInvitationService', () => {
   });
 
   it('does not persist a link if the public origin is missing', async () => {
-    jest.spyOn(config, 'getOrThrow').mockImplementationOnce(() => {
-      throw new Error('APP_PUBLIC_URL is not defined');
+    jest.spyOn(oidcConfig, 'getConfig').mockImplementationOnce(() => {
+      throw new Error('APP_PUBLIC_URL must be configured in production.');
     });
     await expect(service.create(tenantId, invitationUrl)).rejects.toThrow(
       'APP_PUBLIC_URL',
@@ -212,4 +222,37 @@ describe('ShortInvitationService', () => {
       expect(links.create).not.toHaveBeenCalled();
     },
   );
+
+  describe('qrCode', () => {
+    const shortInvitationUrl = 'https://service.example.test/api/v1/short/abc';
+    const metadata = {
+      shortInvitationUrl,
+      shortInvitationExpiresAt: '2026-01-02T00:00:00.000Z',
+    };
+
+    it('renders a PNG that decodes to the short invitation link', async () => {
+      findConnection.mockResolvedValue({
+        state: ConnectionState.INVITED,
+        metadata,
+      });
+
+      const { data, width, height } = PNG.sync.read(
+        await service.qrCode(tenantId, 'connection-1'),
+      );
+
+      expect(findConnection).toHaveBeenCalledWith(tenantId, 'connection-1');
+      expect(jsQR(new Uint8ClampedArray(data), width, height)?.data).toBe(
+        shortInvitationUrl,
+      );
+    });
+
+    it.each([
+      [null, NotFoundException],
+      [{ state: ConnectionState.INVITED, metadata: {} }, NotFoundException],
+      [{ state: ConnectionState.ABANDONED, metadata }, GoneException],
+    ])('rejects %j', async (connection, error) => {
+      findConnection.mockResolvedValue(connection);
+      await expect(service.qrCode(tenantId, 'c')).rejects.toBeInstanceOf(error);
+    });
+  });
 });
