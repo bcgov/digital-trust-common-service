@@ -1,4 +1,5 @@
 import { AuthModule } from '@app/auth';
+import { OidcConfigModule } from '@app/oidc/config';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -26,6 +27,7 @@ import { ShortInvitationService } from './invitation/short-invitation.service';
     AuthModule,
     DecoderModule,
     ShortLinkModule,
+    OidcConfigModule,
     OperationModule,
     JobsModule,
     TenantStatusModule,
