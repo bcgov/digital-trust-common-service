@@ -511,6 +511,97 @@ Credential-definition registration persists a `register` step whose current
 state is updated by the owning registration service or worker; detailed backend
 stage, artifact, and correlation data remains in `result.registration`.
 
+### AnonCreds verification queries
+
+The query a verification profile stores for AnonCreds is an OpenID4VP 1.0 DCQL
+query, plus predicates listed beside it. It is validated by
+`verification-profile/dcql/anoncreds-query.ts`. The verification profile
+endpoints do not accept this format yet; they still take a DIF Presentation
+Exchange `presentation_definition`.
+
+```json
+{
+  "query": {
+    "credentials": [
+      {
+        "id": "person",
+        "format": "anoncreds",
+        "meta": {
+          "schema_id_values": ["Th7MpTaRZVRYnPiabds81Y:2:Person:1.0"]
+        },
+        "trusted_authorities": [
+          {
+            "type": "did",
+            "values": ["did:indy:bcovrin:test:Th7MpTaRZVRYnPiabds81Y"]
+          }
+        ],
+        "claims": [{ "id": "given_name", "path": ["given_name"] }]
+      }
+    ]
+  },
+  "predicates": [
+    {
+      "id": "adult",
+      "credential": "person",
+      "path": ["birthdate_dateint"],
+      "op": "<=",
+      "value": "{{dateint (years_before @today 19)}}"
+    }
+  ]
+}
+```
+
+The `anoncreds` format and the `did` and `anoncreds_cred_def` trusted-authority
+types are defined by this service, not by OpenID4VP.
+
+Each credential query has:
+
+- `id` and `format: "anoncreds"`.
+- `trusted_authorities`, required and non-empty. `did` entries list issuer
+  DIDs and `anoncreds_cred_def` entries list credential definition ids. Trusting
+  an issuer alone is allowed; trusting a schema alone is not.
+- `meta.schema_id_values`, optional. The credential must use one of the listed
+  schemas and come from one of the trusted authorities.
+- `claims`, optional: the attributes to reveal, each `{ "id", "path" }` where
+  `path` is a single attribute name.
+
+Each predicate has `id`, `credential` (the id of a credential query), a
+single-attribute `path`, an `op` of `>=`, `>`, `<=` or `<`, and a `value`. The
+value is a 32-bit integer or a string that is exactly one `{{…}}` template.
+Only the shape of a template is checked; its contents are not.
+
+The validator rejects, with HTTP 400:
+
+- DCQL `credential_sets`, `claim_sets`, `multiple` and claim `values`, and any
+  unknown property.
+- An id used twice among credential queries, among one credential query's
+  claims, or among predicates.
+- A predicate whose `credential` matches no credential query.
+- A credential query with neither claims nor predicates.
+- Two attribute names in one credential query, across its claims and
+  predicates, that differ only by case or spaces. AnonCreds treats them as the
+  same attribute.
+
+Attribute types are not checked. The error lists every issue found, each with
+its location as path segments:
+
+```json
+{
+  "code": "BAD_REQUEST",
+  "message": "AnonCreds query failed validation",
+  "details": [
+    {
+      "path": ["query", "credentials", 0, "multiple"],
+      "message": "Unknown property"
+    }
+  ]
+}
+```
+
+Shape problems are reported first; the rules that span the query are checked
+once the shape is valid. The `dcql` library is imported only inside
+`verification-profile/dcql/`, which an ESLint rule enforces.
+
 ### Traction presentation requests
 
 The Traction adapter sends connected AnonCreds proof requests with
