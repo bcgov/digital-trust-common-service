@@ -41,6 +41,18 @@ export default tseslint.config(
       '@typescript-eslint/no-unsafe-argument': 'warn',
       '@typescript-eslint/explicit-member-accessibility': 'error',
       'no-console': 'error',
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: 'dcql',
+              message:
+                'Import dcql only inside verification-profile/dcql; use that module elsewhere.',
+            },
+          ],
+        },
+      ],
       'import/order': [
         'error',
         {
@@ -48,6 +60,15 @@ export default tseslint.config(
           'newlines-between': 'always',
         },
       ],
+    },
+  },
+  {
+    // The only code allowed to depend on the dcql library directly.
+    files: [
+      'apps/digital-trust-common-service/src/verification-profile/dcql/**',
+    ],
+    rules: {
+      'no-restricted-imports': 'off',
     },
   },
   {

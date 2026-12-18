@@ -54,6 +54,7 @@
     "class-transformer": "^0.5.1",
     "class-validator": "^0.15.1",
     "cockatiel": "^4.0.0",
+    "dcql": "5.0.1",
     "dotenv": "^17.4.2",
     "escape-html": "^1.0.3",
     "ip-address": "^10.7.5",
@@ -69,7 +70,8 @@
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
     "rxjs": "^7.8.2",
-    "typeorm": "^1.1.2"
+    "typeorm": "^1.1.2",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@commitlint/cli": "^19.8.1",
@@ -106,11 +108,13 @@
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
     "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.1"
+    "typescript-eslint": "^8.72.1",
+    "yaml": "^2.9.1"
   },
   "jest": {
     "moduleFileExtensions": [
       "js",
+      "mjs",
       "json",
       "ts"
     ],
@@ -126,10 +130,10 @@
       "<rootDir>/apps/ui/"
     ],
     "transform": {
-      "^.+\\.(t|j)s$": "ts-jest"
+      "^.+\\.m?(t|j)s$": "ts-jest"
     },
     "transformIgnorePatterns": [
-      "node_modules/(?!(jose|oidc-provider|openid-client|oauth4webapi|quick-lru|nanoid|eta|jsesc|raw-body|@nestjs/terminus|cockatiel|pg-boss|serialize-error|non-error)/)"
+      "node_modules/(?!(jose|oidc-provider|openid-client|oauth4webapi|quick-lru|nanoid|eta|jsesc|raw-body|@nestjs/terminus|cockatiel|pg-boss|serialize-error|non-error|dcql|@owf/identity-common)/)"
     ],
     "collectCoverageFrom": [
       "**/*.{ts,js}",

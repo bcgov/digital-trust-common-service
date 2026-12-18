@@ -4686,6 +4686,156 @@ components:
         protocol_hint:
           $ref: "#/components/schemas/ProtocolHint"
 
+    # ─── Verification Query (AnonCreds) ──────────────────────────────
+    VerificationQueryId:
+      type: string
+      pattern: "^[a-zA-Z0-9_-]+$"
+      description: |
+        Identifier as defined by OpenID4VP DCQL: a non-empty string of
+        alphanumeric, underscore, or hyphen characters.
+
+    VerificationQuery:
+      type: object
+      additionalProperties: false
+      required: [credentials]
+      description: |
+        The credentials a verification profile asks for, as an OpenID4VP 1.0
+        DCQL query. Only the service-defined `anoncreds` format is supported.
+        DCQL `credential_sets`, `claim_sets`, `multiple`, and claim `values`
+        are not supported, and unknown properties are rejected.
+
+        Rules that span the query, together with its predicates:
+        - credential query ids are unique, and claim ids are unique within a
+          credential query
+        - every credential query has at least one claim or predicate
+        - within a credential query, two attribute names must not differ only
+          by case or spaces, because AnonCreds treats them as the same attribute
+      properties:
+        credentials:
+          type: array
+          minItems: 1
+          items:
+            $ref: "#/components/schemas/AnonCredsCredentialQuery"
+      example:
+        credentials:
+          - id: person
+            format: anoncreds
+            meta:
+              schema_id_values: ["Th7MpTaRZVRYnPiabds81Y:2:Person:1.0"]
+            trusted_authorities:
+              - type: did
+                values: ["did:indy:bcovrin:test:Th7MpTaRZVRYnPiabds81Y"]
+            claims:
+              - id: given_name
+                path: [given_name]
+
+    AnonCredsCredentialQuery:
+      type: object
+      additionalProperties: false
+      required: [id, format, trusted_authorities]
+      properties:
+        id:
+          $ref: "#/components/schemas/VerificationQueryId"
+        format:
+          type: string
+          enum: [anoncreds]
+        meta:
+          type: object
+          additionalProperties: false
+          properties:
+            schema_id_values:
+              type: array
+              minItems: 1
+              items:
+                type: string
+                minLength: 1
+              description: |
+                Accepted schema ids. The credential must use one of them and
+                come from one of the trusted authorities.
+        trusted_authorities:
+          type: array
+          minItems: 1
+          description: Who the credential may come from. At least one is required.
+          items:
+            $ref: "#/components/schemas/AnonCredsTrustedAuthority"
+        claims:
+          type: array
+          minItems: 1
+          description: Attributes to reveal.
+          items:
+            $ref: "#/components/schemas/AnonCredsClaimQuery"
+
+    AnonCredsTrustedAuthority:
+      type: object
+      additionalProperties: false
+      required: [type, values]
+      properties:
+        type:
+          type: string
+          enum: [did, anoncreds_cred_def]
+          description: |
+            Service-defined types, not OpenID4VP ones. `did` lists issuer DIDs;
+            `anoncreds_cred_def` lists credential definition ids.
+        values:
+          type: array
+          minItems: 1
+          items:
+            type: string
+            minLength: 1
+
+    AnonCredsClaimQuery:
+      type: object
+      additionalProperties: false
+      required: [id, path]
+      properties:
+        id:
+          $ref: "#/components/schemas/VerificationQueryId"
+        path:
+          $ref: "#/components/schemas/AnonCredsAttributePath"
+
+    AnonCredsAttributePath:
+      type: array
+      minItems: 1
+      maxItems: 1
+      items:
+        type: string
+        minLength: 1
+      description: A single attribute name. AnonCreds attributes are not nested.
+
+    VerificationPredicate:
+      type: object
+      additionalProperties: false
+      required: [id, credential, path, op, value]
+      description: |
+        A comparison the holder proves without revealing the attribute. DCQL
+        has no predicates, so they are listed beside the query. Predicate ids
+        are unique.
+      properties:
+        id:
+          $ref: "#/components/schemas/VerificationQueryId"
+        credential:
+          allOf:
+            - $ref: "#/components/schemas/VerificationQueryId"
+          description: The id of the credential query this predicate applies to.
+        path:
+          $ref: "#/components/schemas/AnonCredsAttributePath"
+        op:
+          type: string
+          enum: [">=", ">", "<=", "<"]
+        value:
+          description: A 32-bit integer, or a single `{{…}}` template.
+          oneOf:
+            - type: integer
+              format: int32
+            - type: string
+              pattern: "^\\{\\{[^{}]+\\}\\}$"
+      example:
+        id: adult
+        credential: person
+        path: [birthdate_dateint]
+        op: "<="
+        value: "{{dateint (years_before @today 19)}}"
+
     # ─── Credential Operations ───────────────────────────────────────
     RevokeCredentialsRequest:
       type: object
