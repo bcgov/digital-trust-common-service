@@ -222,7 +222,7 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
       schemaId,
       options,
     );
-    if (found) {
+    if (found !== null) {
       if (!found.trim()) {
         throw new ValidationError([
           'Resolved credential definition ID must not be blank',
