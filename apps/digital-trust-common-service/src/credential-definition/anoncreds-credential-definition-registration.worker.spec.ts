@@ -338,6 +338,29 @@ describe('AnonCreds credential-definition registration worker', () => {
     );
   });
 
+  it('fails on an empty definition ID from lookup instead of publishing a new one', async () => {
+    const row = definition();
+    row.schemaId = 'existing-schema';
+    row.registration!.schema = { state: 'finished' };
+    definitionRepository.findOne.mockResolvedValueOnce(row);
+    port.findDefinition.mockResolvedValueOnce('');
+
+    await worker.process('tenant', 'definition');
+
+    expect(port.publishDefinition.mock.calls).toHaveLength(0);
+    expect(transitionState).toHaveBeenLastCalledWith(
+      'operation',
+      OperationState.FAILED,
+      expect.objectContaining({
+        code: 'REGISTRATION_FAILED',
+        message: 'Resolved credential definition ID must not be blank',
+      }),
+      expect.any(Object),
+      'tenant',
+      [{ type: 'register', state: 'failed' }],
+    );
+  });
+
   it('fails a conflicting definition ID without persisting the duplicate', async () => {
     const row = definition();
     row.registration!.definition = {
