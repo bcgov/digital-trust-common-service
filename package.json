@@ -57,6 +57,7 @@
     "dcql": "5.0.1",
     "dotenv": "^17.4.2",
     "escape-html": "^1.0.3",
+    "handlebars": "^4.7.10",
     "ip-address": "^10.7.5",
     "jose": "^6.2.15",
     "nestjs-pino": "^5.3.1",

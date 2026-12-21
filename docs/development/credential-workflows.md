@@ -152,12 +152,12 @@ seeder first, so those known placeholders become unverified drafts.
 The `issuer`, `schema`, and `cred_def` response objects are always present, each
 with a nullable `id`. Their meanings depend on format:
 
-| Format | `issuer.id` | `schema.id` | `cred_def.id` |
-| --- | --- | --- | --- |
-| AnonCreds | Issuer DID | Ledger schema ID | Ledger credential-definition ID |
-| mDL | IACA AKI, lowercase hex without separators | doctype | null |
-| SD-JWT VC | iss | vct | null |
-| W3C VC | Issuer DID/URL | Explicitly selected specific type | null |
+| Format    | `issuer.id`                                | `schema.id`                       | `cred_def.id`                   |
+| --------- | ------------------------------------------ | --------------------------------- | ------------------------------- |
+| AnonCreds | Issuer DID                                 | Ledger schema ID                  | Ledger credential-definition ID |
+| mDL       | IACA AKI, lowercase hex without separators | doctype                           | null                            |
+| SD-JWT VC | iss                                        | vct                               | null                            |
+| W3C VC    | Issuer DID/URL                             | Explicitly selected specific type | null                            |
 
 Unknown identifiers are `null`, including on unverified drafts. Provisional
 artifact IDs remain registration progress only. The root `id` and `connector_id`
@@ -568,7 +568,8 @@ Each credential query has:
 Each predicate has `id`, `credential` (the id of a credential query), a
 single-attribute `path`, an `op` of `>=`, `>`, `<=` or `<`, and a `value`. The
 value is a 32-bit integer or a string that is exactly one `{{…}}` template.
-Only the shape of a template is checked; its contents are not.
+The query validator checks the template's shape. The separate template checker
+described below checks its contents.
 
 The validator rejects, with HTTP 400:
 
@@ -601,6 +602,137 @@ its location as path segments:
 Shape problems are reported first; the rules that span the query are checked
 once the shape is valid. The `dcql` library is imported only inside
 `verification-profile/dcql/`, which an ESLint rule enforces.
+
+#### Parameter contract
+
+The OpenAPI components `VerificationParameters`, `VerificationParameter`, and
+`VerificationVariablesSchema` define the upcoming per-exchange variable contract.
+They are not accepted by the current DIF-based profile endpoints yet.
+
+A profile declares up to 64 scalar parameters, each with a `type` and optional
+bounds, enum, format, default, and description. For example, `minimum_age` can
+declare `type: integer`, `minimum: 19`, `maximum: 100`, and `default: 19`, for use
+in `{{dateint (years_before @today minimum_age)}}`. The bounds are policy:
+applications can request a stricter age check but cannot lower it below 19.
+
+The read-only `variables_schema` copies those parameter definitions into its
+`properties`, requires exactly the names without defaults, and sets
+`additionalProperties: false`. Application variables cannot override the separate
+system values `@now` and `@today`.
+
+The pure `verification-profile/verification-parameters.ts` module validates
+declarations and derives this schema. It rejects unknown keywords, incompatible
+types, non-finite or inconsistent bounds, enums and defaults outside their
+constraints, invalid dates, and timestamps without a timezone. Declaration shape
+errors are reported first; once the shape is valid, cross-field errors are
+collected in the same `{code, message, details[]}` response shape as query errors.
+Derivation does not apply defaults or mutate the declarations.
+
+`validateVerificationVariables(schema, variables)` in the same module validates
+application values against the server-derived `variables_schema`, independently
+of credential format. Omitted `variables` means `{}`; explicit null, arrays, and
+other non-object values are rejected. Defaults apply only to omitted properties,
+including defaults of `0`, `false`, or `""`. Supplied invalid values are never
+coerced, replaced, or removed.
+
+The function returns a fresh object containing resolved scalar values and never
+mutates the input or schema. Missing, unknown, mistyped, out-of-bounds, enum, and
+format errors are collected in one HTTP 400 response, with paths under
+`["variables", ...]` and no supplied values echoed in error details. Template
+syntax inside variable strings stays literal. Callers must validate variables
+before any exchange write or connector call; endpoint wiring follows separately.
+
+#### Predicate templates
+
+The pure `verification-profile/verification-template.checker.ts` module accepts
+`query`, optional `predicates` and `parameters`, and an explicit time context
+from `createVerificationTimeContext(instant)`.
+It validates declarations and template contents and returns `variablesSchema`
+and checked template sources. Query-format validation is the caller's
+responsibility and must run separately before this checker. The checker does
+not select formats, validate DCQL semantics, or strip format-specific fields:
+AnonCreds, SD-JWT, mdoc, and mixed-format queries use the same template checks.
+It only guards the input containers and predicate value types needed for safe
+template checking. It is not wired to publishing endpoints yet.
+
+Templates occupy an entire predicate `value`, contain exactly one `{{...}}`
+expression, and are limited to 1,024 JavaScript UTF-16 code units and eight
+expression levels (the outer expression is level one). Only declared scalar
+parameters, `@now`, `@today`, number literals, and these helpers are permitted:
+
+- `years_before(date, years)` subtracts calendar years and returns `YYYY-MM-DD`.
+  The offset must be a nonnegative integer. A parameter used as the offset must
+  have a nonnegative domain through its minimum or enum. February 29 is clamped
+  to February 28 when the target year is not a leap year.
+- `dateint(date)` returns numeric `YYYYMMDD`.
+
+Both helpers accept valid calendar dates or RFC 3339 timestamps with an explicit
+timezone. Timestamps are converted to their `America/Vancouver` date. Supported
+calendar years are 0001 through 9999; invalid dates, unsupported timestamps,
+missing/extra arguments, and out-of-range results throw rather than normalize.
+Date parameters must declare `format: date` or `format: date-time`.
+
+For example:
+
+```json
+{
+  "parameters": {
+    "minimum_age": {
+      "type": "integer",
+      "minimum": 19,
+      "maximum": 100,
+      "default": 19
+    }
+  },
+  "value": "{{dateint (years_before @today minimum_age)}}"
+}
+```
+
+The `value` belongs to a predicate beside the query; the example omits the other
+profile fields. On December 21, 2026 in Vancouver, the default computes
+`20071221`. With a `birthdate_dateint <= value` predicate this proves the holder
+is at least 19 without revealing their birthdate. February 29 birthdays become
+eligible on March 1 in non-leap years under this cutoff policy.
+
+`@now` is the supplied instant as a UTC ISO timestamp; `@today` is its Vancouver
+calendar date. Both are captured once for all checks in a call and remain
+separate from ordinary parameters named `now` or `today`.
+
+Every declared parameter must be used, and every parameter reference must be
+declared. Blocks, partials, decorators, comments, built-in/unknown helpers,
+property/parent/bracket traversal, hash arguments, string/boolean/null literals,
+unescaped output, and templates outside predicate values are rejected.
+
+The checker precompiles each accepted source and trial-renders defaults,
+representative required values, numeric bounds, and each enum member. Every
+result must be an int32. Trials vary one parameter at a time; they are not an
+exhaustive proof over all combinations or future dates. Runtime validation
+remains mandatory.
+
+#### Exchange rendering
+
+`VerificationTemplateRenderer.render(profile, variables, instant?)` accepts an
+immutable published profile descriptor: `tenantId`, `id`, `version`, `status`,
+the caller-validated `query`, optional `predicates`, and the server-derived
+`variablesSchema`. Draft and deprecated profiles cannot be rendered. The
+descriptor must come from a tenant-scoped server lookup, never an application
+request body. Query-format validation remains the caller's responsibility.
+
+Every call validates variables, resolves defaults, and captures `@now`/`@today`
+once for all predicates. An explicit instant supports deterministic execution;
+otherwise it captures the current instant. The result contains fresh
+`variables`, `time`, and deeply copied `predicates`, with every `value` converted
+to an int32. No query or predicate metadata is normalized or stripped.
+Runtime helper failures and invalid int32 outputs produce an HTTP 400 with
+predicate-value paths; no partial result is returned.
+
+Each renderer instance has an isolated Handlebars environment and a process-local
+LRU cache of at most 128 published profile versions, keyed by tenant ID, profile
+ID, and version. A cache miss checks template sources before compiling them.
+Only sources and compiled templates are cached, never variables, timestamps,
+or rendered results. Reusing an identity with a changed cached template source
+is rejected; published definitions must be immutable. Endpoint wiring and
+conversion to connector-specific proof requests follow separately.
 
 ### Traction presentation requests
 
@@ -742,8 +874,7 @@ without resubmission. Explicit issuance is
 repeated calls reuse the same retained tenant-owned action without contacting
 the backend, including during an outage, unless the previous attempt was
 definitively rejected or never sent. Token acquisition failure returns 502,
-backend request rejection returns 400, and a missing backend exchange returns
-409. A definite failed attempt ends its operation with
+backend request rejection returns 400, and a missing backend exchange returns 409. A definite failed attempt ends its operation with
 `{ code: "SUBMISSION_REJECTED", message: "Credential issue was not submitted" }`
 and releases the claim to `not-submitted`; a repeated POST creates a new issue
 operation after fresh holder/exchange verification. The failed operation remains
@@ -841,14 +972,14 @@ resolver has no way to supply.
 
 ### Errors
 
-| Condition | Error | `code` |
-| --- | --- | --- |
-| No adapter registered for the connector type | `ConnectorUnavailableError` | `CONNECTOR_UNAVAILABLE` |
+| Condition                                                                                          | Error                            | `code`                                   |
+| -------------------------------------------------------------------------------------------------- | -------------------------------- | ---------------------------------------- |
+| No adapter registered for the connector type                                                       | `ConnectorUnavailableError`      | `CONNECTOR_UNAVAILABLE`                  |
 | Caller-supplied `connector_id` (connection creation) missing, inactive, or owned by another tenant | `ConnectorSelectionInvalidError` | `CONNECTOR_SELECTION_INVALID` (HTTP 400) |
-| Stored or configured default connector missing, inactive, or owned by another tenant | `ConnectorUnavailableError` | `CONNECTOR_UNAVAILABLE` |
-| No active connector, or an ambiguous fallback | `ConnectorUnavailableError` | `CONNECTOR_UNAVAILABLE` |
-| Requested format not in `supportedFormats` | `FormatNotSupportedError` | `FORMAT_NOT_SUPPORTED` |
-| Override requested but not permitted | `ForbiddenException` | HTTP 403 |
+| Stored or configured default connector missing, inactive, or owned by another tenant               | `ConnectorUnavailableError`      | `CONNECTOR_UNAVAILABLE`                  |
+| No active connector, or an ambiguous fallback                                                      | `ConnectorUnavailableError`      | `CONNECTOR_UNAVAILABLE`                  |
+| Requested format not in `supportedFormats`                                                         | `FormatNotSupportedError`        | `FORMAT_NOT_SUPPORTED`                   |
+| Override requested but not permitted                                                               | `ForbiddenException`             | HTTP 403                                 |
 
 Registering two adapters for the same connector type throws a plain `Error` at startup — a
 misconfiguration should be loud, not silently resolved to whichever registered last.
