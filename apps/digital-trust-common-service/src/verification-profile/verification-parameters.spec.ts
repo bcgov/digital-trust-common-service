@@ -245,6 +245,116 @@ describe('validateVerificationVariables', () => {
     throw new Error('Expected invalid variables');
   };
 
+  it('reuses compiled validators for equivalent schemas while validating each input', () => {
+    const variablesSchema = deriveVariablesSchema({
+      cache_reuse_test: { type: 'integer', minimum: 10 },
+    });
+    const compile = jest.spyOn(Ajv.prototype, 'compile');
+    try {
+      expect(
+        validateVerificationVariables(variablesSchema, {
+          cache_reuse_test: 10,
+        }),
+      ).toEqual({ cache_reuse_test: 10 });
+      expect(() =>
+        validateVerificationVariables(structuredClone(variablesSchema), {
+          cache_reuse_test: 9,
+          unexpected: true,
+        }),
+      ).toThrow(BadRequestException);
+      expect(
+        validateVerificationVariables(variablesSchema, {
+          cache_reuse_test: 11,
+        }),
+      ).toEqual({ cache_reuse_test: 11 });
+      expect(compile).toHaveBeenCalledTimes(1);
+    } finally {
+      compile.mockRestore();
+    }
+  });
+
+  it('does not reuse validators when a schema constraint changes', () => {
+    const variablesSchema = deriveVariablesSchema({
+      cache_constraint_test: { type: 'integer', minimum: 10 },
+    });
+    const compile = jest.spyOn(Ajv.prototype, 'compile');
+    try {
+      validateVerificationVariables(variablesSchema, {
+        cache_constraint_test: 10,
+      });
+      variablesSchema.properties.cache_constraint_test = {
+        type: 'integer',
+        minimum: 20,
+      };
+      expect(() =>
+        validateVerificationVariables(variablesSchema, {
+          cache_constraint_test: 10,
+        }),
+      ).toThrow(BadRequestException);
+      expect(
+        validateVerificationVariables(variablesSchema, {
+          cache_constraint_test: 20,
+        }),
+      ).toEqual({ cache_constraint_test: 20 });
+      expect(compile).toHaveBeenCalledTimes(2);
+    } finally {
+      compile.mockRestore();
+    }
+  });
+
+  it('keeps cached constraints independent of later mutations to the source schema', () => {
+    const variablesSchema = deriveVariablesSchema({
+      cache_enum_test: {
+        type: 'integer',
+        enum: Array.from({ length: 201 }, (_, index) => index),
+      },
+    });
+    const originalSchema = structuredClone(variablesSchema);
+    validateVerificationVariables(variablesSchema, { cache_enum_test: 0 });
+
+    const parameter = variablesSchema.properties.cache_enum_test;
+    if (parameter.type !== 'integer' || parameter.enum === undefined) {
+      throw new Error('Expected an integer enum');
+    }
+    parameter.enum[0] = 999;
+
+    expect(
+      validateVerificationVariables(originalSchema, { cache_enum_test: 0 }),
+    ).toEqual({ cache_enum_test: 0 });
+    expect(() =>
+      validateVerificationVariables(originalSchema, { cache_enum_test: 999 }),
+    ).toThrow(BadRequestException);
+    expect(
+      validateVerificationVariables(variablesSchema, { cache_enum_test: 999 }),
+    ).toEqual({ cache_enum_test: 999 });
+  });
+
+  it('bounds compiled validator retention and evicts the least recently used schema', () => {
+    const schemas = Array.from({ length: 129 }, (_, index) =>
+      deriveVariablesSchema({
+        cache_eviction_test: { type: 'integer', minimum: index },
+      }),
+    );
+    const compile = jest.spyOn(Ajv.prototype, 'compile');
+    try {
+      for (const variablesSchema of schemas.slice(0, 128)) {
+        validateVerificationVariables(variablesSchema, {
+          cache_eviction_test: 128,
+        });
+      }
+      validateVerificationVariables(schemas[0], { cache_eviction_test: 128 });
+      validateVerificationVariables(schemas[128], {
+        cache_eviction_test: 128,
+      });
+      validateVerificationVariables(schemas[0], { cache_eviction_test: 128 });
+      expect(compile).toHaveBeenCalledTimes(129);
+      validateVerificationVariables(schemas[1], { cache_eviction_test: 128 });
+      expect(compile).toHaveBeenCalledTimes(130);
+    } finally {
+      compile.mockRestore();
+    }
+  });
+
   it('resolves defaults without changing the variables or published schema', () => {
     const variables = Object.freeze({ minimum_age: 21, enabled: true });
     const originalSchema = structuredClone(schema);

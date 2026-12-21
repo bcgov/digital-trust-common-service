@@ -635,6 +635,11 @@ other non-object values are rejected. Defaults apply only to omitted properties,
 including defaults of `0`, `false`, or `""`. Supplied invalid values are never
 coerced, replaced, or removed.
 
+Compiled variable validators are reused by schema content in a bounded
+process-local cache of 128 entries; variable values are validated on every call.
+Equivalent schema objects share a validator, while changed constraints use a
+separate validator.
+
 The function returns a fresh object containing resolved scalar values and never
 mutates the input or schema. Missing, unknown, mistyped, out-of-bounds, enum, and
 format errors are collected in one HTTP 400 response, with paths under

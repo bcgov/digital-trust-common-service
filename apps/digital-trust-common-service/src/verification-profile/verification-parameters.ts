@@ -1,6 +1,6 @@
 import { isRecord } from '@app/common/is-record';
 import { BadRequestException } from '@nestjs/common';
-import Ajv, { type ErrorObject } from 'ajv';
+import Ajv, { type ErrorObject, type ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
 
 interface ScalarParameter<T> {
@@ -37,6 +37,7 @@ type ValidationIssue = { path: (string | number)[]; message: string };
 // Unlike $, the end assertion also rejects a final newline.
 const PARAMETER_NAME_PATTERN = '^[a-z][a-z0-9_]{0,63}(?![\\s\\S])';
 const MAX_PARAMETERS = 64;
+const MAX_VARIABLE_VALIDATORS = 128;
 
 const ajv = new Ajv({
   allErrors: true,
@@ -48,6 +49,11 @@ const ajv = new Ajv({
   useDefaults: false,
 });
 addFormats(ajv);
+
+const variableValidators = new Map<
+  string,
+  ValidateFunction<VerificationVariables>
+>();
 
 const validateDeclarations = ajv.compile<VerificationParameters>({
   type: 'object',
@@ -233,8 +239,21 @@ export function validateVerificationVariables(
       message: `must be ${schema.properties[name].type}`,
     }));
 
-  const validate = ajv.compile<VerificationVariables>(schema);
-  ajv.removeSchema(schema);
+  const key = JSON.stringify(schema);
+  let validate = variableValidators.get(key);
+  if (validate === undefined) {
+    const compiledSchema = structuredClone(schema);
+    validate = ajv.compile<VerificationVariables>(compiledSchema);
+    // Keep Ajv's own object-identity cache from retaining evicted schemas.
+    ajv.removeSchema(compiledSchema);
+    if (variableValidators.size >= MAX_VARIABLE_VALIDATORS) {
+      const oldest = variableValidators.keys().next();
+      if (!oldest.done) variableValidators.delete(oldest.value);
+    }
+  } else {
+    variableValidators.delete(key);
+  }
+  variableValidators.set(key, validate);
   if (!validate(resolved)) {
     fail(
       [...issuesFromAjv(validate.errors, ['variables']), ...undefinedIssues],
