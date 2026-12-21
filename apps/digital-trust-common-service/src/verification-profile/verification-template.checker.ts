@@ -89,7 +89,9 @@ function parameterType(parameter: VerificationParameter): ExpressionType {
   const integral = parameter.type === 'integer' || integralEnum || fixedInteger;
   const minimum =
     parameter.enum === undefined
-      ? parameter.minimum
+      ? parameter.type === 'integer' && parameter.minimum !== undefined
+        ? Math.ceil(parameter.minimum)
+        : parameter.minimum
       : parameter.enum.reduce(
           (lower, value) => Math.min(lower, value),
           Infinity,
