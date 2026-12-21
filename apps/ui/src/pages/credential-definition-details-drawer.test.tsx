@@ -94,8 +94,16 @@ describe('Credential definition details drawer', () => {
       'green',
     );
     expect(details.getAllByText('1.0')).toHaveLength(1);
+    expect(details.getByText('Internal definition ID')).toBeVisible();
     expect(details.getByText('Credential definition ID')).toBeVisible();
     expect(details.getByText(definitionId)).toBeVisible();
+    expect(details.getByText('did:indy:example:issuer')).toBeVisible();
+    expect(
+      details.getByText('did:indy:example:issuer:2:Employee badge:1.0'),
+    ).toBeVisible();
+    expect(
+      details.getByText('did:indy:example:issuer:3:CL:123:default'),
+    ).toBeVisible();
     expect(
       details.queryByRole('button', { name: /edit|publish|delete/i }),
     ).not.toBeInTheDocument();
@@ -103,6 +111,36 @@ describe('Credential definition details drawer', () => {
     await user.click(details.getByText('Close', { selector: 'button' }));
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
     expect(screen.getByText('Employee onboarding/1.0')).toBeVisible();
+  });
+
+  it('does not substitute a legacy reference for unknown native identities', async () => {
+    server.use(
+      http.get(
+        `${API_BASE_PATH}/tenants/:id/credential-definitions/:definitionId`,
+        () =>
+          HttpResponse.json({
+            ...mockCredentialDefinitions[0],
+            issuer: { id: null },
+            schema: { id: null },
+            cred_def: { id: null },
+            external_id: 'legacy-only-id',
+          }),
+      ),
+    );
+    const user = userEvent.setup();
+    await renderPage();
+    const details = within(await openDetails(user));
+    await details.findByText('employee_id');
+    for (const label of [
+      'Issuer ID',
+      'Schema ID',
+      'Credential definition ID',
+    ]) {
+      expect(details.getByText(label).nextElementSibling).toHaveTextContent(
+        'Not available',
+      );
+    }
+    expect(details.queryByText('legacy-only-id')).not.toBeInTheDocument();
   });
 
   it('shows attribute types as badges while retaining other schema details', async () => {

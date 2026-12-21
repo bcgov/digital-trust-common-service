@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
@@ -75,6 +75,34 @@ describe('TenantLayout', () => {
     expect(
       screen.queryByRole('link', { name: 'View tenant logs' }),
     ).not.toBeInTheDocument();
+  });
+
+  it('shows the logs link after a platform admin switches into the tenant', async () => {
+    const client = createMockAuthClient();
+    await client.login();
+    const getState = client.getState.bind(client);
+    client.getState = () => {
+      const state = getState();
+      return {
+        ...state,
+        user: state.user && { ...state.user, roles: ['platform-admin'] },
+      };
+    };
+    renderWithAuth(routes, {
+      client,
+      initialEntries: [`/tenants/${otherTenantId}`],
+    });
+
+    await screen.findByRole('heading');
+    expect(
+      screen.queryByRole('link', { name: 'View tenant logs' }),
+    ).not.toBeInTheDocument();
+
+    await act(async () => client.switchTenant(otherTenantId));
+
+    expect(
+      await screen.findByRole('link', { name: 'View tenant logs' }),
+    ).toHaveAttribute('href', 'https://logs.example.test/login/generic_oauth');
   });
 
   /**

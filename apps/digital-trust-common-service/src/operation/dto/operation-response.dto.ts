@@ -95,9 +95,18 @@ export class OperationResponseDto {
 
   @ApiProperty({
     description:
-      'Deserialize by (type, state). Non-batch pending/processing results are null, except credential registration retains resource references and progress. Completed results contain type-specific data; ordinary failures contain { code, message }. Batch parents return { total, pending, processing, completed, failed } while processing. Settled parents return { total, completed, failed, errors: [{ id, code, message }] }; any failed child makes settlement state failed. Settled credential.revoke-batch results additionally include ordered per-credential results. Other settled batches use stored counts when available; errors are capped at 100 and include retained child failures only. Pending parents return null; failed parents without settlement counts retain { code, message }.',
+      'Deserialize by (type, state). Non-batch pending/processing results are null, except credential registration retains resource references and progress. New registration results include cred_def: { id: string | null }; only confirmed IDs are exposed there, and legacy external_id remains available. Historical results are unchanged. Completed results contain type-specific data; ordinary failures contain { code, message }. Batch parents return { total, pending, processing, completed, failed } while processing. Settled parents return { total, completed, failed, errors: [{ id, code, message }] }; any failed child makes settlement state failed. Settled credential.revoke-batch results additionally include ordered per-credential results. Other settled batches use stored counts when available; errors are capped at 100 and include retained child failures only. Pending parents return null; failed parents without settlement counts retain { code, message }.',
     type: 'object',
     additionalProperties: true,
+    properties: {
+      cred_def: {
+        type: 'object',
+        description:
+          'Confirmed native reference on new credential-registration results; historical results may omit it',
+        required: ['id'],
+        properties: { id: { type: 'string', nullable: true } },
+      },
+    },
     example: null,
     nullable: true,
   })

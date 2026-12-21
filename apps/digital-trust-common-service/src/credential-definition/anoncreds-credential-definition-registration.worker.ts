@@ -591,6 +591,11 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
     failure?: RegistrationFailure,
     scheduleFollowUp = false,
   ): Promise<void> {
+    const identity = registrationIdentity({
+      format: work.definition.format,
+      registration: work.registration,
+      externalId: work.definition.externalId,
+    });
     await this.dataSource.transaction(async (manager) => {
       await manager.update(
         CredentialDefinition,
@@ -599,11 +604,7 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
           registrationState: work.definition.registrationState,
           registration: work.registration,
           externalId: work.definition.externalId,
-          ...registrationIdentity({
-            format: work.definition.format,
-            registration: work.registration,
-            externalId: work.definition.externalId,
-          }),
+          ...identity,
         },
       );
       await this.operations.transitionState(
@@ -612,6 +613,7 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
         {
           credential_definition_id: work.definition.id,
           external_id: work.definition.externalId,
+          cred_def: { id: identity.credDefId ?? null },
           registration: this.progressResult(work),
           ...(failure
             ? {
@@ -664,6 +666,7 @@ export class AnonCredsCredentialDefinitionRegistrationWorker implements OnModule
         {
           credential_definition_id: work.definition.id,
           external_id: work.definition.externalId,
+          cred_def: { id: work.definition.credDefId ?? null },
           registration: this.progressResult(work),
         },
         manager,

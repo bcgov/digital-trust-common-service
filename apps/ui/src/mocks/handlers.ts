@@ -1,5 +1,6 @@
 import { http, HttpResponse } from 'msw';
 
+import { isEligibleDefinition } from '@/components/issuance-profile/eligible-definitions';
 import { API_BASE_PATH } from '@/lib/api/constants';
 import type {
   ApiClient,
@@ -92,7 +93,10 @@ export const mockCredentialDefinitions: CredentialDefinition[] = [
     connector_type: 'traction',
     connector_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
     registration_state: 'ready',
-    external_id: 'employee-badge-1-0',
+    external_id: 'did:indy:example:issuer:3:CL:123:default',
+    issuer: { id: 'did:indy:example:issuer' },
+    schema: { id: 'did:indy:example:issuer:2:Employee badge:1.0' },
+    cred_def: { id: 'did:indy:example:issuer:3:CL:123:default' },
     schema_definition: {
       properties: {
         employee_id: { type: 'string' },
@@ -123,6 +127,9 @@ export const mockCredentialDefinitions: CredentialDefinition[] = [
     connector_id: 'cccccccc-cccc-4ccc-8ccc-cccccccccccc',
     registration_state: 'unverified',
     external_id: null,
+    issuer: { id: null },
+    schema: { id: null },
+    cred_def: { id: null },
     schema_definition: {
       properties: { visitor_name: { type: 'string' } },
       schema_name: 'Visitor pass',
@@ -434,13 +441,7 @@ export const handlers = [
           item.tenant_id === params.id &&
           item.is_active,
       );
-      if (
-        !definition ||
-        definition.status !== 'published' ||
-        definition.registration_state !== 'ready' ||
-        !definition.connector_id ||
-        !definition.external_id
-      ) {
+      if (!definition || !isEligibleDefinition(definition)) {
         return HttpResponse.json(
           { message: 'Credential definition is not ready for issuance.' },
           { status: 400 },
@@ -502,13 +503,7 @@ export const handlers = [
           item.id === definition?.connector_id &&
           item.active,
       );
-      if (
-        !definition ||
-        definition.status !== 'published' ||
-        definition.registration_state !== 'ready' ||
-        !definition.external_id ||
-        !connector
-      ) {
+      if (!definition || !isEligibleDefinition(definition) || !connector) {
         return HttpResponse.json(
           {
             statusCode: 400,
@@ -636,6 +631,9 @@ export const handlers = [
         format: body.options.format,
         schema_definition: schemaDefinition,
         external_id: null,
+        issuer: { id: null },
+        schema: { id: null },
+        cred_def: { id: null },
         connector_id: connector.id,
         connector_type: connector.connector_type,
         registration_state: isDraft ? 'unverified' : 'pending',
@@ -673,7 +671,10 @@ export const handlers = [
         steps: [{ type: 'register', state: 'pending' }],
         created_at: now,
         updated_at: now,
-        result: { credential_definition_id: definition.id },
+        result: {
+          credential_definition_id: definition.id,
+          cred_def: { id: null },
+        },
       };
       return HttpResponse.json(operation, { status: 202 });
     },
@@ -853,6 +854,10 @@ export const handlers = [
       const id = crypto.randomUUID();
       const now = new Date().toISOString();
       const invitationUrl = `https://wallet.example.test/invite/${id}`;
+      const shortInvitationUrl = `${window.location.origin}${API_BASE_PATH}/tenants/${String(params.id)}/invitation-id/${id}`;
+      const shortInvitationExpiresAt = new Date(
+        Date.now() + 24 * 60 * 60 * 1000,
+      ).toISOString();
       connections.push({
         id,
         tenant_id: String(params.id),
@@ -864,6 +869,8 @@ export const handlers = [
           ...body.metadata,
           invitationId: id,
           invitationUrl,
+          shortInvitationUrl,
+          shortInvitationExpiresAt,
           multiUse: body.metadata?.multiUse === true,
         },
         created_at: now,
@@ -877,10 +884,34 @@ export const handlers = [
         steps: [],
         created_at: now,
         updated_at: now,
-        result: { connection_id: id, invitation_url: invitationUrl },
+        result: {
+          connection_id: id,
+          invitation_url: invitationUrl,
+          short_invitation_url: shortInvitationUrl,
+          short_invitation_expires_at: shortInvitationExpiresAt,
+        },
       });
     },
   ),
+  http.get(`${API_BASE_PATH}/tenants/:id/invitation-id/:code`, ({ params }) => {
+    const invitation = connections.find(
+      (connection) =>
+        connection.tenant_id === params.id &&
+        connection.metadata?.invitationId === params.code,
+    );
+    if (!invitation) return new HttpResponse(null, { status: 404 });
+    const expiresAt = invitation.metadata?.shortInvitationExpiresAt;
+    if (typeof expiresAt !== 'string' || Date.parse(expiresAt) <= Date.now()) {
+      return new HttpResponse(null, { status: 410 });
+    }
+    return HttpResponse.json(
+      {
+        '@id': params.code,
+        '@type': 'https://didcomm.org/out-of-band/1.1/invitation',
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  }),
   // Envelope, scoped by tenant like the API. Mutations answer statically;
   // tests that need a body or a conflict override them.
   http.get(`${API_BASE_PATH}/tenants/:id/users`, ({ params }) =>

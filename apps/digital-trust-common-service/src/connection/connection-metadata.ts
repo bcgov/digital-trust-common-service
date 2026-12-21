@@ -9,5 +9,8 @@ export function stripInvitationMetadata(
   delete sanitized.invitationId;
   delete sanitized.invitationUrl;
   delete sanitized.multiUse;
+  delete sanitized.shortInvitationCode;
+  delete sanitized.shortInvitationExpiresAt;
+  delete sanitized.shortInvitationUrl;
   return sanitized;
 }

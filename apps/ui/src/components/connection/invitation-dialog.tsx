@@ -54,12 +54,46 @@ function InvitationQrCode({ url }: { url: string }) {
   );
 }
 
-export function InvitationContent({ url }: { url: string }) {
+export function InvitationContent({
+  url,
+  shortUrl,
+  expiresAt,
+}: {
+  url: string;
+  shortUrl?: string;
+  expiresAt?: string;
+}) {
   const { t } = useTranslation();
+  const [now, setNow] = useState(Date.now);
+  const expiry = expiresAt ? Date.parse(expiresAt) : NaN;
+  const short = Boolean(shortUrl?.trim()) && expiry > now;
+  const displayUrl = short && shortUrl ? shortUrl : url;
+
+  useEffect(() => {
+    if (!short) return;
+    const delay = Math.min(Math.max(expiry - Date.now(), 0), 2_147_483_647);
+    const timer = setTimeout(() => setNow(Date.now()), delay);
+    return () => clearTimeout(timer);
+  }, [expiry, short, now]);
+
   return (
     <>
-      <InvitationQrCode key={url} url={url} />
-      <TextField label={t('connections.create.url')} value={url} isReadOnly />
+      <InvitationQrCode key={displayUrl} url={displayUrl} />
+      <TextField
+        label={t('connections.create.url')}
+        value={displayUrl}
+        isReadOnly
+      />
+      {short && (
+        <p className="text-small-body">
+          {t('connections.create.shortUrlExpiry')}
+        </p>
+      )}
+      {shortUrl && Number.isFinite(expiry) && expiry <= now && (
+        <p className="text-small-body">
+          {t('connections.create.shortUrlExpired')}
+        </p>
+      )}
       <div className="flex justify-center">
         <Button
           variant="secondary"
@@ -69,7 +103,7 @@ export function InvitationContent({ url }: { url: string }) {
               return;
             }
             void navigator.clipboard
-              .writeText(url)
+              .writeText(displayUrl)
               .then(() => notify.success(t('connections.create.copied')))
               .catch(() => notify.danger(t('connections.create.copyFailed')));
           }}
@@ -91,6 +125,8 @@ export function InvitationDialog({
 }) {
   const { t } = useTranslation();
   const url = connection.metadata?.invitationUrl;
+  const shortUrl = connection.metadata?.shortInvitationUrl;
+  const expiresAt = connection.metadata?.shortInvitationExpiresAt;
 
   return (
     <FormDialog
@@ -104,7 +140,11 @@ export function InvitationDialog({
       }
     >
       {typeof url === 'string' && url.trim() ? (
-        <InvitationContent url={url} />
+        <InvitationContent
+          url={url}
+          shortUrl={typeof shortUrl === 'string' ? shortUrl : undefined}
+          expiresAt={typeof expiresAt === 'string' ? expiresAt : undefined}
+        />
       ) : (
         <InlineAlert
           variant="warning"

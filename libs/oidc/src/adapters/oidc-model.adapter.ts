@@ -3,6 +3,7 @@ import type { Repository } from 'typeorm';
 import type { QueryDeepPartialEntity } from 'typeorm/query-builder/QueryPartialEntity';
 
 import { OidcModel } from '../entities/oidc-model.entity';
+import { PLATFORM_TENANT_CONTEXT_MODEL } from '../oidc-account-session.repository';
 import type { OidcUpstreamFederationPort } from '../ports/oidc-upstream-federation.port';
 
 const SESSION_MODEL_NAME = 'Session';
@@ -89,6 +90,21 @@ export class OidcModelAdapter implements Adapter {
       } as QueryDeepPartialEntity<OidcModel>,
       { conflictPaths: ['modelName', 'oidcId'] },
     );
+
+    if (
+      this.modelName === SESSION_MODEL_NAME &&
+      payload.uid &&
+      payload.accountId
+    ) {
+      await this.repository.update(
+        {
+          modelName: PLATFORM_TENANT_CONTEXT_MODEL,
+          oidcId: payload.uid,
+          accountId: payload.accountId,
+        },
+        { expiresAt },
+      );
+    }
   }
 
   public async find(id: string): Promise<AdapterPayload | undefined> {

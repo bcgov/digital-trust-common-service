@@ -81,6 +81,17 @@ describe('ConnectionRepository', () => {
     });
   });
 
+  it('scopes invitation link ownership to the target tenant', async () => {
+    await repository.findByInvitationShortLinkId('tenant-1', 'link-1');
+
+    expect(mockRepo.findOne).toHaveBeenCalledWith({
+      where: {
+        tenantId: 'tenant-1',
+        invitationShortLinkId: 'link-1',
+      },
+    });
+  });
+
   describe('reconcile', () => {
     const remote = { id: 'external-1', state: ConnectionState.COMPLETED };
     let row: Partial<Connection> | null;
@@ -145,6 +156,7 @@ describe('ConnectionRepository', () => {
       async (state) => {
         Object.assign(row!, {
           state,
+          invitationShortLinkId: 'short-link-1',
           metadata: {
             invitationId: 'invitation-1',
             invitationUrl: 'https://example.test/invite',
@@ -158,6 +170,7 @@ describe('ConnectionRepository', () => {
             connectorId: 'wallet-1',
             externalConnectionId: remote.id,
             state: ConnectionState.COMPLETED,
+            invitationShortLinkId: null,
             metadata: { label: 'Issuer' },
           },
         });
@@ -350,6 +363,7 @@ describe('ConnectionRepository', () => {
           theirDid: updates.theirDid,
           theirLabel: updates.theirLabel,
           state: ConnectionState.ACTIVE,
+          invitationShortLinkId: null,
           metadata: expect.any(Function),
         },
       );
@@ -357,7 +371,7 @@ describe('ConnectionRepository', () => {
         metadata: () => string;
       };
       expect(patch.metadata()).toBe(
-        `COALESCE("metadata", '{}'::jsonb) - 'invitationId' - 'invitationUrl' - 'multiUse'`,
+        `COALESCE("metadata", '{}'::jsonb) - 'invitationId' - 'invitationUrl' - 'multiUse' - 'shortInvitationCode' - 'shortInvitationExpiresAt' - 'shortInvitationUrl'`,
       );
     });
 

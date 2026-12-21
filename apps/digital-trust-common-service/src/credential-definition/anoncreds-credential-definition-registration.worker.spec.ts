@@ -289,6 +289,7 @@ describe('AnonCreds credential-definition registration worker', () => {
       expect.objectContaining({
         credential_definition_id: 'definition',
         external_id: 'external-definition',
+        cred_def: { id: 'external-definition' },
       }),
       expect.any(Object),
       'tenant',
@@ -329,7 +330,10 @@ describe('AnonCreds credential-definition registration worker', () => {
     expect(transitionState).toHaveBeenLastCalledWith(
       'operation',
       OperationState.COMPLETED,
-      expect.objectContaining({ external_id: 'existing-definition' }),
+      expect.objectContaining({
+        external_id: 'existing-definition',
+        cred_def: { id: 'existing-definition' },
+      }),
       expect.any(Object),
       'tenant',
       [{ type: 'register', state: 'completed' }],
@@ -510,6 +514,7 @@ describe('AnonCreds credential-definition registration worker', () => {
       'operation',
       OperationState.PROCESSING,
       expect.objectContaining({
+        cred_def: { id: null },
         registration: expect.objectContaining({
           stage: 'awaiting_definition_endorsement',
         }),
@@ -572,6 +577,7 @@ describe('AnonCreds credential-definition registration worker', () => {
       'operation',
       OperationState.PROCESSING,
       expect.objectContaining({
+        cred_def: { id: 'external-definition' },
         registration: expect.objectContaining({
           stage: 'awaiting_revocation_registry',
           artifact: 'credential_definition',
@@ -610,6 +616,7 @@ describe('AnonCreds credential-definition registration worker', () => {
       'operation',
       OperationState.FAILED,
       expect.objectContaining({
+        cred_def: { id: 'external-definition' },
         problem_details: expect.objectContaining({
           stage: 'revocation_verification',
         }),

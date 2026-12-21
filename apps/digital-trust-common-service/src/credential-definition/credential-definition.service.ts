@@ -339,7 +339,10 @@ export class CredentialDefinitionService {
       },
       manager,
     );
-    operation.result = { credential_definition_id: definition.id };
+    operation.result = {
+      credential_definition_id: definition.id,
+      cred_def: { id: definition.credDefId ?? null },
+    };
     await manager.save(Operation, operation);
     await handler.register(definition, manager);
     await this.completeImmediateRegistration(
@@ -519,7 +522,10 @@ export class CredentialDefinitionService {
       { id: definition.id, tenantId },
       updates as QueryDeepPartialEntity<CredentialDefinition>,
     );
-    operation.result = { credential_definition_id: definition.id };
+    operation.result = {
+      credential_definition_id: definition.id,
+      cred_def: { id: definition.credDefId ?? null },
+    };
     await manager.save(Operation, operation);
     await handler.register(definition, manager);
     await this.completeImmediateRegistration(
@@ -563,7 +569,10 @@ export class CredentialDefinitionService {
     const completed = await this.operations.transitionState(
       operation.id,
       OperationState.COMPLETED,
-      operation.result,
+      {
+        ...operation.result,
+        cred_def: { id: definition.credDefId ?? null },
+      },
       manager,
       tenantId,
       [{ type: 'register', state: OperationStepState.COMPLETED }],

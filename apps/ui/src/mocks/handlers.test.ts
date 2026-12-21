@@ -53,7 +53,7 @@ describe('shared connection mock handler', () => {
         (await listConnections(tenantId)).data.map(
           (connection) => connection.metadata?.invitationUrl,
         ),
-      ).toEqual([secondUrl, firstUrl, undefined]);
+      ).toEqual([secondUrl.url, firstUrl.url, undefined]);
     } finally {
       generateId.mockRestore();
       vi.useRealTimers();
@@ -73,7 +73,9 @@ describe('shared connection mock handler', () => {
       expect(invitation?.metadata).toMatchObject({
         label: 'Issuer',
         invitationId: expect.any(String),
-        invitationUrl: url,
+        invitationUrl: url.url,
+        shortInvitationUrl: url.shortUrl,
+        shortInvitationExpiresAt: url.shortExpiresAt,
         multiUse,
       });
     },
@@ -253,6 +255,9 @@ describe('shared credential-definition mock handlers', () => {
       tenant_id: tenantId,
       status: 'draft',
       external_id: null,
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       registration_state: 'unverified',
       schema_definition:
         'definition' in draftRequest.schema
@@ -298,7 +303,7 @@ describe('shared credential-definition mock handlers', () => {
     expect(operation).toMatchObject({
       type: 'credential-definition.register',
       state: 'pending',
-      result: { credential_definition_id: id },
+      result: { credential_definition_id: id, cred_def: { id: null } },
     });
     expect(await getCredentialDefinition(tenantId, id)).toMatchObject({
       status: 'published',

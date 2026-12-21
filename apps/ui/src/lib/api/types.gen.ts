@@ -190,7 +190,9 @@ export interface paths {
         /**
          * Switch active tenant context
          * @description Exchange the current valid **user** token for a new token scoped to a different tenant.
-         *     The caller must have an active membership in the target tenant.
+         *     The caller must have an active membership in the target tenant, unless they are an active
+         *     platform operator with an active browser session. Platform operators may select an active
+         *     tenant without membership; their identity and platform role are retained.
          *     Machine (`client_credentials`) tokens cannot switch; each client is bound to one tenant.
          *     The previous grant is revoked so the old refresh token cannot be used alongside the new one.
          *     A target tenant that is not active is refused with a TENANT_NOT_ACTIVE error.
@@ -1171,10 +1173,69 @@ export interface paths {
          *     if none is configured, the tenant must have exactly one active connector.
          *
          *     Both modes return an Operation with `type: connection.create`. The `result` object
-         *     indicates the mode: it contains `invitation_url` when creating, or `connection_id` + `state`
-         *     when accepting.
+         *     indicates the mode: creation returns `connection_id`, the original
+         *     `invitation_url` and, when shortening succeeds, `short_invitation_url` and
+         *     `short_invitation_expires_at`. Shortening failures are logged and do not fail
+         *     invitation creation; the short-link fields are omitted.
+         *     Acceptance returns `connection_id` and `state`.
+         *     The short URL returns the invitation JSON without authentication, expires
+         *     after 24 hours, and may be revoked earlier when the invitation is removed.
+         *     The original URL remains the supported input for accepting an invitation.
          */
         post: operations["createConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/invitation-id/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant UUID */
+                tenantId: components["parameters"]["TenantId"];
+                code: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Resolve a short invitation link
+         * @description Public bearer link returning the DIDComm out-of-band invitation JSON.
+         *     Links expire 24 hours after creation and may be revoked earlier when
+         *     the underlying invitation is removed.
+         *     Resolution requires an active target tenant and a non-abandoned connection.
+         *     Reactivating a tenant does not restore abandoned invitations.
+         */
+        get: operations["resolveShortInvitation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tenants/{tenantId}/connections/{connectionId}/qr": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant UUID */
+                tenantId: components["parameters"]["TenantId"];
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * Get the connection invitation QR code
+         * @description Returns a PNG QR code encoding the connection's short invitation link.
+         *     The image embeds a bearer link, so the response is never cached.
+         */
+        get: operations["getConnectionInvitationQr"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2191,7 +2252,10 @@ export interface components {
             schema_definition?: {
                 [key: string]: unknown;
             };
-            /** @description Backend registry reference (e.g., cred_def_id) */
+            /**
+             * @deprecated
+             * @description Legacy connector reference; use cred_def.id for AnonCreds.
+             */
             external_id?: string | null;
             /**
              * Format: uuid
@@ -2205,12 +2269,18 @@ export interface components {
             registration_state?: "unverified" | "pending" | "ready" | "failed";
             /** Format: uuid */
             registration_operation_id?: string | null;
-            issuer?: {
-                id?: string;
-            } | null;
-            schema?: {
-                id?: string | null;
-            } | null;
+            /**
+             * @description Issuer DID for AnonCreds; IACA AKI (lowercase hexadecimal without
+             *     separators) for mDL; iss for SD-JWT VC; issuer DID/URL for W3C VC.
+             */
+            issuer: components["schemas"]["CredentialDefinitionIdentity"];
+            /**
+             * @description Ledger schema ID for AnonCreds; doctype for mDL; vct for SD-JWT VC;
+             *     explicitly selected specific type for W3C VC.
+             */
+            schema: components["schemas"]["CredentialDefinitionIdentity"];
+            /** @description Ledger credential-definition ID for AnonCreds; id is null for other formats. */
+            cred_def: components["schemas"]["CredentialDefinitionIdentity"];
             connector_type?: components["schemas"]["ConnectorType"];
             /** @description The version of this credential definition */
             version?: string;
@@ -2231,6 +2301,10 @@ export interface components {
             created_at?: string;
             /** Format: date-time */
             updated_at?: string;
+        };
+        CredentialDefinitionIdentity: {
+            /** @description Confirmed native identifier, or null when unknown. */
+            id: string | null;
         };
         /** @enum {string} */
         CredentialFormat: "anoncreds" | "sd-jwt" | "mdl" | "w3c-vc";
@@ -2293,7 +2367,8 @@ export interface components {
             } | {
                 /**
                  * @description Free-form schema definition interpreted according to options.format.
-                 *     AnonCreds requires schema_name, schema_version, and a flat
+                 *     AnonCreds requires schema_name, schema_version (two or three
+                 *     numbers separated by dots, such as 1.0 or 1.0.0), and a flat
                  *     attributes map from names to semantic types (string, integer,
                  *     number, or boolean). Attribute values on the wire remain strings.
                  *     W3C VC definitions may use JSON Schema. Formats without a
@@ -2747,11 +2822,12 @@ export interface components {
             /**
              * @description State-dependent result:
              *     - pending/processing: usually null; credential-definition.register
-             *       includes { credential_definition_id } immediately
+             *       includes { credential_definition_id, cred_def: { id } } immediately;
+             *       id is null until confirmed
              *     - completed: operation-type-specific data; exchange-linked actions
              *       return the local { exchange_id }
              *     - failed: { code, message }; credential registration additionally
-             *       retains credential_definition_id, external_id, and registration
+             *       retains credential_definition_id, cred_def, legacy external_id, and registration
              *       progress/correlation identifiers.
              *     - batch processing: { total, pending, processing, completed, failed }
              *     - settled credential.revoke-batch: { total, completed, failed, errors,
@@ -2766,11 +2842,18 @@ export interface components {
              *     Registration progress includes the active artifact, its id, and any
              *     job_id, transaction_id, and state. IDs returned with wait/action are
              *     provisional, not readiness proof.
+             *     New registration results include cred_def with a nullable confirmed id.
+             *     Historical results are not rewritten and may omit cred_def.
              */
             result: ({
                 /** Format: uuid */
                 credential_definition_id?: string;
+                /**
+                 * @deprecated
+                 * @description Legacy registration reference; use cred_def.id.
+                 */
                 external_id?: string | null;
+                cred_def?: components["schemas"]["CredentialDefinitionIdentity"];
                 code?: string;
                 message?: string;
                 profile?: components["schemas"]["IssuanceProfile"];
@@ -5209,6 +5292,8 @@ export interface operations {
                      *       "updated_at": "2025-01-15T10:30:00.000Z",
                      *       "result": {
                      *         "invitation_url": "https://...",
+                     *         "short_invitation_url": "https://service.example.test/api/v1/tenants/tenant-id/invitation-id/code",
+                     *         "short_invitation_expires_at": "2025-01-16T10:30:00.000Z",
                      *         "connection_id": "uuid"
                      *       }
                      *     }
@@ -5249,6 +5334,91 @@ export interface operations {
                      */
                     "application/json": components["schemas"]["ErrorResponse"];
                 };
+            };
+        };
+    };
+    resolveShortInvitation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant UUID */
+                tenantId: components["parameters"]["TenantId"];
+                code: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invitation JSON */
+            200: {
+                headers: {
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description The target tenant is not active. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description The short invitation link has expired or its connection is abandoned. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    getConnectionInvitationQr: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description Tenant UUID */
+                tenantId: components["parameters"]["TenantId"];
+                connectionId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PNG QR code of the short invitation link */
+            200: {
+                headers: {
+                    /** @description Always `no-store`. */
+                    "Cache-Control"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            /** @description The connection was not found or has no short invitation. */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The short invitation link has expired or the invitation was abandoned. */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
         };
     };

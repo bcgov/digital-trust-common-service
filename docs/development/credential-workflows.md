@@ -4,6 +4,57 @@ Register credential definitions, create issuance profiles, offer credentials and
 
 Back to the [developer guide](../DEVELOPER.md).
 
+## Connection invitation links
+
+Creating a DIDComm connection invitation returns the original `invitation_url`
+and, when shortening succeeds, a separate `short_invitation_url` with
+`short_invitation_expires_at` in the operation result. If shortening fails
+(for example, an unsupported format or missing `APP_PUBLIC_URL`), creation
+still completes and preserves the original invitation and connector identity.
+The short-link fields are omitted and a warning is logged without the
+invitation URL or payload. The short URL is built from `APP_PUBLIC_URL` and resolves
+without authentication to the invitation JSON; anyone with the link can read
+the invitation. It expires after 24 hours and can be revoked sooner when the
+connection's invitation is removed. Resolution checks the target tenant's
+current status and refuses inactive tenants with `403`; expired links and
+abandoned connections return `410`. Reactivating a tenant does not restore
+invitations on connections abandoned during deactivation.
+Connection metadata retains the short URL
+and expiry while the invitation remains available. The UI uses the short URL
+for its QR code and falls back to the original URL after expiry or for older
+invitations. API clients accepting an invitation should use the original URL.
+`GET /api/v1/tenants/{tenantId}/connections/{connectionId}/qr` returns a PNG QR
+code of the short URL (`connections:manage`, `Cache-Control: no-store`). It
+responds 404 when the connection has no short link and 410 once it expires or
+the connection is abandoned; there is no fallback to the original URL.
+`APP_PUBLIC_URL` must be reachable by the wallet resolving the link; outside
+production it defaults to `http://localhost:$PORT`, as for the OIDC issuer.
+Short links resolve at `/api/v1/tenants/{tenantId}/invitation-id/{code}`.
+The shared `common/short-link` module stores tenant-scoped codes, target URLs,
+expiry, and revocation in the independent `short_link` table. Its service can
+create, resolve, and revoke links without a connection or a URL decoder; it
+does not fetch targets or prescribe an HTTP response. Existing metadata-only
+links are not migrated and must be recreated.
+
+The `short-link.purge` job runs hourly on worker-enabled pods and physically
+deletes expired or revoked links, including their target URLs. Each run deletes
+at most 50 batches of 500 links; any backlog remains for the next run. The queue
+is cluster-exclusive, and separate expiry and partial revocation indexes support
+the bounded selections. Active, unrevoked links are retained. Completed or deleted
+connections do not extend link lifetime; their detached links are removed after
+expiry. Once purged, a link resolves as not found (`404`) rather than gone (`410`).
+
+The connection-specific invitation handler associates the stored link with a
+connection through `invitation_short_link_id`, enforces connection lifecycle
+rules, and decodes the target into invitation JSON. Connection metadata keeps
+only the short URL and expiry for presentation, not the lookup code. Future
+handlers can use the same storage for other URL types and responses, such as
+redirects; no generic HTTP endpoint or OpenID handler is provided yet.
+The shared `common/decoder` module selects the first registered URL decoder
+matching the URL. Decoder, registry, and short-invitation service result types
+are generic and default to `unknown`; the OOB decoder returns an invitation
+object. Currently only out-of-band (`oob`) invitation URLs are supported.
+
 ## AnonCreds credential-definition registration
 
 `POST /api/v1/tenants/{tenantId}/credential-definitions` now accepts
@@ -48,7 +99,9 @@ create this issuer's credential definition against it. Exactly one schema
 source is required. `options.format` selects the handler that interprets the
 free-form `schema.definition`. AnonCreds requires `schema_name`,
 `schema_version`, and `attr_names`; other formats define their own schema
-shape. Formats without a schema validator may accept the object as-is.
+shape. An inline AnonCreds `schema_version` must be two or three numbers
+separated by dots, such as `1.0` or `1.0.0`, because the ledger rejects any
+other form. Formats without a schema validator may accept the object as-is.
 Select an existing issuer with either `issuer.id` or `issuer.method`,
 never both, or omit `issuer` to use the connector's default. Traction selections
 must match its configured
@@ -81,16 +134,41 @@ enter the registration request or application database.
 
 The response is a `202` Operation with `result.credential_definition_id`.
 Poll the existing operation endpoint; the definition's GET response includes
-`registration_state`, `registration_operation_id`, resolved `issuer`/`schema`,
+`registration_state`, `registration_operation_id`, resolved `issuer`/`schema`/`cred_def`,
 and its pinned `connector_id`. The `credential-definition.register` queue
 processes AnonCreds definitions only; it has no recurring reconciliation job.
 
 The database also has nullable `issuer_id`, `schema_id`, and `cred_def_id`
-columns for a future identity model. Their initial backfill uses confirmed
+identity columns. Their initial backfill uses confirmed
 AnonCreds registration data only. Registration now writes these columns
 alongside the existing fields; provisional artifact IDs remain in registration
-progress until confirmed. Existing fields remain authoritative until rows
-written by older versions have been reconciled before a future cutover.
+progress until confirmed. Definition API responses now read these columns
+directly, without falling back to registration JSON or `external_id`. Rows written
+by older versions with missing or stale columns must be reconciled for their
+identifiers to appear correctly. Remaining backend registration and issuance readers
+continue using the existing fields until the later cleanup step.
+
+The `issuer`, `schema`, and `cred_def` response objects are always present, each
+with a nullable `id`. Their meanings depend on format:
+
+| Format | `issuer.id` | `schema.id` | `cred_def.id` |
+| --- | --- | --- | --- |
+| AnonCreds | Issuer DID | Ledger schema ID | Ledger credential-definition ID |
+| mDL | IACA AKI, lowercase hex without separators | doctype | null |
+| SD-JWT VC | iss | vct | null |
+| W3C VC | Issuer DID/URL | Explicitly selected specific type | null |
+
+Unknown identifiers are `null`, including on unverified drafts. Provisional
+artifact IDs remain registration progress only. The root `id` and `connector_id`
+remain internal UUIDs. The legacy `external_id` field is deprecated but retained
+temporarily; use `cred_def.id` for the confirmed AnonCreds identifier.
+
+The UI shows these native identifiers separately from the internal definition
+UUID, with unknown values displayed as unavailable. Issuance-profile selection and
+onboarding readiness polling require a published, registered definition with a
+connector and nonblank `issuer.id` and `schema.id`, plus `cred_def.id` for
+AnonCreds. They do not fall back to `external_id`. Other formats do not require a
+credential-definition ID; their registration support is unchanged.
 
 Seeded credential definitions are unverified drafts without native identifiers.
 Their seeded issuance profiles cannot issue credentials until the definitions
@@ -248,12 +326,18 @@ Earlier stored `about:blank` diagnostics are normalized to the documented
 registration type/title on reads, without fabricating an instance.
 
 The `result` retains `credential_definition_id` on failure, along with
-`external_id`, `code`, `message`, and `registration` progress. Progress exposes
+`cred_def: { id }`, legacy `external_id`, `code`, `message`, and `registration`
+progress. Newly created and retried operations include `cred_def` immediately,
+with a null ID until confirmed. Worker results use the same confirmed identity
+written to the definition columns, including while revocation setup is pending
+or has failed. Existing stored operations are not rewritten, so historical
+results and idempotent replays of those operations may omit `cred_def`.
+Progress exposes
 `stage`, the active `artifact`, and that artifact's `id`, `job_id`,
 `transaction_id`, and `state`. An `id` returned with `wait` or `action` is
 provisional; only `finished` establishes a published artifact ID. Preflight
 and completed stages have no active artifact. Resolved identities are exposed
-separately as the definition response's `schema.id` and `external_id`.
+separately as the definition response's `issuer.id`, `schema.id`, and `cred_def.id`.
 Per-artifact correlations remain persisted internally so a repeated POST can
 continue.
 `wait`/`action` responses are accepted pending progress, never proof of

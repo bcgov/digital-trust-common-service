@@ -12,13 +12,22 @@ describe('OidcAccountSessionRepository', () => {
   let mockQuery: jest.Mock;
   let mockFind: jest.Mock;
   let mockSave: jest.Mock;
+  let mockFindOne: jest.Mock;
+  let mockDelete: jest.Mock;
 
   beforeEach(async () => {
     mockQuery = jest.fn().mockResolvedValue([]);
     mockFind = jest.fn().mockResolvedValue([]);
+    mockFindOne = jest.fn();
+    mockDelete = jest.fn().mockResolvedValue(undefined);
     mockSave = jest
       .fn()
       .mockImplementation((row: unknown) => Promise.resolve(row));
+    const transactionalRepo = {
+      findOne: mockFindOne,
+      save: mockSave,
+      delete: mockDelete,
+    };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -26,7 +35,11 @@ describe('OidcAccountSessionRepository', () => {
         {
           provide: getRepositoryToken(OidcModel),
           useValue: {
-            manager: { query: mockQuery },
+            manager: {
+              query: mockQuery,
+              transaction: (callback: (manager: unknown) => unknown) =>
+                callback({ getRepository: () => transactionalRepo }),
+            },
             find: mockFind,
             save: mockSave,
           },
@@ -304,6 +317,79 @@ describe('OidcAccountSessionRepository', () => {
         },
       });
       expect(mockSave).toHaveBeenCalledWith(session);
+    });
+  });
+
+  describe('bindMembershipTenant', () => {
+    it('rebinds only the selected session and clears its platform context', async () => {
+      const session = {
+        accountId: 'old-user',
+        payload: {
+          accountId: 'old-user',
+          authorizations: { client: { grantId: 'old-grant' } },
+        },
+        expiresAt: new Date(Date.now() + 60_000),
+      };
+      mockFindOne.mockResolvedValue(session);
+
+      await expect(
+        repository.bindMembershipTenant(
+          'session-1',
+          'old-user',
+          'new-user',
+          'client',
+          'old-grant',
+          'new-grant',
+        ),
+      ).resolves.toBe(true);
+
+      expect(mockFindOne).toHaveBeenCalledWith({
+        where: {
+          modelName: 'Session',
+          uid: 'session-1',
+          accountId: 'old-user',
+        },
+        lock: { mode: 'pessimistic_write' },
+      });
+      expect(session.accountId).toBe('new-user');
+      expect(session.payload.accountId).toBe('new-user');
+      expect(session.payload.authorizations.client.grantId).toBe('new-grant');
+      expect(mockDelete).toHaveBeenNthCalledWith(1, {
+        modelName: 'PlatformTenantContext',
+        oidcId: 'session-1',
+        accountId: 'old-user',
+      });
+      expect(mockDelete).toHaveBeenNthCalledWith(2, {
+        modelName: 'Grant',
+        oidcId: 'old-grant',
+        accountId: 'old-user',
+      });
+      expect(mockDelete).toHaveBeenNthCalledWith(
+        3,
+        expect.objectContaining({
+          grantId: 'old-grant',
+          accountId: 'old-user',
+        }),
+      );
+    });
+
+    it('does not change the session if its grant has already changed', async () => {
+      mockFindOne.mockResolvedValue({
+        payload: { authorizations: { client: { grantId: 'different' } } },
+      });
+
+      await expect(
+        repository.bindMembershipTenant(
+          'session-1',
+          'old-user',
+          'new-user',
+          'client',
+          'old-grant',
+          'new-grant',
+        ),
+      ).resolves.toBe(false);
+      expect(mockSave).not.toHaveBeenCalled();
+      expect(mockDelete).not.toHaveBeenCalled();
     });
   });
 });

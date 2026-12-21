@@ -44,6 +44,9 @@ export function CredentialDefinitionDetails({
         unavailable
       ),
     ],
+    [t('credentialDefinitionDetails.issuerId'), definition.issuer.id],
+    [t('credentialDefinitionDetails.schemaId'), definition.schema.id],
+    [t('credentialDefinitionDetails.credDefId'), definition.cred_def.id],
     [
       t('credentialDefinitions.table.format'),
       definition.format ? t(FORMAT_KEYS[definition.format]) : unavailable,

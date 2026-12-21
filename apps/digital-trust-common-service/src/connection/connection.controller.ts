@@ -13,12 +13,14 @@ import {
   Controller,
   Delete,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
   ParseUUIDPipe,
   Post,
   Query,
+  StreamableFile,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -26,8 +28,10 @@ import {
   ApiBadRequestResponse,
   ApiConflictResponse,
   ApiForbiddenResponse,
+  ApiGoneResponse,
   ApiOkResponse,
   ApiNotFoundResponse,
+  ApiProduces,
   ApiQuery,
   ApiTags,
   ApiUnauthorizedResponse,
@@ -47,6 +51,7 @@ import {
 } from './dto/connection-response.dto';
 import { CreateConnectionDto } from './dto/create-connection.dto';
 import { ListConnectionsQueryDto } from './dto/list-connections-query.dto';
+import { ShortInvitationService } from './invitation/short-invitation.service';
 
 @SkipAutoAudit()
 @ApiTags('Connections')
@@ -65,11 +70,15 @@ import { ListConnectionsQueryDto } from './dto/list-connections-query.dto';
 })
 @Controller({ path: 'tenants/:tenantId/connections', version: API_VERSION })
 export class ConnectionController {
-  public constructor(private readonly connectionService: ConnectionService) {}
+  public constructor(
+    private readonly connectionService: ConnectionService,
+    private readonly shortInvitations: ShortInvitationService,
+  ) {}
 
   @Post()
   @ApiOkResponse({
-    description: 'Invitation created or accepted (synchronous operation)',
+    description:
+      'Invitation created or accepted (synchronous operation). Creation results include invitation_url and, when shortening succeeds, short_invitation_url and short_invitation_expires_at.',
     type: OperationResponseDto,
   })
   @ApiConflictResponse({
@@ -179,6 +188,26 @@ export class ConnectionController {
         page.pagination.has_more,
       ),
     };
+  }
+
+  @Get(':id/qr')
+  @Header('Cache-Control', 'no-store')
+  @ApiProduces('image/png')
+  @ApiOkResponse({
+    description: 'PNG QR code of the short invitation link',
+    schema: { type: 'string', format: 'binary' },
+  })
+  @ApiNotFoundResponse({
+    description: 'Connection not found, or no short invitation available',
+  })
+  @ApiGoneResponse({ description: 'Short invitation expired or abandoned' })
+  public async qrCode(
+    @Param('tenantId', ParseUUIDPipe) tenantId: string,
+    @Param('id', ParseUUIDPipe) id: string,
+  ): Promise<StreamableFile> {
+    const png = await this.shortInvitations.qrCode(tenantId, id);
+
+    return new StreamableFile(png, { type: 'image/png' });
   }
 
   @Get(':id')

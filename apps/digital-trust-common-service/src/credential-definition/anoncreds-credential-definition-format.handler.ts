@@ -36,6 +36,10 @@ import {
 
 type OptionsDtoClass = new () => object;
 
+// Indy ledgers reject a schema version unless it is two or three
+// dot-separated numbers.
+const SCHEMA_VERSION_PATTERN = /^(0|[1-9]\d*)(\.(0|[1-9]\d*)){1,2}$/;
+
 function normalizeOptions<T extends object>(
   dtoClass: new () => T,
   options: unknown,
@@ -83,9 +87,17 @@ export class AnonCredsCredentialDefinitionFormatHandler implements CredentialDef
   public normalizeSchema(schema: RegistrationSchema): RegistrationSchema {
     this.validateSchemaSource(schema);
     if (schema.definition !== undefined) {
-      return {
-        definition: this.normalizeDefinition(schema.definition),
-      };
+      const definition = this.normalizeDefinition(schema.definition);
+      const version = definition.schema_version;
+      if (
+        typeof version !== 'string' ||
+        !SCHEMA_VERSION_PATTERN.test(version)
+      ) {
+        throw new BadRequestException(
+          'AnonCreds schema_version must be two or three numbers separated by dots, such as 1.0 or 1.0.0',
+        );
+      }
+      return { definition };
     }
     return schema;
   }

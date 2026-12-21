@@ -155,6 +155,9 @@ describe('CredentialDefinitionsPage', () => {
               connector_id: connector.id,
               options: { format } as CredentialDefinition['options'],
               external_id: 'unsupported-draft',
+              issuer: { id: null },
+              schema: { id: null },
+              cred_def: { id: null },
               schema_definition: { properties: { name: { type: 'string' } } },
             } satisfies CredentialDefinition),
         ),
@@ -320,6 +323,9 @@ describe('CredentialDefinitionsPage', () => {
 
   it('refreshes a pending registration until it reaches a terminal state', async () => {
     const pendingDefinition: CredentialDefinition = {
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       tenant_id: tenantId,
       name: 'Registration in progress',
@@ -384,6 +390,9 @@ describe('CredentialDefinitionsPage', () => {
     const user = userEvent.setup();
     const successToast = vi.spyOn(notify, 'success');
     const createdDefinition: CredentialDefinition = {
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       tenant_id: tenantId,
       name: 'Visitor pass',
@@ -467,17 +476,24 @@ describe('CredentialDefinitionsPage', () => {
     await user.type(versionInput, '   ');
     expect(saveDraft).toBeDisabled();
     expect(nextStep).toBeDisabled();
-    for (const invalidVersion of ['1..0', '01.2.3', '1.2.3-01', 'latest']) {
+    for (const invalidVersion of [
+      '1',
+      '1..0',
+      '01.2.3',
+      '1.2.3.4',
+      '2.1.0-beta.1',
+      'latest',
+    ]) {
       await user.clear(versionInput);
       await user.type(versionInput, invalidVersion);
       expect(versionInput).toHaveAttribute('aria-invalid', 'true');
       expect(versionInput).toHaveAccessibleDescription(
-        'Enter a version such as 1, 1.0, 1.0.0 or 1.0.0-beta',
+        'Enter a version with two or three numbers, such as 1.0 or 1.0.0',
       );
       expect(saveDraft).toBeDisabled();
       expect(nextStep).toBeDisabled();
     }
-    for (const validVersion of ['1', '1.0', '2.1', '2.1.0-beta.1+build.7']) {
+    for (const validVersion of ['1.0', '2.1', '2.10.3']) {
       await user.clear(versionInput);
       await user.type(versionInput, validVersion);
       expect(versionInput).not.toHaveAttribute('aria-invalid');
@@ -913,6 +929,9 @@ describe('CredentialDefinitionsPage', () => {
     const user = userEvent.setup();
     const successToast = vi.spyOn(notify, 'success');
     const draft: CredentialDefinition = {
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       tenant_id: tenantId,
       name: 'Employee badge',
@@ -1093,6 +1112,9 @@ describe('CredentialDefinitionsPage', () => {
   it('confirms and deletes a credential definition from its row', async () => {
     const user = userEvent.setup();
     const definition: CredentialDefinition = {
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       tenant_id: tenantId,
       name: 'Employee badge',
@@ -1171,6 +1193,9 @@ describe('CredentialDefinitionsPage', () => {
   it('lists lifecycle details and links to the new definition wizard', async () => {
     const user = userEvent.setup();
     const existingDefinition: CredentialDefinition = {
+      issuer: { id: null },
+      schema: { id: null },
+      cred_def: { id: null },
       id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
       tenant_id: tenantId,
       name: 'Employee badge',

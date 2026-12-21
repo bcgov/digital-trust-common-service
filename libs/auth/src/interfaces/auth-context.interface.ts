@@ -9,6 +9,8 @@ export interface AuthContext {
   sub: string;
   /** Signed upstream identity claim, available to recover after membership deletion. */
   externalUserId?: string;
+  oidcSessionUid?: string;
+  oidcGrantId?: string;
   tokenType: AuthTokenType;
   /**
    * OAuth client that requested the token. Present on user tokens (SPA
