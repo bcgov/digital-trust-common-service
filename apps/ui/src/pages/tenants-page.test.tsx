@@ -8,6 +8,7 @@ import { MIN_CREATE_LOADING_MS } from '@/components/tenant/create-tenant-dialog'
 import { AppShell } from '@/layouts/app-shell';
 import { TenantLayout } from '@/layouts/tenant-layout';
 import { API_BASE_PATH } from '@/lib/api/constants';
+import { ApiError } from '@/lib/api/errors';
 import { createMockAuthClient, MOCK_AUTH_TENANTS } from '@/lib/auth/mock-auth';
 import { mockTenants } from '@/mocks/handlers';
 import { server } from '@/mocks/server';
@@ -75,7 +76,9 @@ describe('TenantsPage', () => {
     for (const tenant of MOCK_AUTH_TENANTS) {
       expect(await screen.findByText(tenant.name)).toBeInTheDocument();
     }
-    expect(screen.getByText('Choose a tenant to work in.')).toBeInTheDocument();
+    expect(
+      screen.getByText('Manage your digital trust tenants.'),
+    ).toBeInTheDocument();
   });
 
   it('switches into another membership before opening it', async () => {
@@ -90,6 +93,77 @@ describe('TenantsPage', () => {
     expect(client.getState().user?.tenantId).toBe(agency.id);
     // Pushed, so Back returns to the list.
     expect(router.state.historyAction).toBe('PUSH');
+  });
+
+  it.each([
+    { platformAdmin: false, action: 'link' },
+    { platformAdmin: false, action: 'menu' },
+    { platformAdmin: true, action: 'link' },
+    { platformAdmin: true, action: 'menu' },
+  ])(
+    'warns on suspended tenant access via $action (platform admin: $platformAdmin)',
+    async ({ platformAdmin, action }) => {
+      const user = userEvent.setup();
+      const { client, router } = await renderTenantsPage({ platformAdmin });
+      const switchTenant = vi.spyOn(client, 'switchTenant');
+      const suspended = membership(2);
+
+      if (action === 'link') {
+        await user.click(
+          await screen.findByRole('link', { name: suspended.name }),
+        );
+      } else {
+        await user.click(
+          await screen.findByRole('button', {
+            name: `Actions for ${suspended.name}`,
+          }),
+        );
+        await user.click(
+          await screen.findByRole('menuitem', { name: 'View details' }),
+        );
+      }
+
+      const dialog = await screen.findByRole('alertdialog', {
+        name: 'Tenant suspended',
+      });
+      expect(
+        within(dialog).getByText('Access to this tenant has been deactivated.'),
+      ).toBeInTheDocument();
+      expect(within(dialog).getAllByRole('button')).toHaveLength(1);
+      expect(switchTenant).not.toHaveBeenCalled();
+      expect(router.state.location.pathname).toBe('/tenants');
+
+      await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/tenants');
+      expect(
+        screen.getByRole('link', { name: suspended.name }),
+      ).toBeInTheDocument();
+    },
+  );
+
+  it('warns when a tenant becomes suspended after the list was loaded', async () => {
+    const user = userEvent.setup();
+    const { client, router } = await renderTenantsPage();
+    vi.spyOn(client, 'switchTenant').mockRejectedValue(
+      new ApiError({
+        code: 'TENANT_NOT_ACTIVE',
+        message: 'Tenant is suspended and cannot perform this action',
+        status: 403,
+        tenantStatus: 'suspended',
+      }),
+    );
+
+    await user.click(
+      await screen.findByRole('link', { name: membership(1).name }),
+    );
+
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Tenant suspended' }),
+    ).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/tenants');
+    expect(client.getState().user?.tenantId).toBe(membership(0).id);
   });
 
   it('opens another membership without switching a platform admin token', async () => {
@@ -217,15 +291,23 @@ describe('TenantsPage', () => {
 
   it('reports a membership that cannot be switched into', async () => {
     const user = userEvent.setup();
-    await renderTenantsPage();
+    const { client } = await renderTenantsPage();
+    vi.spyOn(client, 'switchTenant').mockRejectedValue(
+      new ApiError({
+        code: 'TENANT_ACCESS_DENIED',
+        message: "You're not a member of this tenant",
+        status: 403,
+      }),
+    );
 
     await user.click(
-      await screen.findByRole('link', { name: membership(2).name }),
+      await screen.findByRole('link', { name: membership(1).name }),
     );
 
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      "Couldn't switch tenant: it isn't active.",
+      "Couldn't switch tenant: you're not a member.",
     );
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument();
   });
 
   it('shows the empty state instead of an empty table', async () => {

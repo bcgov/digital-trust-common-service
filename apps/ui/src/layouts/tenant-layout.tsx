@@ -1,10 +1,17 @@
-import { InlineAlert, Link } from '@bcgov/design-system-react-components';
+import {
+  AlertDialog,
+  Button,
+  InlineAlert,
+  Link,
+  Modal,
+} from '@bcgov/design-system-react-components';
 import { useTranslation } from 'react-i18next';
 import {
   Navigate,
   Outlet,
   useLocation,
   useMatch,
+  useNavigate,
   useParams,
 } from 'react-router';
 
@@ -24,6 +31,7 @@ export function TenantLayout() {
   const { t } = useTranslation();
   const { tenantId } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const logViewerUrl = getLogViewerSignInUrl();
   const isTenantDashboard = useMatch('/tenants/:tenantId') !== null;
   const isUsersPage = useMatch('/tenants/:tenantId/users') !== null;
@@ -53,6 +61,40 @@ export function TenantLayout() {
 
   if (redirectTo) {
     return <Navigate to={redirectTo} replace />;
+  }
+
+  const isSuspended =
+    tenant?.status === 'suspended' ||
+    (error instanceof ApiError && error.tenantStatus === 'suspended');
+  if (isSuspended) {
+    const close = () => {
+      void navigate('/tenants', { replace: true });
+    };
+
+    return (
+      <Modal
+        isOpen
+        isDismissable
+        onOpenChange={(open) => {
+          if (!open) close();
+        }}
+      >
+        <AlertDialog
+          variant="warning"
+          isCloseable={false}
+          role="alertdialog"
+          aria-label={t('tenant.suspendedTitle')}
+          title={t('tenant.suspendedTitle')}
+          buttons={[
+            <Button key="close" onPress={close}>
+              {t('common.close')}
+            </Button>,
+          ]}
+        >
+          <p>{t('tenant.suspendedBody')}</p>
+        </AlertDialog>
+      </Modal>
+    );
   }
 
   if (error) {

@@ -7,9 +7,36 @@ import type { components } from './types.gen';
 // Derived from the generated spec types so envelope changes surface as
 // compile errors here instead of drifting silently.
 type SpecErrorBody = components['schemas']['ErrorResponse'];
+type TenantStatus = components['schemas']['TenantStatus'];
 export type ApiErrorDetail = NonNullable<
   SpecErrorBody['error']['details']
 >[number];
+
+function isTenantStatus(status: unknown): status is TenantStatus {
+  return (
+    status === 'active' ||
+    status === 'pending_approval' ||
+    status === 'rejected' ||
+    status === 'suspended' ||
+    status === 'deactivated'
+  );
+}
+
+function getTenantStatus(body: unknown): TenantStatus | undefined {
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !('error' in body) ||
+    typeof body.error !== 'object' ||
+    body.error === null ||
+    !('tenant_status' in body.error)
+  ) {
+    return undefined;
+  }
+
+  const status = body.error.tenant_status;
+  return isTenantStatus(status) ? status : undefined;
+}
 
 /**
  * Normalized API error. The backend's `GlobalExceptionFilter` wraps errors
@@ -27,6 +54,7 @@ export class ApiError extends Error {
   public readonly status?: number;
   public readonly details?: ApiErrorDetail[];
   public readonly requestId?: string;
+  public readonly tenantStatus?: TenantStatus;
 
   public constructor(options: {
     code: string;
@@ -34,6 +62,7 @@ export class ApiError extends Error {
     status?: number;
     details?: ApiErrorDetail[];
     requestId?: string;
+    tenantStatus?: TenantStatus;
   }) {
     super(i18n.t(`errors.${options.code}`, { defaultValue: options.message }));
     this.name = 'ApiError';
@@ -41,6 +70,7 @@ export class ApiError extends Error {
     this.status = options.status;
     this.details = options.details;
     this.requestId = options.requestId;
+    this.tenantStatus = options.tenantStatus;
   }
 }
 
@@ -80,6 +110,7 @@ export function normalizeApiError(error: unknown): ApiError {
         status,
         details: body.error.details,
         requestId: body.error.request_id,
+        tenantStatus: getTenantStatus(body),
       });
     }
 

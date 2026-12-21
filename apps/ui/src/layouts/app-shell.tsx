@@ -228,9 +228,9 @@ export function AppShell() {
         <main
           id="main-content"
           tabIndex={-1}
-          className="flex min-w-0 flex-1 flex-col overflow-y-auto p-8"
+          className="flex flex-1 flex-col overflow-y-auto p-(--layout-padding-xlarge) min-w-0 bg-(--surface-color-background-light-gray)"
         >
-          <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col">
+          <div className="flex flex-1 flex-col mx-auto w-full max-w-7xl">
             <Outlet />
           </div>
         </main>

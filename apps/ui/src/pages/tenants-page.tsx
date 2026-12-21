@@ -1,4 +1,9 @@
-import { Button, TextField } from '@bcgov/design-system-react-components';
+import {
+  AlertDialog,
+  Button,
+  Modal,
+  TextField,
+} from '@bcgov/design-system-react-components';
 import { useState, type MouseEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useNavigate } from 'react-router';
@@ -53,6 +58,7 @@ export function TenantsPage() {
   const [creating, setCreating] = useState(false);
   const [tenantToEdit, setTenantToEdit] = useState<Tenant | null>(null);
   const [tenantToDelete, setTenantToDelete] = useState<Tenant | null>(null);
+  const [showSuspendedDialog, setShowSuspendedDialog] = useState(false);
   const [search, setSearch] = useState('');
   const memberships = own.data ?? [];
   const tenants: Tenant[] = canCreate ? (all.data?.data ?? []) : memberships;
@@ -75,13 +81,26 @@ export function TenantsPage() {
     tenant.id !== user?.tenantId &&
     memberships.some((membership) => membership.id === tenant.id);
   const openTenant = (tenant: Tenant) => {
+    if (tenant.status === 'suspended') {
+      setShowSuspendedDialog(true);
+      return;
+    }
     if (!tenant.id) return;
     const path = `/tenants/${tenant.id}`;
     if (switchesInto(tenant)) {
       // Push, so Back returns to the list.
-      void switchTo(tenant.id, { destinationPath: path, replace: false }).catch(
-        () => undefined,
-      );
+      void switchTo(tenant.id, {
+        destinationPath: path,
+        replace: false,
+      }).catch((error: unknown) => {
+        if (
+          error instanceof ApiError &&
+          error.code === 'TENANT_NOT_ACTIVE' &&
+          error.tenantStatus === 'suspended'
+        ) {
+          setShowSuspendedDialog(true);
+        }
+      });
     } else {
       void navigate(path);
     }
@@ -116,6 +135,24 @@ export function TenantsPage() {
           onClose={() => setTenantToDelete(null)}
         />
       )}
+      {showSuspendedDialog && (
+        <Modal isOpen isDismissable onOpenChange={setShowSuspendedDialog}>
+          <AlertDialog
+            variant="warning"
+            isCloseable={false}
+            role="alertdialog"
+            aria-label={t('tenant.suspendedTitle')}
+            title={t('tenant.suspendedTitle')}
+            buttons={[
+              <Button key="close" onPress={() => setShowSuspendedDialog(false)}>
+                {t('common.close')}
+              </Button>,
+            ]}
+          >
+            <p>{t('tenant.suspendedBody')}</p>
+          </AlertDialog>
+        </Modal>
+      )}
 
       {error ? (
         <LoadError
@@ -149,7 +186,7 @@ export function TenantsPage() {
             variant="record"
             className="table-fixed"
           >
-            <TableHeader>
+            <TableHeader className="bg-(--surface-color-background-light-gray)">
               <TableRow>
                 <TableHead>{t('tenants.fields.name')}</TableHead>
                 <TableHead>{t('tenants.fields.slug')}</TableHead>
@@ -178,7 +215,11 @@ export function TenantsPage() {
                       className="text-(--typography-color-primary) underline-offset-4 hover:underline"
                       onClick={(event) => {
                         // A modified click keeps its browser meaning.
-                        if (isPlainClick(event) && switchesInto(tenant)) {
+                        if (
+                          isPlainClick(event) &&
+                          (tenant.status === 'suspended' ||
+                            switchesInto(tenant))
+                        ) {
                           event.preventDefault();
                           openTenant(tenant);
                         }

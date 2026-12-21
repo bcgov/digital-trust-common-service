@@ -446,6 +446,8 @@
   "tenant": {
     "loadFailed": "Failed to load tenant.",
     "loadFailedWithReason": "Failed to load tenant: {{reason}}",
+    "suspendedBody": "L’accès à ce tenant a été désactivé.",
+    "suspendedTitle": "Tenant suspendu",
     "title": "Tenant",
     "viewingAnother": "Vous travaillez dans {{tenant}} en tant qu’administrateur de la plateforme. Votre tenant de connexion n’a pas changé."
   },
@@ -552,7 +554,7 @@
     "noMatch": "No tenants match “{{query}}”.",
     "search": "Search tenants",
     "subtitle": "Create and manage digital trust tenants.",
-    "subtitleMember": "Choose a tenant to work in.",
+    "subtitleMember": "Gérez vos tenants de confiance numérique.",
     "thisTenant": "tenant",
     "title": "Tenants",
     "updated": "Tenant {{name}} updated.",

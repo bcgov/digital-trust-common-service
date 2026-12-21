@@ -11,9 +11,7 @@ import { cn } from '@/lib/utils';
 type TableVariant = 'record';
 
 const RECORD = {
-  header:
-    'bg-(--surface-color-background-light-gray) [&_tr]:hover:bg-transparent',
-  body: '[&_tr:last-child]:border-b',
+  header: 'bg-(--surface-color-background-light-gray)',
   head: 'h-15 px-medium text-small-body font-normal text-black',
   cell: 'p-medium text-body',
 };
@@ -37,11 +35,14 @@ function Table({
     <TableVariantContext.Provider value={variant}>
       <div
         data-slot="table-container"
-        className="relative w-full overflow-x-auto"
+        className="relative w-full overflow-x-auto border rounded-(--layout-border-radius-large)"
       >
         <table
           data-slot="table"
-          className={cn('w-full caption-bottom text-sm', className)}
+          className={cn(
+            'w-full caption-bottom text-sm border-(--surface-color-border-default) bg-(--surface-color-background-white)',
+            className,
+          )}
           {...props}
         />
       </div>
@@ -63,7 +64,7 @@ function TableBody({ className, ...props }: React.ComponentProps<'tbody'>) {
   return (
     <tbody
       data-slot="table-body"
-      className={cn('[&_tr:last-child]:border-0', useRecord('body'), className)}
+      className={cn('[&_tr:last-child]:border-0', className)}
       {...props}
     />
   );

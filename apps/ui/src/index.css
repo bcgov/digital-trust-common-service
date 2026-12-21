@@ -212,15 +212,9 @@ header.bcds-header > .bcds-header--container {
   max-width: none;
 }
 
-/* Tenants table status tag. Figma draws `active` in gold-60 on gold-100,
-   which is not one of the BCDS Tag colours. It is a label, not a
-   selectable chip, so it keeps the default cursor. (0,3,0) vs (0,2,0). */
+/* Tenant status tags are labels, not selectable chips. */
 .tenant-status-tag .bcds-react-aria-Tag.small {
   cursor: default;
-}
-.tenant-status-tag--active .bcds-react-aria-Tag.grey {
-  background-color: var(--theme-gold-60);
-  border-color: var(--theme-gold-100);
 }
 
 /* BCDS bundles its own react-aria, so its Link cannot route through

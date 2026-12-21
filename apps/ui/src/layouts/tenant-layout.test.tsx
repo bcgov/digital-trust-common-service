@@ -1,9 +1,11 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse } from 'msw';
 import { describe, expect, it, vi } from 'vitest';
 
 import { API_BASE_PATH } from '@/lib/api/constants';
 import { createMockAuthClient, MOCK_AUTH_TENANTS } from '@/lib/auth/mock-auth';
+import { mockTenants } from '@/mocks/handlers';
 import { server } from '@/mocks/server';
 import { renderWithAuth } from '@/test/render-with-auth';
 
@@ -23,6 +25,7 @@ const routes = [
       { path: 'connections', element: <p>connections content</p> },
     ],
   },
+  { path: '/tenants', element: <p>tenant list content</p> },
 ];
 
 const activeTenantId = MOCK_AUTH_TENANTS[0]?.id ?? '';
@@ -113,7 +116,8 @@ describe('TenantLayout', () => {
     ).not.toBeInTheDocument();
   });
 
-  it('shows a clear access-denied state for a suspended tenant', async () => {
+  it('shows a warning dialog for a suspended tenant and returns to the list', async () => {
+    const user = userEvent.setup();
     server.use(
       http.get(`${API_BASE_PATH}/tenants/:id`, () =>
         HttpResponse.json(
@@ -121,6 +125,64 @@ describe('TenantLayout', () => {
             error: {
               code: 'TENANT_NOT_ACTIVE',
               message: 'Tenant is suspended and cannot perform this action',
+              tenant_status: 'suspended',
+            },
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+    const client = createMockAuthClient();
+    await client.login();
+    renderWithAuth(routes, {
+      client,
+      initialEntries: [`/tenants/${activeTenantId}`],
+    });
+
+    const dialog = await screen.findByRole('alertdialog', {
+      name: 'Tenant suspended',
+    });
+    expect(
+      within(dialog).getByText('Access to this tenant has been deactivated.'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getAllByRole('button')).toHaveLength(1);
+    expect(screen.queryByText('overview content')).not.toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
+
+    expect(await screen.findByText('tenant list content')).toBeInTheDocument();
+  });
+
+  it('shows a warning dialog when the tenant response is suspended', async () => {
+    const suspendedTenant = mockTenants[0];
+    if (!suspendedTenant) throw new Error('missing mock tenant');
+    server.use(
+      http.get(`${API_BASE_PATH}/tenants/:id`, () =>
+        HttpResponse.json({ ...suspendedTenant, status: 'suspended' }),
+      ),
+    );
+    const client = createMockAuthClient();
+    await client.login();
+    renderWithAuth(routes, {
+      client,
+      initialEntries: [`/tenants/${activeTenantId}`],
+    });
+
+    expect(
+      await screen.findByRole('alertdialog', { name: 'Tenant suspended' }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('overview content')).not.toBeInTheDocument();
+  });
+
+  it('does not label a deactivated tenant as suspended', async () => {
+    server.use(
+      http.get(`${API_BASE_PATH}/tenants/:id`, () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: 'TENANT_NOT_ACTIVE',
+              message: 'Tenant is deactivated and cannot perform this action',
+              tenant_status: 'deactivated',
             },
           },
           { status: 403 },
@@ -136,13 +198,11 @@ describe('TenantLayout', () => {
 
     expect(
       await screen.findByText(
-        'Tenant is suspended and cannot perform this action',
+        'Tenant is deactivated and cannot perform this action',
       ),
     ).toBeInTheDocument();
     expect(
-      screen.getByRole('heading', { level: 1, name: 'Tenant' }),
-    ).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-    expect(screen.queryByText('overview content')).not.toBeInTheDocument();
+      screen.queryByRole('alertdialog', { name: 'Tenant suspended' }),
+    ).not.toBeInTheDocument();
   });
 });
