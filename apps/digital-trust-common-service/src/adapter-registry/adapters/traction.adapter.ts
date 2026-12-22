@@ -19,8 +19,8 @@ import {
   PresentationRequest,
   PublishRevocationsRequest,
   PublishRevocationsResult,
-  PublishRevocationsStatus,
   RevocationEntry,
+  RevocationError,
   RevocationResult,
   SupportedFormats,
   SubmissionRejectedError,
@@ -42,6 +42,10 @@ import {
   mapTractionPresentation,
   TractionPresentationRecord,
 } from '../../connector/connectors/traction/traction-presentation';
+import {
+  classifyRevocationRejection,
+  toEntryOutcome,
+} from '../../connector/connectors/traction/traction-revocation';
 import { TractionTokenManager } from '../../connector/connectors/traction/traction-token-manager.service';
 import { AdapterRegistry } from '../adapter-registry.service';
 
@@ -520,18 +524,22 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
     context: ConnectorContext,
     request: PublishRevocationsRequest,
   ): Promise<PublishRevocationsResult> {
-    if (request.entries.length === 0) {
-      return { status: PublishRevocationsStatus.PUBLISHED, published: {} };
-    }
-
     const token = await this.tokenManager.getToken(context);
     const headers = { Authorization: `Bearer ${token}` };
 
     try {
       const marked: RevocationEntry[] = [];
+      const rejections = new Map<RevocationEntry, RevocationError>();
       for (const entry of request.entries) {
-        if (await this.markRevocationPending(context, headers, entry)) {
+        const result = await this.markRevocationPending(
+          context,
+          headers,
+          entry,
+        );
+        if (result.kind === 'marked') {
           marked.push(entry);
+        } else {
+          rejections.set(entry, result.error);
         }
       }
 
@@ -565,6 +573,7 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
         headers,
         request.entries,
         claimedPublished,
+        rejections,
       );
     } catch (error) {
       throw this.mapHttpError(error, context, {
@@ -577,14 +586,17 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
    * Queues one revocation in ACA-Py without publishing it. `notify` is always
    * sent explicitly: ACA-Py otherwise falls back to the agent's
    * `revocation.notify` setting and rejects `notify` without a connection.
-   * Returns false when Traction rejects this entry (e.g. an unknown registry)
-   * so one bad credential does not block the rest of the batch.
+   * Returns `rejected` when Traction refuses this entry (e.g. an unknown
+   * registry) so one bad credential does not block the rest of the batch.
    */
   private async markRevocationPending(
     context: ConnectorContext,
     headers: Readonly<Record<string, string>>,
     entry: RevocationEntry,
-  ): Promise<boolean> {
+  ): Promise<
+    | { readonly kind: 'marked' }
+    | { readonly kind: 'rejected'; readonly error: RevocationError }
+  > {
     const notify = entry.notifyConnectionId !== undefined;
 
     try {
@@ -609,7 +621,7 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
         },
         false,
       );
-      return true;
+      return { kind: 'marked' };
     } catch (error) {
       const mapped = this.mapHttpError(error, context, {
         treatAuthAsUnavailable: true,
@@ -618,10 +630,14 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
         mapped instanceof ValidationError ||
         mapped instanceof BackendNotFoundError
       ) {
+        const reason = axios.isAxiosError(error)
+          ? `${error.response?.statusText ?? ''} ${String(error.response?.data ?? '')}`
+          : mapped.message;
+        const rejection = classifyRevocationRejection(reason);
         this.logger.warn(
-          `Traction rejected revocation of ${entry.statusListId}#${entry.index} on connector ${context.connectorId}: ${mapped.message}`,
+          `Traction rejected revocation of ${entry.statusListId}#${entry.index} on connector ${context.connectorId}: ${rejection.code} - ${reason}`,
         );
-        return false;
+        return { kind: 'rejected', error: rejection };
       }
       throw mapped;
     }
@@ -648,9 +664,10 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
     headers: Readonly<Record<string, string>>,
     entries: readonly RevocationEntry[],
     claimedPublished: Readonly<Record<string, readonly string[]>>,
+    rejections: ReadonlyMap<RevocationEntry, RevocationError>,
   ): Promise<PublishRevocationsResult> {
     const recordCandidates = new Map<string, Set<string>>();
-    let hasPendingEndorsement = false;
+    const awaitingLedger = new Set<RevocationEntry>();
 
     for (const entry of entries) {
       const wasClaimed =
@@ -672,8 +689,9 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
             recordCandidates.get(entry.statusListId) ?? new Set<string>();
           candidates.add(entry.index);
           recordCandidates.set(entry.statusListId, candidates);
+          awaitingLedger.add(entry);
         } else if (wasClaimed) {
-          hasPendingEndorsement = true;
+          awaitingLedger.add(entry);
         }
       } catch (error) {
         const mapped = this.mapHttpError(error, context, {
@@ -685,29 +703,25 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
       }
     }
 
-    const { confirmed, hasUnconfirmedCandidates } =
-      await this.confirmLedgerFinality(context, headers, recordCandidates);
+    const confirmed = await this.confirmLedgerFinality(
+      context,
+      headers,
+      recordCandidates,
+    );
 
-    if (
-      (hasPendingEndorsement || hasUnconfirmedCandidates) &&
-      Object.keys(confirmed).length === 0
-    ) {
-      return { status: PublishRevocationsStatus.PENDING, published: {} };
-    }
-
-    return { status: PublishRevocationsStatus.PUBLISHED, published: confirmed };
+    return {
+      outcomes: entries.map((entry) =>
+        toEntryOutcome(entry, { confirmed, awaitingLedger, rejections }),
+      ),
+    };
   }
 
   private async confirmLedgerFinality(
     context: ConnectorContext,
     headers: Readonly<Record<string, string>>,
     recordCandidates: ReadonlyMap<string, ReadonlySet<string>>,
-  ): Promise<{
-    confirmed: Record<string, string[]>;
-    hasUnconfirmedCandidates: boolean;
-  }> {
+  ): Promise<Record<string, string[]>> {
     const confirmed: Record<string, string[]> = {};
-    let hasUnconfirmedCandidates = false;
 
     for (const [statusListId, indices] of recordCandidates.entries()) {
       try {
@@ -727,9 +741,6 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
         if (ledgerConfirmed.length > 0) {
           confirmed[statusListId] = ledgerConfirmed;
         }
-        if (ledgerConfirmed.length !== indices.size) {
-          hasUnconfirmedCandidates = true;
-        }
       } catch (error) {
         const mapped = this.mapHttpError(error, context, {
           treatAuthAsUnavailable: true,
@@ -737,11 +748,10 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
         this.logger.warn(
           `Failed to verify ledger finality for revocation registry ${statusListId} on connector ${context.connectorId}: ${mapped.message}`,
         );
-        hasUnconfirmedCandidates = true;
       }
     }
 
-    return { confirmed, hasUnconfirmedCandidates };
+    return confirmed;
   }
 
   private parseLedgerRevokedIndices(

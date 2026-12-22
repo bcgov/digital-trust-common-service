@@ -3,7 +3,7 @@ import {
   CredentialFormat,
   ConnectionState,
   ConnectorUnavailableError,
-  PublishRevocationsStatus,
+  EntryOutcome,
   SubmissionRejectedError,
   TimeoutError,
   ValidationError,
@@ -1141,15 +1141,16 @@ describe('TractionAdapter', () => {
         Promise.resolve({ data: handler(config) }),
       );
     };
-
-    it('does not call Traction when there are no entries', async () => {
-      await expect(
-        adapter.publishRevocations(context, { entries: [] }),
-      ).resolves.toEqual({
-        status: PublishRevocationsStatus.PUBLISHED,
-        published: {},
-      });
-      expect(mockRequest).not.toHaveBeenCalled();
+    const outcomesOf = (
+      ...expected: readonly [string, string, EntryOutcome['kind']][]
+    ): unknown => ({
+      outcomes: expected.map(
+        ([statusListId, index, kind]): unknown =>
+          expect.objectContaining({
+            entry: expect.objectContaining({ statusListId, index }) as unknown,
+            kind,
+          }) as unknown,
+      ),
     });
 
     it('queues each entry with an explicit notify flag, then publishes only those entries', async () => {
@@ -1232,10 +1233,13 @@ describe('TractionAdapter', () => {
         false,
       );
       expect(mockRequest).toHaveBeenCalledTimes(9);
-      expect(result).toEqual({
-        status: PublishRevocationsStatus.PUBLISHED,
-        published: { 'rev-reg-1': ['1', '2'], 'rev-reg-2': ['3'] },
-      });
+      expect(result).toEqual(
+        outcomesOf(
+          ['rev-reg-1', '1', 'published'],
+          ['rev-reg-1', '2', 'published'],
+          ['rev-reg-2', '3', 'published'],
+        ),
+      );
     });
 
     it('skips entries Traction rejects and publishes the rest', async () => {
@@ -1243,7 +1247,14 @@ describe('TractionAdapter', () => {
         (config: RequestConfig & { params?: { rev_reg_id?: string } }) => {
           const data = config.data as { rev_reg_id?: string } | undefined;
           if (config.url === revokeUrl && data?.rev_reg_id === 'unknown') {
-            return Promise.reject(axiosError(400));
+            return Promise.reject(
+              Object.assign(axiosError(400), {
+                response: {
+                  status: 400,
+                  data: '400: No revocation registry record found for id unknown',
+                },
+              }),
+            );
           }
           if (config.url === recordUrl) {
             return Promise.resolve({
@@ -1285,9 +1296,14 @@ describe('TractionAdapter', () => {
         }),
         false,
       );
-      expect(result).toEqual({
-        status: PublishRevocationsStatus.PUBLISHED,
-        published: { 'rev-reg-1': ['1'] },
+      expect(result).toEqual(
+        outcomesOf(
+          ['unknown', '9', 'rejected'],
+          ['rev-reg-1', '1', 'published'],
+        ),
+      );
+      expect(result.outcomes[0]).toMatchObject({
+        error: { code: 'REVOCATION_REGISTRY_NOT_FOUND' },
       });
     });
 
@@ -1351,10 +1367,12 @@ describe('TractionAdapter', () => {
             { statusListId: 'unknown', index: '9' },
           ],
         }),
-      ).resolves.toEqual({
-        status: PublishRevocationsStatus.PUBLISHED,
-        published: { 'rev-reg-1': ['7'] },
-      });
+      ).resolves.toEqual(
+        outcomesOf(
+          ['rev-reg-1', '7', 'published'],
+          ['unknown', '9', 'rejected'],
+        ),
+      );
       expect(mockRequest).not.toHaveBeenCalledWith(
         expect.objectContaining({ url: publishUrl }),
         false,
@@ -1376,10 +1394,7 @@ describe('TractionAdapter', () => {
         adapter.publishRevocations(context, {
           entries: [{ statusListId: 'rev-reg-1', index: '1' }],
         }),
-      ).resolves.toEqual({
-        status: PublishRevocationsStatus.PENDING,
-        published: {},
-      });
+      ).resolves.toEqual(outcomesOf(['rev-reg-1', '1', 'pending']));
     });
 
     it('preserves confirmed entries when a credential-record lookup fails for another entry', async () => {
@@ -1412,10 +1427,12 @@ describe('TractionAdapter', () => {
             { statusListId: 'rev-reg-1', index: '2' },
           ],
         }),
-      ).resolves.toEqual({
-        status: PublishRevocationsStatus.PUBLISHED,
-        published: { 'rev-reg-1': ['1'] },
-      });
+      ).resolves.toEqual(
+        outcomesOf(
+          ['rev-reg-1', '1', 'published'],
+          ['rev-reg-1', '2', 'unpublished'],
+        ),
+      );
     });
 
     it('reports entries an earlier attempt already published, using their revocation record', async () => {
@@ -1450,10 +1467,12 @@ describe('TractionAdapter', () => {
         params: { rev_reg_id: 'rev-reg-1', cred_rev_id: '1' },
         maxRedirects: 0,
       });
-      expect(result).toEqual({
-        status: PublishRevocationsStatus.PUBLISHED,
-        published: { 'rev-reg-1': ['1'] },
-      });
+      expect(result).toEqual(
+        outcomesOf(
+          ['rev-reg-1', '1', 'published'],
+          ['rev-reg-1', '2', 'unpublished'],
+        ),
+      );
     });
 
     it('returns pending when credential-record is revoked but ledger finality is not confirmed yet', async () => {
@@ -1474,10 +1493,7 @@ describe('TractionAdapter', () => {
         adapter.publishRevocations(context, {
           entries: [{ statusListId: 'rev-reg-1', index: '1' }],
         }),
-      ).resolves.toEqual({
-        status: PublishRevocationsStatus.PENDING,
-        published: {},
-      });
+      ).resolves.toEqual(outcomesOf(['rev-reg-1', '1', 'pending']));
     });
 
     it('throws ValidationError when Traction returns a malformed publish response', async () => {

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 
-import { AdapterError, PublishRevocationsStatus } from '@app/credential-ports';
+import { AdapterError } from '@app/credential-ports';
+import type { RevocationEntry } from '@app/credential-ports';
 import {
   ConflictException,
   InternalServerErrorException,
@@ -22,8 +23,8 @@ import { Operation } from '../operation/operation.entity';
 import { OperationService } from '../operation/operation.service';
 
 import {
-  assertNever,
   buildPublishRevocationsOperationRequest,
+  deriveBatchStatus,
   planCredentialRevocationPublish,
   PUBLISHABLE_CREDENTIAL_FORMATS,
   resolvePublishStatus,
@@ -35,6 +36,7 @@ import type {
   PublishExecutionSummary,
   PublishRevocationsFilter,
   PublishTarget,
+  PublishTargetEntry,
   TargetPublishOutcome,
 } from './credential-revocation-publish.pure';
 import {
@@ -314,36 +316,28 @@ export class CredentialRevocationPublishService {
         { connectorId: target.connectorId },
       );
 
-      const publishResult = await adapter.publishRevocations(context, {
-        entries: target.entries.map(
-          ({ statusListId, index, notifyConnectionId }) => ({
-            statusListId,
-            index,
-            ...(notifyConnectionId === undefined ? {} : { notifyConnectionId }),
-          }),
-        ),
+      const toPortEntry = ({
+        statusListId,
+        index,
+        notifyConnectionId,
+      }: PublishTargetEntry): RevocationEntry => ({
+        statusListId,
+        index,
+        ...(notifyConnectionId === undefined ? {} : { notifyConnectionId }),
+      });
+      const [first, ...rest] = target.entries;
+      const { outcomes } = await adapter.publishRevocations(context, {
+        entries: [toPortEntry(first), ...rest.map(toPortEntry)],
       });
 
-      switch (publishResult.status) {
-        case PublishRevocationsStatus.PUBLISHED: {
-          const outcome = resolveTargetPublishOutcome(
-            target,
-            publishResult.published,
-          );
-          await this.markRevoked(tenantId, outcome.revokedCredentialIds);
-          return outcome;
-        }
-        case PublishRevocationsStatus.PENDING:
-          this.logger.warn(
-            `Connector ${target.connectorId} deferred revocation publishing for tenant ${tenantId}; asynchronous publishing is not supported yet`,
-          );
-          return failed(
-            'ASYNC_PUBLISH_UNSUPPORTED',
-            'Connector deferred publishing, which is not supported',
-          );
-        default:
-          return assertNever(publishResult);
+      if (deriveBatchStatus(outcomes) === 'pending') {
+        this.logger.warn(
+          `Connector ${target.connectorId} deferred revocation publishing for tenant ${tenantId}; asynchronous publishing is not supported yet`,
+        );
       }
+      const outcome = resolveTargetPublishOutcome(target, outcomes);
+      await this.markRevoked(tenantId, outcome.revokedCredentialIds);
+      return outcome;
     } catch (error) {
       if (error instanceof AdapterError) {
         this.logger.warn(
