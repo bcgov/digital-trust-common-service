@@ -632,6 +632,75 @@ describe('Credential revocation publish (e2e)', () => {
     expect((await reload(credential)).state).toBe(CredentialState.REVOKED);
   });
 
+  it('reports the specific reason for an entry Traction rejects while publishing the rest', async () => {
+    const good = await seedIssuedCredential(primaryFixture, {
+      revRegId: 'rev-reg-1',
+      credRevId: '8',
+    });
+    const bad = await seedIssuedCredential(primaryFixture, {
+      revRegId: 'rev-reg-missing',
+      credRevId: '9',
+    });
+    await markForRevocation(primaryFixture.tenant.id, [good, bad]);
+    backendRequest.mockImplementation((config) => {
+      const data = config.data as Partial<RevokeRequestBody> | undefined;
+      if (
+        config.url.endsWith('/anoncreds/revocation/revoke') &&
+        data?.rev_reg_id === 'rev-reg-missing'
+      ) {
+        return Promise.reject(
+          Object.assign(new Error('Bad Request'), {
+            isAxiosError: true,
+            response: {
+              status: 400,
+              statusText: 'Bad Request',
+              data: '400: No revocation registry record found for id rev-reg-missing',
+            },
+          }),
+        );
+      }
+      if (config.url.endsWith('/publish-revocations')) {
+        return Promise.resolve({
+          data: { rrid2crid: { 'rev-reg-1': ['8'] } },
+        });
+      }
+      if (config.url.endsWith('/credential-record')) {
+        const { rev_reg_id } = config.params as { rev_reg_id: string };
+        return Promise.resolve({
+          data: {
+            result: { state: rev_reg_id === 'rev-reg-1' ? 'revoked' : 'x' },
+          },
+        });
+      }
+      if (extractRegistryFromIndyRecsUrl(config.url) === 'rev-reg-1') {
+        return Promise.resolve({
+          data: { rev_reg_delta: { value: { revoked: ['8'] } } },
+        });
+      }
+      return Promise.resolve({ data: {} });
+    });
+
+    const response = await request(app.getHttpServer())
+      .post(publishPath(primaryFixture.tenant.id))
+      .send({})
+      .expect(200);
+
+    expect(response.body).toMatchObject({
+      result: {
+        published: { 'rev-reg-1': ['8'] },
+        publishedCount: 1,
+        failures: [
+          expect.objectContaining({
+            code: 'REVOCATION_REGISTRY_NOT_FOUND',
+            credentialIds: [bad.id],
+          }),
+        ],
+      },
+    });
+    expect((await reload(good)).state).toBe(CredentialState.REVOKED);
+    expect((await reload(bad)).state).toBe(CredentialState.ISSUED);
+  });
+
   it('keeps credentials pending when record state is revoked but ledger finality is missing', async () => {
     const credential = await seedIssuedCredential(primaryFixture, {
       revRegId: 'rev-reg-1',

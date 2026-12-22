@@ -193,10 +193,19 @@ describe('credential-revocation-publish pure core', () => {
       ['partial', ['published', 'pending']],
       ['pending', ['pending', 'unpublished']],
       ['unpublished', ['unpublished']],
+      ['partial', ['published', 'rejected']],
+      ['pending', ['pending', 'rejected']],
+      ['unpublished', ['rejected', 'rejected']],
     ] as const)('derives %s from %j', (expected, kinds) => {
-      expect(deriveBatchStatus(kinds.map((kind) => ({ entry, kind })))).toBe(
-        expected,
-      );
+      expect(
+        deriveBatchStatus(
+          kinds.map((kind): EntryOutcome =>
+            kind === 'rejected'
+              ? { entry, kind, error: new RevocationRejectedError() }
+              : { entry, kind },
+          ),
+        ),
+      ).toBe(expected);
     });
   });
 
