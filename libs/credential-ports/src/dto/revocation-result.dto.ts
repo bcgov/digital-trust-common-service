@@ -1,3 +1,5 @@
+import type { RevocationError } from '../errors/revocation-error';
+
 // Agent-agnostic credential revocation result.
 export type RevocationResult =
   | {
@@ -30,32 +32,23 @@ export interface RevocationEntry {
  * of what to revoke; adapters must not publish anything outside `entries`.
  */
 export interface PublishRevocationsRequest {
-  readonly entries: readonly RevocationEntry[];
+  readonly entries: readonly [RevocationEntry, ...RevocationEntry[]];
 }
 
 /**
- * `published` maps a status-list identifier (an AnonCreds revocation
- * registry ID, or a Token Status List ID/URI for SD-JWT VC and mDL) to the
- * entry indices now revoked on it, including requested entries that an
- * earlier attempt had already published. Requested entries missing from
- * `published` were not revoked.
+ * What happened to one requested entry.
  *
- * `pending` means the agent accepted the write but ledger registration has
- * not finished yet (e.g. endorser flows or Credo's `wait` state); `jobId`,
- * when present, identifies the agent-side job to track.
+ * - `published`: revoked on its status list, including by an earlier attempt.
+ * - `pending`: the agent accepted the write but ledger registration has not
+ *   finished (e.g. endorser flows or Credo's `wait` state).
+ * - `unpublished`: not revoked, with no known reason; retry.
+ * - `rejected`: not revoked because the agent refused it.
  */
-export enum PublishRevocationsStatus {
-  PUBLISHED = 'published',
-  PENDING = 'pending',
-}
+export type EntryOutcome = { readonly entry: RevocationEntry } & (
+  | { readonly kind: 'published' | 'pending' | 'unpublished' }
+  | { readonly kind: 'rejected'; readonly error: RevocationError }
+);
 
-export type PublishRevocationsResult =
-  | {
-      readonly status: PublishRevocationsStatus.PUBLISHED;
-      readonly published: Readonly<Record<string, readonly string[]>>;
-    }
-  | {
-      readonly status: PublishRevocationsStatus.PENDING;
-      readonly published: Readonly<Record<string, readonly string[]>>;
-      readonly jobId?: string;
-    };
+export interface PublishRevocationsResult {
+  readonly outcomes: readonly EntryOutcome[];
+}

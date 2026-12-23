@@ -400,6 +400,24 @@ unpublished credential IDs in failure details. Credentials that cannot be
 published because they have no revocation identifiers also fail with explicit
 per-credential diagnostics and are not sent to Traction.
 
+Each entry of the operation result's `failures` has a `code`. When ACA-Py
+refuses one credential, the rest of the batch still publishes and that
+credential is reported with a backend-neutral revocation code:
+
+| Code | Meaning |
+| --- | --- |
+| `REVOCATION_REGISTRY_NOT_FOUND` | Revocation registry or status list is unknown |
+| `REVOCATION_LIST_NOT_FOUND` | Registry has no revocation list |
+| `REVOCATION_NOT_SUPPORTED` | Credential cannot be revoked |
+| `REVOCATION_REQUEST_INVALID` | The request sent to the connector was invalid |
+| `REVOCATION_REJECTED` | Refused for any other reason |
+| `REVOCATION_IDENTIFIERS_MISSING` | No status list entry recorded yet; retry |
+| `REVOCATION_NOT_PUBLISHED` | Not confirmed as published; retry |
+| `ASYNC_PUBLISH_UNSUPPORTED` | Ledger write was deferred by the connector |
+
+Connector outages and timeouts fail the whole target with codes such as
+`CONNECTOR_UNAVAILABLE` or `TIMEOUT`.
+
 Traction/ACA-Py holder notifications are requested explicitly per credential:
 when the credential has an associated connection, the adapter sends
 `notify: true` with `connection_id` and `notify_version: 'v1_0'`; otherwise it

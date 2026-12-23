@@ -31,8 +31,8 @@ export type {
   Invitation,
   InvitationOptions,
 } from './dto/connection.dto';
-export { PublishRevocationsStatus } from './dto/revocation-result.dto';
 export type {
+  EntryOutcome,
   PublishRevocationsRequest,
   PublishRevocationsResult,
   RevocationEntry,
@@ -53,6 +53,15 @@ export {
   TimeoutError,
   ValidationError,
 } from './errors/adapter-error';
+export {
+  RevocationError,
+  RevocationListNotFoundError,
+  RevocationNotSupportedError,
+  RevocationRegistryNotFoundError,
+  RevocationRejectedError,
+  RevocationRequestInvalidError,
+} from './errors/revocation-error';
+export type { RevocationErrorCode } from './errors/revocation-error';
 
 // Validators
 export {

@@ -1,5 +1,5 @@
 import { CredentialFormat } from '@app/credential-ports';
-import type { RevocationEntry } from '@app/credential-ports';
+import type { EntryOutcome, RevocationEntry } from '@app/credential-ports';
 
 import { API_BASE_PATH } from '../common/constants/api-version.constants';
 import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
@@ -53,6 +53,15 @@ export enum TargetPublishStatus {
   FAILED = 'failed',
 }
 
+// Derived from entry outcomes; never stored.
+export type BatchStatus = 'published' | 'partial' | 'pending' | 'unpublished';
+
+export interface UnpublishedEntries {
+  readonly code: string;
+  readonly message: string;
+  readonly credentialIds: readonly string[];
+}
+
 export type TargetPublishOutcome =
   | {
       readonly status: TargetPublishStatus.PUBLISHED;
@@ -60,7 +69,7 @@ export type TargetPublishOutcome =
       readonly format: CredentialFormat;
       readonly published: Readonly<Record<string, readonly string[]>>;
       readonly revokedCredentialIds: readonly string[];
-      readonly unpublishedCredentialIds: readonly string[];
+      readonly unpublished: readonly UnpublishedEntries[];
     }
   | {
       readonly status: TargetPublishStatus.FAILED;
@@ -228,31 +237,91 @@ export const planCredentialRevocationPublish = (
   return { targets: plannedTargets, failures };
 };
 
+export const deriveBatchStatus = (
+  outcomes: readonly EntryOutcome[],
+): BatchStatus => {
+  const published = outcomes.filter(({ kind }) => kind === 'published').length;
+  if (published > 0) {
+    return published === outcomes.length ? 'published' : 'partial';
+  }
+  return outcomes.some(({ kind }) => kind === 'pending')
+    ? 'pending'
+    : 'unpublished';
+};
+
+const NOT_PUBLISHED = {
+  code: 'REVOCATION_NOT_PUBLISHED',
+  message: 'Connector did not publish these revocations',
+} as const;
+
+const DEFERRED = {
+  code: 'ASYNC_PUBLISH_UNSUPPORTED',
+  message: 'Connector deferred publishing, which is not supported',
+} as const;
+
+/** Classifies an entry from its own outcome only, never from its batch. */
+const toEntryFailure = (
+  outcome: EntryOutcome | undefined,
+): { readonly code: string; readonly message: string } | null => {
+  switch (outcome?.kind) {
+    case 'published':
+      return null;
+    case 'rejected':
+      return { code: outcome.error.code, message: outcome.error.message };
+    case 'pending':
+      return DEFERRED;
+    case 'unpublished':
+    case undefined:
+      return NOT_PUBLISHED;
+    default:
+      return assertNever(outcome);
+  }
+};
+
+const entryKey = ({ statusListId, index }: RevocationEntry): string =>
+  JSON.stringify([statusListId, index]);
+
 /**
- * Splits a target's entries by whether the connector reported them as
- * published, and restricts the published map to the requested entries.
+ * Matches the connector's outcomes to the requested entries, ignoring any that
+ * were not requested, and groups the unpublished ones by failure code.
  */
 export const resolveTargetPublishOutcome = (
   target: PublishTarget,
-  published: Readonly<Record<string, readonly string[]>>,
+  outcomes: readonly EntryOutcome[],
 ): Extract<TargetPublishOutcome, { status: TargetPublishStatus.PUBLISHED }> => {
-  const isPublished = (entry: PublishTargetEntry): boolean =>
-    published[entry.statusListId]?.includes(entry.index) ?? false;
-  const publishedEntries = target.entries.filter(isPublished);
-  const requestedPublished: Record<string, string[]> = {};
+  const byKey = new Map(
+    outcomes.map((outcome) => [entryKey(outcome.entry), outcome]),
+  );
+  const resolved = target.entries.map((entry) => ({
+    entry,
+    failure: toEntryFailure(byKey.get(entryKey(entry))),
+  }));
+  const publishedEntries = resolved
+    .filter(({ failure }) => failure === null)
+    .map(({ entry }) => entry);
+  const published: Record<string, string[]> = {};
   for (const entry of publishedEntries) {
-    (requestedPublished[entry.statusListId] ??= []).push(entry.index);
+    (published[entry.statusListId] ??= []).push(entry.index);
   }
+  const failuresByCode = new Map(
+    resolved.flatMap(({ failure }) =>
+      failure === null ? [] : [[failure.code, failure] as const],
+    ),
+  );
 
   return {
     status: TargetPublishStatus.PUBLISHED,
     connectorId: target.connectorId,
     format: target.format,
-    published: requestedPublished,
+    published,
     revokedCredentialIds: publishedEntries.map((entry) => entry.credentialId),
-    unpublishedCredentialIds: target.entries
-      .filter((entry) => !isPublished(entry))
-      .map((entry) => entry.credentialId),
+    unpublished: [...failuresByCode.values()].map(({ code, message }) => ({
+      code,
+      message,
+      credentialIds: resolved
+        .filter(({ failure }) => failure?.code === code)
+        .map(({ entry }) => entry.credentialId),
+    })),
   };
 };
 
@@ -286,17 +355,11 @@ const toOutcomeFailures = (
     ];
   }
 
-  return outcome.unpublishedCredentialIds.length > 0
-    ? [
-        {
-          code: 'REVOCATION_NOT_PUBLISHED',
-          message: 'Connector did not publish these revocations',
-          credentialIds: outcome.unpublishedCredentialIds,
-          connectorId: outcome.connectorId,
-          format: outcome.format,
-        },
-      ]
-    : [];
+  return outcome.unpublished.map((failure) => ({
+    ...failure,
+    connectorId: outcome.connectorId,
+    format: outcome.format,
+  }));
 };
 
 export const summarizePublishOutcomes = (

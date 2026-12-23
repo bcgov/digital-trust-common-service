@@ -32,8 +32,8 @@ export abstract class RevocationPort {
 
   /**
    * Revokes the requested entries and publishes them to their status lists.
-   * Resolves with the entries now published; requested entries missing from
-   * the result were not revoked and should be retried.
+   * Resolves with one outcome per requested entry; per-entry refusals are
+   * `rejected` outcomes, not rejections of the promise.
    * May reject with ConnectorUnavailableError, TimeoutError, or ValidationError.
    */
   public abstract publishRevocations(

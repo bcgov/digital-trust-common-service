@@ -1,4 +1,8 @@
-import { CredentialFormat } from '@app/credential-ports';
+import {
+  CredentialFormat,
+  RevocationRejectedError,
+} from '@app/credential-ports';
+import type { EntryOutcome } from '@app/credential-ports';
 
 import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
@@ -6,6 +10,7 @@ import { OperationState } from '../operation/operation.entity';
 
 import {
   buildPublishRevocationsOperationRequest,
+  deriveBatchStatus,
   normalizePublishRevocationsFilter,
   planCredentialRevocationPublish,
   resolvePublishStatus,
@@ -180,6 +185,30 @@ describe('credential-revocation-publish pure core', () => {
     });
   });
 
+  describe('deriveBatchStatus', () => {
+    const entry = { statusListId: 'rev-reg-1', index: '1' };
+
+    it.each([
+      ['published', ['published', 'published']],
+      ['partial', ['published', 'pending']],
+      ['pending', ['pending', 'unpublished']],
+      ['unpublished', ['unpublished']],
+      ['partial', ['published', 'rejected']],
+      ['pending', ['pending', 'rejected']],
+      ['unpublished', ['rejected', 'rejected']],
+    ] as const)('derives %s from %j', (expected, kinds) => {
+      expect(
+        deriveBatchStatus(
+          kinds.map((kind): EntryOutcome =>
+            kind === 'rejected'
+              ? { entry, kind, error: new RevocationRejectedError() }
+              : { entry, kind },
+          ),
+        ),
+      ).toBe(expected);
+    });
+  });
+
   describe('resolveTargetPublishOutcome', () => {
     const target: PublishTarget = {
       connectorId,
@@ -187,23 +216,90 @@ describe('credential-revocation-publish pure core', () => {
       entries: [
         { credentialId: 'cred-1', statusListId: 'rev-reg-1', index: '1' },
         { credentialId: 'cred-2', statusListId: 'rev-reg-1', index: '2' },
+        { credentialId: 'cred-3', statusListId: 'rev-reg-1', index: '3' },
       ],
     };
+    const published = (statusListId: string, index: string): EntryOutcome => ({
+      entry: { statusListId, index },
+      kind: 'published',
+    });
+    const other = (
+      index: string,
+      kind: 'pending' | 'unpublished',
+    ): EntryOutcome => ({
+      entry: { statusListId: 'rev-reg-1', index },
+      kind,
+    });
+    const rejected = (index: string): EntryOutcome => ({
+      entry: { statusListId: 'rev-reg-1', index },
+      kind: 'rejected',
+      error: new RevocationRejectedError(),
+    });
 
     it('maps published entries back to credentials and ignores unrequested ones', () => {
       expect(
-        resolveTargetPublishOutcome(target, {
-          'rev-reg-1': ['1', '7'],
-          'rev-reg-9': ['2'],
-        }),
+        resolveTargetPublishOutcome(target, [
+          published('rev-reg-1', '1'),
+          published('rev-reg-1', '7'),
+          published('rev-reg-9', '2'),
+          rejected('2'),
+        ]),
       ).toEqual({
         status: TargetPublishStatus.PUBLISHED,
         connectorId,
         format: CredentialFormat.AnonCreds,
         published: { 'rev-reg-1': ['1'] },
         revokedCredentialIds: ['cred-1'],
-        unpublishedCredentialIds: ['cred-2'],
+        unpublished: [
+          expect.objectContaining({
+            code: 'REVOCATION_REJECTED',
+            credentialIds: ['cred-2'],
+          }),
+          expect.objectContaining({
+            code: 'REVOCATION_NOT_PUBLISHED',
+            credentialIds: ['cred-3'],
+          }),
+        ],
       });
+    });
+
+    it('reports a deferred batch without hiding rejections', () => {
+      expect(
+        resolveTargetPublishOutcome(target, [
+          other('1', 'pending'),
+          rejected('2'),
+          other('3', 'unpublished'),
+        ]).unpublished.map(({ code, credentialIds }) => [code, credentialIds]),
+      ).toEqual([
+        ['ASYNC_PUBLISH_UNSUPPORTED', ['cred-1']],
+        ['REVOCATION_REJECTED', ['cred-2']],
+        ['REVOCATION_NOT_PUBLISHED', ['cred-3']],
+      ]);
+    });
+
+    it('classifies each entry by its own outcome, not the rest of the batch', () => {
+      const codes = (outcomes: EntryOutcome[]) =>
+        resolveTargetPublishOutcome(target, outcomes).unpublished.map(
+          ({ code, credentialIds }) => [code, credentialIds],
+        );
+
+      expect(
+        codes([
+          published('rev-reg-1', '1'),
+          other('2', 'pending'),
+          published('rev-reg-1', '3'),
+        ]),
+      ).toEqual([['ASYNC_PUBLISH_UNSUPPORTED', ['cred-2']]]);
+      expect(
+        codes([
+          other('1', 'pending'),
+          other('2', 'unpublished'),
+          published('rev-reg-1', '3'),
+        ]),
+      ).toEqual([
+        ['ASYNC_PUBLISH_UNSUPPORTED', ['cred-1']],
+        ['REVOCATION_NOT_PUBLISHED', ['cred-2']],
+      ]);
     });
   });
 
@@ -227,7 +323,7 @@ describe('credential-revocation-publish pure core', () => {
             format: CredentialFormat.AnonCreds,
             published: { 'rev-reg-1': ['1'] },
             revokedCredentialIds: ['cred-1'],
-            unpublishedCredentialIds: [],
+            unpublished: [],
           },
           {
             status: TargetPublishStatus.PUBLISHED,
@@ -235,7 +331,7 @@ describe('credential-revocation-publish pure core', () => {
             format: CredentialFormat.AnonCreds,
             published: { 'rev-reg-1': ['2'] },
             revokedCredentialIds: ['cred-2'],
-            unpublishedCredentialIds: [],
+            unpublished: [],
           },
         ],
         { issuanceProfileId: profileId },
@@ -262,7 +358,13 @@ describe('credential-revocation-publish pure core', () => {
             format: CredentialFormat.AnonCreds,
             published: { 'rev-reg-1': ['1'] },
             revokedCredentialIds: ['cred-1'],
-            unpublishedCredentialIds: ['cred-2'],
+            unpublished: [
+              {
+                code: 'REVOCATION_NOT_PUBLISHED',
+                message: 'Connector did not publish these revocations',
+                credentialIds: ['cred-2'],
+              },
+            ],
           },
           {
             status: TargetPublishStatus.FAILED,

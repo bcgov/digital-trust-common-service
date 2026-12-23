@@ -1,7 +1,11 @@
 import {
   ConnectorUnavailableError,
   CredentialFormat,
-  PublishRevocationsStatus,
+  RevocationRegistryNotFoundError,
+} from '@app/credential-ports';
+import type {
+  EntryOutcome,
+  PublishRevocationsResult,
 } from '@app/credential-ports';
 import {
   ConflictException,
@@ -60,6 +64,15 @@ describe('CredentialRevocationPublishService', () => {
     endpointUrl: 'https://traction.example.com',
     credentials: {},
   };
+
+  const published = (
+    ...entries: readonly [string, string][]
+  ): PublishRevocationsResult => ({
+    outcomes: entries.map(([statusListId, index]): EntryOutcome => ({
+      entry: { statusListId, index },
+      kind: 'published',
+    })),
+  });
 
   const pendingCredential = (
     id: string,
@@ -191,10 +204,9 @@ describe('CredentialRevocationPublishService', () => {
       }),
       pendingCredential('cred-2', 'rev-reg-1', '2'),
     ]);
-    mockPublishRevocations.mockResolvedValue({
-      status: PublishRevocationsStatus.PUBLISHED,
-      published: { 'rev-reg-1': ['1', '2'] },
-    });
+    mockPublishRevocations.mockResolvedValue(
+      published(['rev-reg-1', '1'], ['rev-reg-1', '2']),
+    );
 
     const { statusCode, body: operation } = await service.publish(tenantId, {
       issuanceProfileId: profileId,
@@ -260,14 +272,8 @@ describe('CredentialRevocationPublishService', () => {
       }),
     ]);
     mockPublishRevocations
-      .mockResolvedValueOnce({
-        status: PublishRevocationsStatus.PUBLISHED,
-        published: { 'rev-reg-1': ['1'] },
-      })
-      .mockResolvedValueOnce({
-        status: PublishRevocationsStatus.PUBLISHED,
-        published: { 'rev-reg-2': ['5'] },
-      });
+      .mockResolvedValueOnce(published(['rev-reg-1', '1']))
+      .mockResolvedValueOnce(published(['rev-reg-2', '5']));
 
     const { body: operation } = await service.publish(tenantId, {
       issuanceProfileId: null,
@@ -294,10 +300,7 @@ describe('CredentialRevocationPublishService', () => {
       pendingCredential('cred-1', 'rev-reg-1', '1'),
       pendingCredential('cred-2', 'rev-reg-1', '2'),
     ]);
-    mockPublishRevocations.mockResolvedValue({
-      status: PublishRevocationsStatus.PUBLISHED,
-      published: { 'rev-reg-1': ['1'] },
-    });
+    mockPublishRevocations.mockResolvedValue(published(['rev-reg-1', '1']));
 
     const { body: operation } = await service.publish(tenantId, {
       issuanceProfileId: null,
@@ -326,6 +329,33 @@ describe('CredentialRevocationPublishService', () => {
     });
   });
 
+  it('reports a rejected entry by its revocation code and revokes the rest', async () => {
+    mockFindPending.mockResolvedValue([
+      pendingCredential('cred-1', 'rev-reg-1', '1'),
+      pendingCredential('cred-2', 'rev-reg-2', '2'),
+    ]);
+    mockPublishRevocations.mockResolvedValue({
+      outcomes: [
+        ...published(['rev-reg-1', '1']).outcomes,
+        {
+          entry: { statusListId: 'rev-reg-2', index: '2' },
+          kind: 'rejected',
+          error: new RevocationRegistryNotFoundError(),
+        },
+      ],
+    });
+
+    const { body: operation } = await service.publish(tenantId, {
+      issuanceProfileId: null,
+    });
+
+    expect(operation.result).toMatchObject({
+      code: 'REVOCATION_REGISTRY_NOT_FOUND',
+      revokedCredentialIds: ['cred-1'],
+      failures: [expect.objectContaining({ credentialIds: ['cred-2'] })],
+    });
+  });
+
   it('fails without calling the connector when no pending credential has a status list entry', async () => {
     mockFindPending.mockResolvedValue([
       pendingCredential('cred-1', null, null),
@@ -349,9 +379,12 @@ describe('CredentialRevocationPublishService', () => {
       pendingCredential('cred-1', 'rev-reg-1', '1'),
     ]);
     mockPublishRevocations.mockResolvedValue({
-      status: PublishRevocationsStatus.PENDING,
-      published: {},
-      jobId: 'job-1',
+      outcomes: [
+        {
+          entry: { statusListId: 'rev-reg-1', index: '1' },
+          kind: 'pending',
+        },
+      ],
     });
 
     const { body: operation } = await service.publish(tenantId, {
@@ -406,10 +439,7 @@ describe('CredentialRevocationPublishService', () => {
       }),
     ]);
     mockPublishRevocations
-      .mockResolvedValueOnce({
-        status: PublishRevocationsStatus.PUBLISHED,
-        published: { 'rev-reg-1': ['1'] },
-      })
+      .mockResolvedValueOnce(published(['rev-reg-1', '1']))
       .mockRejectedValueOnce(
         new ConnectorUnavailableError('Traction is down', {
           connectorId: secondConnectorId,
@@ -457,10 +487,7 @@ describe('CredentialRevocationPublishService', () => {
     mockFindPending.mockResolvedValue([
       pendingCredential('cred-1', 'rev-reg-1', '1'),
     ]);
-    mockPublishRevocations.mockResolvedValue({
-      status: PublishRevocationsStatus.PUBLISHED,
-      published: { 'rev-reg-1': ['1'] },
-    });
+    mockPublishRevocations.mockResolvedValue(published(['rev-reg-1', '1']));
     mockTransaction.mockRejectedValueOnce(new Error('db write failed'));
 
     const { body: operation } = await service.publish(tenantId, {
@@ -485,10 +512,7 @@ describe('CredentialRevocationPublishService', () => {
     mockFindPending.mockResolvedValue([
       pendingCredential('cred-1', 'rev-reg-1', '1'),
     ]);
-    mockPublishRevocations.mockResolvedValue({
-      status: PublishRevocationsStatus.PUBLISHED,
-      published: { 'rev-reg-1': ['1'] },
-    });
+    mockPublishRevocations.mockResolvedValue(published(['rev-reg-1', '1']));
 
     const first = await service.publish(
       tenantId,
