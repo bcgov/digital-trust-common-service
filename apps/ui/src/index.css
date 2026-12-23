@@ -352,6 +352,14 @@ span.bcds-react-aria-Tag.static-tag {
   height: var(--typography-line-heights-xdense);
 }
 
+label.bcds-react-aria-TextField--Label {
+  display: block;
+}
+
+.bcds-react-aria-TextField--Error {
+  margin-top: var(--layout-margin-xsmall);
+}
+
 /* Figma placeholder text is gray-80; BCDS tokens reuse the lighter
    disabled grey for both, so only the placeholder is overridden. */
 .bcds-react-aria-TextField--Input::placeholder,

@@ -172,7 +172,7 @@ describe('Drawer', () => {
 
     await user.click(screen.getByRole('button', { name: 'Pick' }));
     await user.click(await screen.findByRole('menuitem', { name: 'One' }));
-    expect(onAction).toHaveBeenCalledWith('one');
+    expect(onAction).toHaveBeenCalledWith('one', undefined);
 
     await user.click(screen.getByRole('button', { name: 'Pick' }));
     await screen.findByRole('menu');

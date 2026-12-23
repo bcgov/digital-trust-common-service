@@ -304,6 +304,29 @@ describe('CredentialDefinitionsPage', () => {
     await user.click(
       screen.getByRole('button', { name: 'Publish configuration' }),
     );
+    const publishConfirmation = await screen.findByRole('alertdialog', {
+      name: 'Publish credential configuration?',
+    });
+    expect(
+      within(publishConfirmation).getByText(
+        "Once this credential configuration is published, you won't be able to edit it. Do you want to proceed?",
+      ),
+    ).toBeVisible();
+    await user.click(
+      within(publishConfirmation).getByRole('button', { name: 'Cancel' }),
+    );
+    await waitFor(() => expect(publishConfirmation).not.toBeInTheDocument());
+    expect(
+      screen.getByRole('button', { name: 'Publish configuration' }),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole('button', { name: 'Publish configuration' }),
+    );
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish',
+      }),
+    );
 
     const publishedRow = await screen.findByRole('row', {
       name: /Shared visitor pass.*Pending/,
@@ -461,21 +484,21 @@ describe('CredentialDefinitionsPage', () => {
 
     expect(
       screen.getByText(
-        'This information will be used to create your digital credential.',
+        'Enter your credential configuration details, and choose a credential format.',
       ),
     ).toBeVisible();
-    expect(versionInput).toHaveAttribute('placeholder', '1.0.0');
+    expect(versionInput).toHaveAccessibleDescription('Example: 1.0, 1.0.0');
     expect(nameInput).toBeRequired();
     expect(versionInput).toBeRequired();
     expect(saveDraft).toBeDisabled();
-    expect(nextStep).toBeDisabled();
+    expect(nextStep).toBeEnabled();
 
     await user.type(nameInput, 'Visitor pass');
     expect(saveDraft).toBeDisabled();
-    expect(nextStep).toBeDisabled();
+    expect(nextStep).toBeEnabled();
     await user.type(versionInput, '   ');
     expect(saveDraft).toBeDisabled();
-    expect(nextStep).toBeDisabled();
+    expect(nextStep).toBeEnabled();
     for (const invalidVersion of [
       '1',
       '1..0',
@@ -488,10 +511,10 @@ describe('CredentialDefinitionsPage', () => {
       await user.type(versionInput, invalidVersion);
       expect(versionInput).toHaveAttribute('aria-invalid', 'true');
       expect(versionInput).toHaveAccessibleDescription(
-        'Enter a version with two or three numbers, such as 1.0 or 1.0.0',
+        'Example: 1.0, 1.0.0 A version number is required',
       );
       expect(saveDraft).toBeDisabled();
-      expect(nextStep).toBeDisabled();
+      expect(nextStep).toBeEnabled();
     }
     for (const validVersion of ['1.0', '2.1', '2.10.3']) {
       await user.clear(versionInput);
@@ -509,10 +532,10 @@ describe('CredentialDefinitionsPage', () => {
     await user.clear(nameInput);
     await user.type(nameInput, '   ');
     expect(saveDraft).toBeDisabled();
-    expect(nextStep).toBeDisabled();
+    expect(nextStep).toBeEnabled();
     await user.clear(nameInput);
     await user.type(nameInput, 'Visitor pass');
-    await user.type(screen.getByLabelText('Description (optional)'), 'Pass');
+    await user.type(screen.getByLabelText('Description'), 'Pass');
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
 
     await waitFor(() => {
@@ -539,6 +562,197 @@ describe('CredentialDefinitionsPage', () => {
       `/tenants/${tenantId}/credential-definitions/create-or-edit`,
     );
     successToast.mockRestore();
+  });
+
+  it('keeps Next enabled and validates required details on attempt', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API_BASE_PATH}/tenants/:id/connectors`, () =>
+        HttpResponse.json({ data: [connector] }),
+      ),
+      http.get(`${API_BASE_PATH}/tenants/:id`, ({ params }) =>
+        HttpResponse.json({
+          id: params.id,
+          name: 'Tenant',
+          config: { default_connector: connector.id },
+        }),
+      ),
+    );
+    const client = createMockAuthClient();
+    await client.login();
+    renderWithAuth(
+      [
+        {
+          path: `/tenants/${tenantId}/credential-definitions/create-or-edit`,
+          element: <CreateCredentialDefinitionPage />,
+        },
+      ],
+      {
+        client,
+        initialEntries: [
+          `/tenants/${tenantId}/credential-definitions/create-or-edit`,
+        ],
+      },
+    );
+
+    const next = await screen.findByRole('button', {
+      name: 'Next: Attributes',
+    });
+    const name = screen.getByLabelText(/^Credential name/);
+    const version = screen.getByLabelText(/^Version/);
+
+    expect(version).toHaveAccessibleDescription('Example: 1.0, 1.0.0');
+    expect(next).toBeEnabled();
+    expect(
+      screen.queryByText('Missing required fields'),
+    ).not.toBeInTheDocument();
+    await user.click(next);
+
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Missing required fields');
+    expect(alert).toHaveTextContent(
+      'A name, version and active connector are required to save a draft or continue.',
+    );
+    expect(name).toHaveAttribute('aria-invalid', 'true');
+    expect(version).toHaveAttribute('aria-invalid', 'true');
+    const nameField = name.closest('.bcds-react-aria-TextField');
+    const versionField = version.closest('.bcds-react-aria-TextField');
+    expect(nameField).toHaveClass('bcds-react-aria-TextField');
+    expect(versionField).toHaveClass('bcds-react-aria-TextField');
+    expect(
+      nameField?.querySelector('.bcds-react-aria-TextField--ErrorIcon'),
+    ).toBeInTheDocument();
+    expect(
+      versionField?.querySelector('.bcds-react-aria-TextField--ErrorIcon'),
+    ).toBeInTheDocument();
+    expect(screen.getByText('A credential name is required')).toBeVisible();
+    expect(screen.getByText('A version number is required')).toBeVisible();
+
+    await user.type(name, 'Visitor pass');
+    await user.type(version, '1.0');
+
+    expect(
+      screen.queryByText('Missing required fields'),
+    ).not.toBeInTheDocument();
+    expect(name).not.toHaveAttribute('aria-invalid');
+    expect(version).not.toHaveAttribute('aria-invalid');
+    await user.click(next);
+    expect(
+      screen.getByRole('heading', { name: 'Add attributes' }),
+    ).toBeVisible();
+  });
+
+  it('shows a connector error when no active connector is available', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API_BASE_PATH}/tenants/:id/connectors`, () =>
+        HttpResponse.json({ data: [] }),
+      ),
+      http.get(`${API_BASE_PATH}/tenants/:id`, ({ params }) =>
+        HttpResponse.json({ id: params.id, name: 'Tenant', config: {} }),
+      ),
+    );
+    const client = createMockAuthClient();
+    await client.login();
+    renderWithAuth(
+      [
+        {
+          path: `/tenants/${tenantId}/credential-definitions/create-or-edit`,
+          element: <CreateCredentialDefinitionPage />,
+        },
+      ],
+      {
+        client,
+        initialEntries: [
+          `/tenants/${tenantId}/credential-definitions/create-or-edit`,
+        ],
+      },
+    );
+
+    const next = await screen.findByRole('button', {
+      name: 'Next: Attributes',
+    });
+    expect(next).toBeEnabled();
+    await user.click(next);
+    expect(screen.getByText('Select an active connector.')).toBeVisible();
+  });
+
+  it('requires an attribute before continuing to review', async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get(`${API_BASE_PATH}/tenants/:id/connectors`, () =>
+        HttpResponse.json({ data: [connector] }),
+      ),
+      http.get(`${API_BASE_PATH}/tenants/:id`, ({ params }) =>
+        HttpResponse.json({
+          id: params.id,
+          name: 'Tenant',
+          config: { default_connector: connector.id },
+        }),
+      ),
+    );
+    const client = createMockAuthClient();
+    await client.login();
+    renderWithAuth(
+      [
+        {
+          path: `/tenants/${tenantId}/credential-definitions/create-or-edit`,
+          element: <CreateCredentialDefinitionPage />,
+        },
+      ],
+      {
+        client,
+        initialEntries: [
+          `/tenants/${tenantId}/credential-definitions/create-or-edit`,
+        ],
+      },
+    );
+
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    expect(cancel).toHaveClass('tertiary');
+    expect(cancel.nextElementSibling).toBe(
+      screen.getByRole('button', { name: 'Save draft' }),
+    );
+    await user.type(await screen.findByLabelText(/^Credential name/), 'Badge');
+    await user.type(screen.getByLabelText(/^Version/), '1.0');
+    await user.click(screen.getByRole('button', { name: 'Next: Attributes' }));
+
+    expect(cancel.nextElementSibling).toBe(
+      screen.getByRole('button', { name: 'Save draft' }),
+    );
+    const next = screen.getByRole('button', { name: 'Next: Review' });
+    expect(next).toBeEnabled();
+    await user.click(next);
+    const alert = screen.getByRole('alert');
+    expect(alert).toHaveTextContent('Minimum of 1 attribute required');
+    expect(alert).toHaveTextContent(
+      'You need to add at least 1 attribute before you can continue.',
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Add attributes' }),
+    ).toBeVisible();
+
+    await user.type(screen.getByLabelText('Attribute 1 name'), 'employee_id');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Next: Review' }));
+    expect(cancel.nextElementSibling).toBe(
+      screen.getByRole('button', { name: 'Save and exit' }),
+    );
+    expect(
+      screen.getByRole('heading', { name: 'Review & publish' }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'Credential details' }),
+    ).toBeVisible();
+    expect(screen.getByRole('cell', { name: 'Connector' })).toBeVisible();
+    expect(screen.getByText(connector.endpoint_url)).toBeVisible();
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'Attributes (1)' }),
+    ).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'Type' })).toBeVisible();
+    expect(screen.getByRole('cell', { name: 'employee_id' })).toBeVisible();
+    expect(screen.getByRole('cell', { name: 'String' })).toBeVisible();
   });
 
   it.each([false, true])(
@@ -636,21 +850,32 @@ describe('CredentialDefinitionsPage', () => {
       expect(
         screen.getByLabelText('Attribute 2 name'),
       ).toHaveAccessibleDescription(
-        'Remove or rename duplicate attributes before saving or continuing.',
+        /Remove or rename duplicate attribute names before saving or continuing\./,
       );
       const field = screen
         .getByLabelText('Attribute 1 name')
         .closest('.bcds-react-aria-TextField');
+      const secondField = screen
+        .getByLabelText('Attribute 2 name')
+        .closest('.bcds-react-aria-TextField');
       expect(field).toHaveAttribute('data-invalid');
-      expect(field?.querySelector('svg#exclamation-icon')).toBeInTheDocument();
+      expect(
+        field?.querySelector('.bcds-react-aria-TextField--ErrorIcon'),
+      ).toBeInTheDocument();
+      expect(
+        field?.querySelector('.bcds-react-aria-TextField--Error'),
+      ).toHaveTextContent('Attribute names must be unique.');
+      expect(
+        secondField?.querySelector('.bcds-react-aria-TextField--Error'),
+      ).toHaveTextContent('Attribute names must be unique.');
       expect(screen.getByLabelText('Attribute 3 name')).not.toHaveAttribute(
         'aria-invalid',
       );
-      expect(
-        screen.getByText(
-          'Remove or rename duplicate attributes before saving or continuing.',
-        ),
-      ).toBeVisible();
+      const duplicateAlert = screen.getByRole('alert');
+      expect(duplicateAlert).toHaveTextContent('Duplicate attribute names');
+      expect(duplicateAlert).toHaveTextContent(
+        'Remove or rename duplicate attribute names before saving or continuing.',
+      );
       expect(screen.getByRole('button', { name: 'Save draft' })).toBeDisabled();
       expect(
         screen.getByRole('button', { name: 'Next: Review' }),
@@ -675,12 +900,19 @@ describe('CredentialDefinitionsPage', () => {
       );
       expect(
         screen.queryByText(
-          'Remove or rename duplicate attributes before saving or continuing.',
+          'Remove or rename duplicate attribute names before saving or continuing.',
         ),
       ).not.toBeInTheDocument();
       await user.click(screen.getByRole('button', { name: 'Next: Review' }));
       await user.click(
         screen.getByRole('button', { name: 'Publish configuration' }),
+      );
+      await user.click(
+        within(
+          await screen.findByRole('alertdialog', {
+            name: 'Publish credential configuration?',
+          }),
+        ).getByRole('button', { name: 'Publish' }),
       );
       await waitFor(() =>
         expect(createdRequest).toHaveBeenCalledWith(
@@ -754,7 +986,7 @@ describe('CredentialDefinitionsPage', () => {
     ).toBeDisabled();
     expect(
       screen.getByText(
-        'Remove or rename duplicate attributes before saving or continuing.',
+        'Remove or rename duplicate attribute names before saving or continuing.',
       ),
     ).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Next: Attributes' }));
@@ -855,6 +1087,10 @@ describe('CredentialDefinitionsPage', () => {
         },
       );
 
+      const progress = screen.getByRole('navigation', { name: 'Progress' });
+      expect(progress.querySelector('[aria-current="step"]')).toHaveTextContent(
+        'Credential details',
+      );
       await user.type(
         screen.getByLabelText(/^Credential name/),
         'Employee badge',
@@ -863,6 +1099,17 @@ describe('CredentialDefinitionsPage', () => {
       await user.click(
         screen.getByRole('button', { name: 'Next: Attributes' }),
       );
+      expect(progress.querySelector('[aria-current="step"]')).toHaveTextContent(
+        'Add attributes',
+      );
+      const attributesGroup = screen.getByRole('group', {
+        name: 'Attributes',
+      });
+      const addAttributeButton = screen.getByRole('button', {
+        name: 'Add attribute',
+      });
+      expect(attributesGroup).toContainElement(addAttributeButton);
+      expect(attributesGroup.lastElementChild).toBe(addAttributeButton);
       const firstAttribute = screen.getByLabelText('Attribute 1 name');
       expect(firstAttribute).toHaveAttribute(
         'placeholder',
@@ -871,6 +1118,8 @@ describe('CredentialDefinitionsPage', () => {
       const firstAttributeRow = firstAttribute.closest('li');
       expect(firstAttributeRow).toHaveClass(
         'bg-(--surface-color-background-light-gray)',
+        'border-(--surface-color-border-default)',
+        'rounded-(--layout-border-radius-large)',
       );
       await user.type(firstAttribute, 'employee_id');
       await user.click(
@@ -878,8 +1127,8 @@ describe('CredentialDefinitionsPage', () => {
       );
       await user.click(screen.getByRole('option', { name: 'Integer' }));
       expect(firstAttributeRow).toHaveClass(
-        'bg-(--surface-color-background-light-blue)',
-        'border-(--surface-color-border-active)',
+        'bg-(--surface-color-background-light-gray)',
+        'border-(--surface-color-border-default)',
       );
       await user.click(screen.getByRole('button', { name: 'Add attribute' }));
       expect(screen.getByLabelText('Attribute 2 name')).toHaveValue('');
@@ -888,6 +1137,9 @@ describe('CredentialDefinitionsPage', () => {
       ).toHaveClass('bg-(--surface-color-background-light-gray)');
       if (saveStep === 'review') {
         await user.click(screen.getByRole('button', { name: 'Next: Review' }));
+        expect(
+          progress.querySelector('[aria-current="step"]'),
+        ).toHaveTextContent('Review & publish');
         expect(
           screen.getByRole('button', { name: 'Cancel' }),
         ).toBeInTheDocument();
@@ -1293,9 +1545,9 @@ describe('CredentialDefinitionsPage', () => {
     ).toBeInTheDocument();
     expect(screen.getByLabelText(/^Credential name/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^Version/)).toBeInTheDocument();
-    expect(screen.getByLabelText('Description (optional)')).toBeInTheDocument();
+    expect(screen.getByLabelText('Description')).toBeInTheDocument();
     const connectorSelect = await screen.findByRole('button', {
-      name: /Connector/,
+      name: /choose a connector/i,
     });
     expect(connectorSelect).toHaveTextContent('primary issuer — Traction');
     expect(within(connectorSelect).getByText('primary issuer')).toHaveClass(
@@ -1333,7 +1585,7 @@ describe('CredentialDefinitionsPage', () => {
     expect(screen.getByRole('radio', { name: /Anoncreds/ })).toBeChecked();
     expect(
       screen.getByRole('navigation', { name: 'Progress' }),
-    ).toHaveTextContent('1Details2Attributes3Review & Publish');
+    ).toHaveTextContent('1Credential details2Add attributes3Review & publish');
     expect(
       screen.getByRole('link', { name: 'Credential configurations' }),
     ).toHaveAttribute('href', `/tenants/${tenantId}/credential-definitions`);
@@ -1341,10 +1593,10 @@ describe('CredentialDefinitionsPage', () => {
 
     await user.type(screen.getByLabelText(/^Credential name/), 'Visitor pass');
     await user.type(screen.getByLabelText(/^Version/), '2.1.0');
-    await user.type(screen.getByLabelText('Description (optional)'), 'Pass');
+    await user.type(screen.getByLabelText('Description'), 'Pass');
     await user.click(screen.getByRole('button', { name: 'Next: Attributes' }));
     expect(
-      screen.getByRole('heading', { name: 'Attributes' }),
+      screen.getByRole('heading', { name: 'Add attributes' }),
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Previous' }));
@@ -1369,15 +1621,22 @@ describe('CredentialDefinitionsPage', () => {
     ).toBeInTheDocument();
     expect(
       screen.getByText(
-        'Please review the details below. Publishing sends this information to the selected connector to register the credential permanently.',
+        'Review the configuration details below. Publishing sends this information to the selected connector and permantely registers the credential configuration.',
       ),
     ).toBeInTheDocument();
     expect(
       screen.getByRole('heading', { level: 3, name: 'Credential details' }),
     ).toBeVisible();
+    expect(screen.getByRole('cell', { name: 'Connector' })).toBeVisible();
+    expect(screen.getByText(connector.endpoint_url)).toBeVisible();
     expect(screen.getByText('Visitor pass')).toBeVisible();
-    expect(screen.getByText('Anoncreds', { selector: 'dd' })).toBeVisible();
-    expect(screen.getByText('first', { selector: 'span' })).toBeVisible();
+    expect(screen.getByRole('cell', { name: 'Anoncreds' })).toBeVisible();
+    expect(
+      screen.getByRole('heading', { level: 3, name: 'Attributes (1)' }),
+    ).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'Name' })).toBeVisible();
+    expect(screen.getByRole('columnheader', { name: 'Type' })).toBeVisible();
+    expect(screen.getByRole('cell', { name: 'first' })).toBeVisible();
     await user.click(
       screen.getByRole('button', { name: 'Edit credential details' }),
     );
@@ -1391,13 +1650,20 @@ describe('CredentialDefinitionsPage', () => {
     await user.click(screen.getByRole('button', { name: 'Next: Review' }));
     await user.click(screen.getByRole('button', { name: 'Previous' }));
     expect(screen.getByLabelText('Attribute 1 name')).toHaveValue('first');
-    expect(screen.getByText('Attributes', { selector: 'span' })).toHaveClass(
-      'font-bold',
-    );
+    expect(
+      within(screen.getByRole('navigation', { name: 'Progress' })).getByText(
+        'Add attributes',
+      ),
+    ).toHaveClass('font-bold');
     await user.click(screen.getByRole('button', { name: 'Next: Review' }));
 
     await user.click(
       screen.getByRole('button', { name: 'Publish configuration' }),
+    );
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish',
+      }),
     );
     await waitFor(() => {
       expect(createdRequest).toHaveBeenCalledWith({

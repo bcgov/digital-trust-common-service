@@ -230,7 +230,7 @@ export function AppShell() {
           tabIndex={-1}
           className="flex flex-1 flex-col overflow-y-auto p-(--layout-padding-xlarge) min-w-0 bg-(--surface-color-background-light-gray)"
         >
-          <div className="flex flex-1 flex-col mx-auto w-full max-w-7xl">
+          <div className="flex flex-1 flex-col mx-auto w-full max-w-6xl">
             <Outlet />
           </div>
         </main>

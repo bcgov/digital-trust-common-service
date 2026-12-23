@@ -1,4 +1,10 @@
-import { Button } from '@bcgov/design-system-react-components';
+import {
+  AlertDialog,
+  Button,
+  Heading,
+  InlineAlert,
+  Modal,
+} from '@bcgov/design-system-react-components';
 import {
   startTransition,
   useCallback,
@@ -92,13 +98,17 @@ export function CreateCredentialDefinitionPage({
   const registerMutation = useRegisterCredentialDefinition(tenant?.id);
   const updateMutation = useUpdateCredentialDefinition(tenant?.id);
   const steps = [
-    t('credentialDefinitions.wizard.steps.details'),
-    t('credentialDefinitions.wizard.steps.attributes'),
-    t('credentialDefinitions.wizard.steps.review'),
+    t('credentialDefinitions.setup.identity'),
+    t('credentialDefinitions.attributes.stepTitle'),
+    t('credentialDefinitions.review.title'),
   ];
   const attributeIdPrefix = useId();
   const duplicateWarningId = useId();
   const [step, setStep] = useState(0);
+  const [isPublishConfirmationOpen, setPublishConfirmationOpen] =
+    useState(false);
+  const [showDetailsErrors, setShowDetailsErrors] = useState(false);
+  const [showAttributesError, setShowAttributesError] = useState(false);
   const [loadedDraftId, setLoadedDraftId] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [version, setVersion] = useState('');
@@ -196,26 +206,14 @@ export function CreateCredentialDefinitionPage({
   const selectedConnector = activeConnectors.find(
     (connector) => connector.id === connectorId,
   );
-  const details: [string, string][] = [
-    [t('credentialDefinitions.review.credentialName'), name],
-    [t('credentialDefinitions.review.version'), version],
-    ...(description.trim()
-      ? [
-          [t('credentialDefinitions.review.description'), description] as [
-            string,
-            string,
-          ],
-        ]
-      : []),
-    [
-      t('credentialDefinitions.review.connector'),
-      selectedConnector?.connector_type ?? '',
-    ],
-    [
-      t('credentialDefinitions.review.format'),
-      t('credentialDefinitions.setup.anoncreds'),
-    ],
-  ];
+  const details = {
+    credentialName: name,
+    version,
+    ...(description.trim() ? { description } : {}),
+    connectorName: selectedConnector?.name ?? t('connectors.unnamed'),
+    connectorUrl: selectedConnector?.endpoint_url,
+    format: t('credentialDefinitions.setup.anoncreds'),
+  };
   const namedAttributes = attributes.filter((attribute) =>
     attribute.name.trim(),
   );
@@ -229,9 +227,27 @@ export function CreateCredentialDefinitionPage({
   );
   const hasDuplicateAttributes = duplicateAttributeNames.size > 0;
 
-  const isVersionValid = SCHEMA_VERSION_PATTERN.test(version.trim());
+  const trimmedName = name.trim();
+  const trimmedVersion = version.trim();
+  const isNameValid = trimmedName.length > 0;
+  const isVersionValid = SCHEMA_VERSION_PATTERN.test(trimmedVersion);
   const isSetupValid =
-    name.trim() !== '' && isVersionValid && selectedConnector?.id !== undefined;
+    isNameValid && isVersionValid && selectedConnector?.id !== undefined;
+  const handleDetailsNext = () => {
+    if (!isSetupValid) {
+      setShowDetailsErrors(true);
+      return;
+    }
+    setStep(1);
+  };
+  const handleAttributesNext = () => {
+    if (namedAttributes.length === 0) {
+      setShowAttributesError(true);
+      return;
+    }
+    setShowAttributesError(false);
+    setStep(2);
+  };
 
   const canSave = isSetupValid && !hasDuplicateAttributes;
   const canPublish = canSave && namedAttributes.length > 0;
@@ -241,7 +257,7 @@ export function CreateCredentialDefinitionPage({
     exitAfterSave = false,
   ) => {
     if (hasDuplicateAttributes) {
-      notify.danger(t('credentialDefinitions.attributes.duplicateNames'));
+      notify.danger(t('credentialDefinitions.attributes.duplicateNamesMsg'));
       return;
     }
     if (!isSetupValid || !selectedConnector?.id) return;
@@ -377,7 +393,13 @@ export function CreateCredentialDefinitionPage({
   };
 
   const publish = () => {
-    if (canPublish) createDefinition('published');
+    if (canPublish) setPublishConfirmationOpen(true);
+  };
+
+  const confirmPublish = () => {
+    if (!canPublish || isSaving) return;
+    setPublishConfirmationOpen(false);
+    createDefinition('published');
   };
 
   if (!canManage) {
@@ -399,17 +421,17 @@ export function CreateCredentialDefinitionPage({
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-5">
+    <div className="flex flex-1 flex-col gap-(--layout-margin-xlarge)">
       {!embedded && (
-        <div className="flex flex-col gap-2">
+        <div className="flex flex-col gap-(--layout-margin-medium)">
           <BackLink to={`/tenants/${tenant?.id}/credential-definitions`}>
             {t('credentialDefinitions.wizard.backToList')}
           </BackLink>
-          <h1 className="text-h1 font-bold text-black">
+          <Heading level={1}>
             {draftId
               ? t('credentialDefinitions.wizard.editTitle')
               : t('credentialDefinitions.wizard.newTitle')}
-          </h1>
+          </Heading>
         </div>
       )}
       <WizardSteps
@@ -417,59 +439,76 @@ export function CreateCredentialDefinitionPage({
         currentStep={step}
         label={t('credentialDefinitions.wizard.progress')}
       />
-      {/* Kept mounted so entered values survive moving between steps. */}
-      <div hidden={step !== 0} className="flex flex-col gap-5">
-        <DetailsStep
-          name={name}
-          onNameChange={setName}
-          version={version}
-          versionInvalid={Boolean(version.trim()) && !isVersionValid}
-          onVersionChange={setVersion}
-          description={description}
-          onDescriptionChange={setDescription}
-          connectors={activeConnectors}
-          connectorId={connectorId}
-          defaultConnectorId={
-            typeof defaultConnectorId === 'string'
-              ? defaultConnectorId
-              : undefined
-          }
-          onConnectorChange={setChosenConnectorId}
-        />
+      <div className="flex w-full flex-col gap-(--layout-margin-xlarge) rounded-(--layout-border-radius-large) border border-(--surface-color-border-default) bg-(--surface-color-background-white) px-(--layout-padding-xlarge) pt-(--layout-padding-large) pb-(--layout-padding-xlarge)">
+        {/* Kept mounted so entered values survive moving between steps. */}
+        <div hidden={step !== 0} className="flex flex-col gap-5">
+          <DetailsStep
+            name={name}
+            nameInvalid={showDetailsErrors && !isNameValid}
+            onNameChange={setName}
+            version={version}
+            versionInvalid={
+              !isVersionValid && (showDetailsErrors || Boolean(trimmedVersion))
+            }
+            onVersionChange={setVersion}
+            description={description}
+            onDescriptionChange={setDescription}
+            connectors={activeConnectors}
+            connectorId={connectorId}
+            connectorInvalid={showDetailsErrors && !selectedConnector}
+            defaultConnectorId={
+              typeof defaultConnectorId === 'string'
+                ? defaultConnectorId
+                : undefined
+            }
+            onConnectorChange={setChosenConnectorId}
+          />
+        </div>
+        {/* Kept mounted so the attribute list survives moving between steps. */}
+        <div hidden={step !== 1}>
+          <AttributesStep
+            attributes={attributes}
+            duplicateNames={duplicateAttributeNames}
+            duplicateWarningId={duplicateWarningId}
+            onChange={setAttributes}
+          />
+        </div>
+        {step === 2 && (
+          <ReviewStep
+            details={details}
+            attributes={namedAttributes}
+            onEditDetails={() => setStep(0)}
+            onEditAttributes={() => setStep(1)}
+          />
+        )}
       </div>
-      {/* Kept mounted so the attribute list survives moving between steps. */}
-      <div hidden={step !== 1}>
-        <AttributesStep
-          attributes={attributes}
-          duplicateNames={duplicateAttributeNames}
-          duplicateWarningId={duplicateWarningId}
-          onChange={setAttributes}
-        />
-      </div>
-      {step === 2 && (
-        <ReviewStep
-          details={details}
-          attributes={namedAttributes}
-          onEditDetails={() => setStep(0)}
-          onEditAttributes={() => setStep(1)}
+      {step === 0 && showDetailsErrors && !isSetupValid && (
+        <InlineAlert
+          variant="danger"
+          role="alert"
+          title={t('credentialDefinitions.wizard.detailsErrorTitle')}
+          description={t('credentialDefinitions.wizard.detailsErrorMsg')}
         />
       )}
-      {step === 0 && !isSetupValid && (
-        <p
-          role="status"
-          className="text-small-body font-bold text-(--typography-color-danger)"
-        >
-          {t('credentialDefinitions.wizard.draftRequirements')}
-        </p>
+      {step === 1 && showAttributesError && namedAttributes.length === 0 && (
+        <InlineAlert
+          variant="danger"
+          role="alert"
+          title={t('credentialDefinitions.wizard.attributesRequiredTitle')}
+          description={t('credentialDefinitions.wizard.attributesRequired')}
+        />
       )}
       {hasDuplicateAttributes && (
-        <p
-          id={duplicateWarningId}
-          role="status"
-          className="text-small-body font-bold text-(--typography-color-danger)"
-        >
-          {t('credentialDefinitions.attributes.duplicateNames')}
-        </p>
+        <div id={duplicateWarningId}>
+          <InlineAlert
+            variant="danger"
+            role="alert"
+            title={t('credentialDefinitions.attributes.duplicateNamesTitle')}
+            description={t(
+              'credentialDefinitions.attributes.duplicateNamesMsg',
+            )}
+          />
+        </div>
       )}
       {step === 2 && !canPublish && (
         <p
@@ -479,17 +518,9 @@ export function CreateCredentialDefinitionPage({
           {t('credentialDefinitions.wizard.publishRequirements')}
         </p>
       )}
-      <div className="mt-4 flex items-center justify-between">
-        {step === 0 ? (
-          <Button
-            variant="secondary"
-            isDisabled={isSaving || (embedded && !canSave)}
-            onPress={saveForLater}
-          >
-            {exitLabel ?? t('credentialDefinitions.wizard.cancel')}
-          </Button>
-        ) : (
-          <div className="flex gap-3">
+      <div className="flex items-center justify-between">
+        <div>
+          {step !== 0 && (
             <Button
               variant="secondary"
               isDisabled={isSaving}
@@ -498,74 +529,110 @@ export function CreateCredentialDefinitionPage({
               <ArrowLeftIcon className="size-5" />
               {t('credentialDefinitions.wizard.previous')}
             </Button>
-            <Button
-              variant="secondary"
-              isDisabled={isSaving || (embedded && !canSave)}
-              onPress={saveForLater}
-            >
-              {exitLabel ?? t('credentialDefinitions.wizard.cancel')}
-            </Button>
-          </div>
-        )}
-        {step === 0 && (
-          <div className="flex gap-3">
-            <Button
-              variant="secondary"
-              isDisabled={!canSave || isSaving}
-              onPress={saveDraft}
-            >
-              {isSaving
-                ? t('credentialDefinitions.wizard.savingDraft')
-                : t('credentialDefinitions.wizard.saveDraft')}
-            </Button>
-            <Button
-              isDisabled={!isSetupValid || isSaving}
-              onPress={() => setStep(1)}
-            >
-              {t('credentialDefinitions.wizard.nextAttributes')}
-              <ArrowRightIcon className="size-5" />
-            </Button>
-          </div>
-        )}
-        {step === 1 && (
-          <div className="flex gap-3">
-            <Button
-              variant="secondary"
-              isDisabled={!canSave || isSaving}
-              onPress={saveDraft}
-            >
-              {isSaving
-                ? t('credentialDefinitions.wizard.savingDraft')
-                : t('credentialDefinitions.wizard.saveDraft')}
-            </Button>
-            <Button
-              isDisabled={!canSave || isSaving}
-              onPress={() => setStep(2)}
-            >
-              {t('credentialDefinitions.wizard.nextReview')}
-              <ArrowRightIcon className="size-5" />
-            </Button>
-          </div>
-        )}
-        {step === 2 && (
-          <div className="flex gap-3">
-            <Button
-              variant="secondary"
-              isDisabled={!canSave || isSaving}
-              onPress={() => createDefinition('draft', true)}
-            >
-              {isSaving
-                ? t('credentialDefinitions.wizard.savingDraft')
-                : t('credentialDefinitions.wizard.saveAndExit')}
-            </Button>
-            <Button isDisabled={!canPublish || isSaving} onPress={publish}>
-              {isSaving
-                ? t('credentialDefinitions.wizard.publishing')
-                : t('credentialDefinitions.wizard.publish')}
-            </Button>
-          </div>
-        )}
+          )}
+        </div>
+        <div className="flex gap-3">
+          <Button
+            variant="tertiary"
+            isDisabled={isSaving || (embedded && !canSave)}
+            onPress={saveForLater}
+          >
+            {exitLabel ?? t('credentialDefinitions.wizard.cancel')}
+          </Button>
+          {step === 0 && (
+            <>
+              <Button
+                variant="secondary"
+                isDisabled={!canSave || isSaving}
+                onPress={saveDraft}
+              >
+                {isSaving
+                  ? t('credentialDefinitions.wizard.savingDraft')
+                  : t('credentialDefinitions.wizard.saveDraft')}
+              </Button>
+              <Button isDisabled={isSaving} onPress={handleDetailsNext}>
+                {t('credentialDefinitions.wizard.nextAttributes')}
+                <ArrowRightIcon className="size-5" />
+              </Button>
+            </>
+          )}
+          {step === 1 && (
+            <>
+              <Button
+                variant="secondary"
+                isDisabled={!canSave || isSaving}
+                onPress={saveDraft}
+              >
+                {isSaving
+                  ? t('credentialDefinitions.wizard.savingDraft')
+                  : t('credentialDefinitions.wizard.saveDraft')}
+              </Button>
+              <Button
+                isDisabled={!canSave || isSaving}
+                onPress={handleAttributesNext}
+              >
+                {t('credentialDefinitions.wizard.nextReview')}
+                <ArrowRightIcon className="size-5" />
+              </Button>
+            </>
+          )}
+          {step === 2 && (
+            <>
+              <Button
+                variant="secondary"
+                isDisabled={!canSave || isSaving}
+                onPress={() => createDefinition('draft', true)}
+              >
+                {isSaving
+                  ? t('credentialDefinitions.wizard.savingDraft')
+                  : t('credentialDefinitions.wizard.saveAndExit')}
+              </Button>
+              <Button isDisabled={!canPublish || isSaving} onPress={publish}>
+                {isSaving
+                  ? t('credentialDefinitions.wizard.publishing')
+                  : t('credentialDefinitions.wizard.publish')}
+              </Button>
+            </>
+          )}
+        </div>
       </div>
+      {isPublishConfirmationOpen && (
+        <Modal
+          isOpen
+          isDismissable={!isSaving}
+          onOpenChange={(open) => {
+            if (!open && !isSaving) setPublishConfirmationOpen(false);
+          }}
+        >
+          <AlertDialog
+            variant="warning"
+            role="alertdialog"
+            aria-label={t(
+              'credentialDefinitions.wizard.publishConfirmation.title',
+            )}
+            title={t('credentialDefinitions.wizard.publishConfirmation.title')}
+            buttons={[
+              <Button
+                key="cancel"
+                variant="secondary"
+                isDisabled={isSaving}
+                onPress={() => setPublishConfirmationOpen(false)}
+              >
+                {t('common.cancel')}
+              </Button>,
+              <Button
+                key="confirm"
+                isDisabled={isSaving || !canPublish}
+                onPress={confirmPublish}
+              >
+                {t('credentialDefinitions.wizard.publishConfirmation.confirm')}
+              </Button>,
+            ]}
+          >
+            <p>{t('credentialDefinitions.wizard.publishConfirmation.body')}</p>
+          </AlertDialog>
+        </Modal>
+      )}
     </div>
   );
 }

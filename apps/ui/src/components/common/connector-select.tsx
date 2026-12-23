@@ -25,6 +25,8 @@ export function ConnectorSelect({
   defaultConnectorId,
   defaultOptionLabel,
   isDisabled = false,
+  isInvalid = false,
+  errorMessage,
 }: {
   connectors: readonly Connector[];
   value: string;
@@ -34,6 +36,8 @@ export function ConnectorSelect({
   defaultConnectorId?: string;
   defaultOptionLabel?: string;
   isDisabled?: boolean;
+  isInvalid?: boolean;
+  errorMessage?: string;
 }) {
   const { t } = useTranslation();
   // Keep the popup within enclosing dialogs so their focus traps include it.
@@ -72,6 +76,7 @@ export function ConnectorSelect({
           if (typeof key === 'string') onChange(key);
         }}
         isDisabled={isDisabled}
+        isInvalid={isInvalid}
       >
         <Label
           className={hideLabel ? 'sr-only' : 'bcds-react-aria-Select--Label'}
@@ -161,6 +166,14 @@ export function ConnectorSelect({
             ))}
           </ListBox>
         </Popover>
+        {errorMessage && (
+          <Text
+            slot="errorMessage"
+            className="text-small-body text-(--typography-color-danger)"
+          >
+            {errorMessage}
+          </Text>
+        )}
       </Select>
     </div>
   );

@@ -368,6 +368,11 @@ describe('TenantOnboardingSetupPage', () => {
     await user.click(
       screen.getByRole('button', { name: 'Publish configuration' }),
     );
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish',
+      }),
+    );
 
     expect(
       await screen.findByText(
@@ -772,6 +777,11 @@ describe('TenantOnboardingSetupPage', () => {
     await user.click(screen.getByRole('button', { name: 'Next: Review' }));
     await user.click(
       screen.getByRole('button', { name: 'Publish configuration' }),
+    );
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', {
+        name: 'Publish',
+      }),
     );
     await screen.findByText(
       'Credential definition registration is in progress. This page will advance when it is ready.',

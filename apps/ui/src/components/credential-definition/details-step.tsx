@@ -1,4 +1,8 @@
-import { TextArea, TextField } from '@bcgov/design-system-react-components';
+import {
+  Heading,
+  TextArea,
+  TextField,
+} from '@bcgov/design-system-react-components';
 import { useTranslation } from 'react-i18next';
 
 import { ConnectorSelect } from '@/components/common/connector-select';
@@ -6,6 +10,7 @@ import type { Connector } from '@/lib/api/resources/connectors';
 
 export function DetailsStep({
   name,
+  nameInvalid,
   onNameChange,
   version,
   versionInvalid,
@@ -14,10 +19,12 @@ export function DetailsStep({
   onDescriptionChange,
   connectors,
   connectorId,
+  connectorInvalid,
   defaultConnectorId,
   onConnectorChange,
 }: {
   name: string;
+  nameInvalid: boolean;
   onNameChange: (value: string) => void;
   version: string;
   versionInvalid: boolean;
@@ -26,51 +33,57 @@ export function DetailsStep({
   onDescriptionChange: (value: string) => void;
   connectors: readonly Connector[];
   connectorId: string;
+  connectorInvalid: boolean;
   defaultConnectorId: string | undefined;
   onConnectorChange: (value: string) => void;
 }) {
   const { t } = useTranslation();
 
   return (
-    <div className="flex flex-col gap-8">
-      <section className="flex flex-col gap-4">
-        <div className="mb-4 flex flex-col gap-2">
-          <h2 className="text-h3 font-bold">
-            {t('credentialDefinitions.setup.identity')}
-          </h2>
-          <p className="max-w-150 text-body text-(--typography-color-secondary)">
-            {t('credentialDefinitions.setup.subtitle')}
-          </p>
-        </div>
-        <h3 className="text-body font-bold">
-          {t('credentialDefinitions.setup.credentialIdentity')}
-        </h3>
+    <div className="flex flex-col gap-(--layout-margin-xlarge)">
+      <div className="flex flex-col">
+        <Heading
+          level={2}
+          className="mb-(--layout-margin-xsmall) text-h3 font-bold"
+        >
+          {t('credentialDefinitions.setup.identity')}
+        </Heading>
+        <p className="max-w-150 text-body text-(--typography-color-secondary)">
+          {t('credentialDefinitions.setup.subtitle')}
+        </p>
+      </div>
+
+      <div className="flex flex-col gap-(--layout-margin-medium)">
         <div className="flex gap-4">
           <TextField
-            className="min-w-0 flex-1"
+            className="bcds-react-aria-TextField flex-1"
             label={t('credentialDefinitions.setup.name')}
             name="name"
+            description={t('credentialDefinitions.setup.nameDescription')}
             isRequired
+            isInvalid={nameInvalid}
+            errorMessage={
+              nameInvalid
+                ? t('credentialDefinitions.setup.nameRequired')
+                : undefined
+            }
             value={name}
             onChange={onNameChange}
-            // Untyped in BCDS 0.8.1's TextFieldProps, but forwarded by
-            // react-aria's useTextField to the input at runtime.
-            {...{
-              placeholder: t('credentialDefinitions.setup.namePlaceholder'),
-            }}
           />
           <TextField
-            className="w-1/6 min-w-24"
+            className="bcds-react-aria-TextField min-w-[400px]"
             label={t('credentialDefinitions.setup.version')}
             name="version"
+            description={t('credentialDefinitions.setup.versionPlaceholder')}
             isRequired
             isInvalid={versionInvalid}
-            errorMessage={t('credentialDefinitions.setup.versionInvalid')}
+            errorMessage={
+              versionInvalid
+                ? t('credentialDefinitions.setup.versionInvalid')
+                : undefined
+            }
             value={version}
             onChange={onVersionChange}
-            {...{
-              placeholder: t('credentialDefinitions.setup.versionPlaceholder'),
-            }}
           />
         </div>
         <TextArea
@@ -78,43 +91,41 @@ export function DetailsStep({
           name="description"
           value={description}
           onChange={onDescriptionChange}
-          {...{
-            placeholder: t(
-              'credentialDefinitions.setup.descriptionPlaceholder',
-            ),
-          }}
         />
-      </section>
-      <section className="flex flex-col gap-4">
-        <h3 className="text-body font-bold">
-          {t('credentialDefinitions.setup.chooseConnector')}
-        </h3>
-        <div className="flex flex-col gap-2">
-          <p className="max-w-150 text-body text-(--typography-color-secondary)">
+      </div>
+      <fieldset className="flex flex-col gap-(--layout-margin-large)">
+        <legend className="mb-(--layout-margin-small) [font:var(--typography-bold-large-body)]">
+          {t('credentialDefinitions.setup.format')}
+        </legend>
+        <div className="flex flex-col gap-(--layout-margin-large)">
+          <p className="max-w-150 text-small-body text-(--typography-color-secondary)">
             {t('credentialDefinitions.setup.connectorDescription')}
           </p>
           <ConnectorSelect
-            label={t('credentialDefinitions.setup.connector')}
-            hideLabel
+            label={t('credentialDefinitions.setup.chooseConnector')}
             connectors={connectors}
             value={connectorId}
             defaultConnectorId={defaultConnectorId}
+            isInvalid={connectorInvalid}
+            errorMessage={
+              connectorInvalid
+                ? t('credentialDefinitions.setup.connectorRequired')
+                : undefined
+            }
             onChange={onConnectorChange}
           />
         </div>
-      </section>
-      <section className="flex flex-col gap-4">
-        <h3 className="text-body font-bold">
-          {t('credentialDefinitions.setup.format')}
-        </h3>
-        <div className="flex w-1/2 items-start justify-between gap-3 rounded-(--layout-border-radius-medium) border border-(--surface-color-border-default) bg-(--surface-color-background-white) p-4 has-[:checked]:border-(--surface-color-border-active) has-[:checked]:bg-(--surface-color-background-light-blue)">
-          <div className="flex flex-col gap-1">
-            <label htmlFor="format-anoncreds" className="text-body font-bold">
+        <div className="flex w-1/2 items-start justify-between gap-3 rounded-(--layout-border-radius-medium) border border-(--surface-color-border-default) bg-(--surface-color-background-white) p-4 has-[:checked]:border-(--surface-color-border-primary) has-[:checked]:bg-(--surface-color-background-light-blue)">
+          <div className="flex flex-col">
+            <label
+              htmlFor="format-anoncreds"
+              className="[font:var(--typography-bold-large-body)]"
+            >
               {t('credentialDefinitions.setup.anoncreds')}
             </label>
             <p
               id="format-anoncreds-description"
-              className="text-small-body text-(--typography-color-secondary)"
+              className="mb-(--layout-margin-xxsmall) text-body text-(--typography-color-secondary)"
             >
               {t('credentialDefinitions.setup.anoncredsDescription')}
             </p>
@@ -130,7 +141,7 @@ export function DetailsStep({
             className="mt-1 size-5 shrink-0 accent-(--surface-color-primary-default)"
           />
         </div>
-      </section>
+      </fieldset>
     </div>
   );
 }
