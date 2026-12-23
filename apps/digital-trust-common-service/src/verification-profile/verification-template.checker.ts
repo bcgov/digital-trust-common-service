@@ -334,6 +334,41 @@ function rejectStructuralTemplates(
   }
 }
 
+function checkPredicate(
+  predicate: unknown,
+  index: number,
+  parameters: VerificationParameters,
+  used: Set<string>,
+  time: VerificationTimeContext,
+  issues: Issue[],
+): CheckedVerificationTemplate | undefined {
+  if (!isRecord(predicate)) {
+    issues.push({
+      path: ['predicates', index],
+      message: 'Expected a predicate object',
+    });
+    return;
+  }
+  const { value, ...structure } = predicate;
+  rejectStructuralTemplates(structure, ['predicates', index], issues);
+  try {
+    if (typeof value === 'number') {
+      predicateInt32(value);
+      return;
+    }
+    if (typeof value !== 'string') {
+      reject('A predicate value must be an int32 or a template string');
+    }
+    return checkSlot(value, index, parameters, used, time);
+  } catch (error) {
+    if (!(error instanceof VerificationTemplateError)) throw error;
+    issues.push({
+      path: ['predicates', index, 'value'],
+      message: error.message,
+    });
+  }
+}
+
 function checkPredicates(
   predicates: unknown,
   parameters: VerificationParameters,
@@ -349,31 +384,15 @@ function checkPredicates(
   }
 
   predicates.forEach((predicate: unknown, index) => {
-    if (!isRecord(predicate)) {
-      issues.push({
-        path: ['predicates', index],
-        message: 'Expected a predicate object',
-      });
-      return;
-    }
-    const { value, ...structure } = predicate;
-    rejectStructuralTemplates(structure, ['predicates', index], issues);
-    try {
-      if (typeof value === 'number') {
-        predicateInt32(value);
-        return;
-      }
-      if (typeof value !== 'string') {
-        reject('A predicate value must be an int32 or a template string');
-      }
-      templates.push(checkSlot(value, index, parameters, used, time));
-    } catch (error) {
-      if (!(error instanceof VerificationTemplateError)) throw error;
-      issues.push({
-        path: ['predicates', index, 'value'],
-        message: error.message,
-      });
-    }
+    const template = checkPredicate(
+      predicate,
+      index,
+      parameters,
+      used,
+      time,
+      issues,
+    );
+    if (template !== undefined) templates.push(template);
   });
   return templates;
 }

@@ -157,6 +157,54 @@ function validateNumericBounds(
   }
 }
 
+function collectUndefinedFieldIssues(
+  value: object,
+  path: (string | number)[],
+): ValidationIssue[] {
+  return Object.entries(value)
+    .filter(([, field]) => field === undefined)
+    .map(([key]) => ({
+      path: [...path, key],
+      message: 'must not be undefined',
+    }));
+}
+
+function collectParameterValueIssues(
+  parameter: VerificationParameter,
+  path: (string | number)[],
+  issues: ValidationIssue[],
+): void {
+  const validateValue = ajv.compile(parameter);
+  ajv.removeSchema(parameter);
+  if (
+    Object.hasOwn(parameter, 'default') &&
+    !validateValue(parameter.default)
+  ) {
+    issues.push(...issuesFromAjv(validateValue.errors, [...path, 'default']));
+  }
+  parameter.enum?.forEach((value, index) => {
+    if (!validateValue(value)) {
+      issues.push(
+        ...issuesFromAjv(validateValue.errors, [...path, 'enum', index]),
+      );
+    }
+  });
+}
+
+function collectParameterIssues(
+  name: string,
+  parameter: VerificationParameter,
+): ValidationIssue[] {
+  const path = ['parameters', name];
+  const undefinedIssues = collectUndefinedFieldIssues(parameter, path);
+  if (undefinedIssues.length > 0) return undefinedIssues;
+
+  const issues: ValidationIssue[] = [];
+  validateNumericBounds(parameter, path, issues);
+  collectParameterValueIssues(parameter, path, issues);
+  return issues;
+}
+
 export function deriveVariablesSchema(
   input: unknown,
 ): VerificationVariablesSchema {
@@ -167,37 +215,7 @@ export function deriveVariablesSchema(
 
   const issues: ValidationIssue[] = [];
   for (const [name, parameter] of Object.entries(parameters)) {
-    const path = ['parameters', name];
-    const undefinedKeywords = Object.entries(parameter).filter(
-      ([, value]) => value === undefined,
-    );
-    if (undefinedKeywords.length > 0) {
-      issues.push(
-        ...undefinedKeywords.map(([key]) => ({
-          path: [...path, key],
-          message: 'must not be undefined',
-        })),
-      );
-      continue;
-    }
-
-    validateNumericBounds(parameter, path, issues);
-
-    const validateValue = ajv.compile(parameter);
-    ajv.removeSchema(parameter);
-    if (
-      Object.hasOwn(parameter, 'default') &&
-      !validateValue(parameter.default)
-    ) {
-      issues.push(...issuesFromAjv(validateValue.errors, [...path, 'default']));
-    }
-    parameter.enum?.forEach((value, index) => {
-      if (!validateValue(value)) {
-        issues.push(
-          ...issuesFromAjv(validateValue.errors, [...path, 'enum', index]),
-        );
-      }
-    });
+    issues.push(...collectParameterIssues(name, parameter));
   }
   if (issues.length > 0) fail(issues);
 
@@ -209,6 +227,27 @@ export function deriveVariablesSchema(
       .map(([name]) => name),
     additionalProperties: false,
   };
+}
+
+function getVariableValidator(
+  schema: VerificationVariablesSchema,
+): ValidateFunction<VerificationVariables> {
+  const key = JSON.stringify(schema);
+  let validate = variableValidators.get(key);
+  if (validate === undefined) {
+    const compiledSchema = structuredClone(schema);
+    validate = ajv.compile<VerificationVariables>(compiledSchema);
+    // Keep Ajv's own object-identity cache from retaining evicted schemas.
+    ajv.removeSchema(compiledSchema);
+    if (variableValidators.size >= MAX_VARIABLE_VALIDATORS) {
+      const oldest = variableValidators.keys().next();
+      if (!oldest.done) variableValidators.delete(oldest.value);
+    }
+  } else {
+    variableValidators.delete(key);
+  }
+  variableValidators.set(key, validate);
+  return validate;
 }
 
 export function validateVerificationVariables(
@@ -239,21 +278,7 @@ export function validateVerificationVariables(
       message: `must be ${schema.properties[name].type}`,
     }));
 
-  const key = JSON.stringify(schema);
-  let validate = variableValidators.get(key);
-  if (validate === undefined) {
-    const compiledSchema = structuredClone(schema);
-    validate = ajv.compile<VerificationVariables>(compiledSchema);
-    // Keep Ajv's own object-identity cache from retaining evicted schemas.
-    ajv.removeSchema(compiledSchema);
-    if (variableValidators.size >= MAX_VARIABLE_VALIDATORS) {
-      const oldest = variableValidators.keys().next();
-      if (!oldest.done) variableValidators.delete(oldest.value);
-    }
-  } else {
-    variableValidators.delete(key);
-  }
-  variableValidators.set(key, validate);
+  const validate = getVariableValidator(schema);
   if (!validate(resolved)) {
     fail(
       [...issuesFromAjv(validate.errors, ['variables']), ...undefinedIssues],
