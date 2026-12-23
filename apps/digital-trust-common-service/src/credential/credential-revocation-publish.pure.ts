@@ -259,9 +259,9 @@ const DEFERRED = {
   message: 'Connector deferred publishing, which is not supported',
 } as const;
 
+/** Classifies an entry from its own outcome only, never from its batch. */
 const toEntryFailure = (
   outcome: EntryOutcome | undefined,
-  batch: BatchStatus,
 ): { readonly code: string; readonly message: string } | null => {
   switch (outcome?.kind) {
     case 'published':
@@ -269,9 +269,10 @@ const toEntryFailure = (
     case 'rejected':
       return { code: outcome.error.code, message: outcome.error.message };
     case 'pending':
+      return DEFERRED;
     case 'unpublished':
     case undefined:
-      return batch === 'pending' ? DEFERRED : NOT_PUBLISHED;
+      return NOT_PUBLISHED;
     default:
       return assertNever(outcome);
   }
@@ -291,10 +292,9 @@ export const resolveTargetPublishOutcome = (
   const byKey = new Map(
     outcomes.map((outcome) => [entryKey(outcome.entry), outcome]),
   );
-  const batch = deriveBatchStatus(outcomes);
   const resolved = target.entries.map((entry) => ({
     entry,
-    failure: toEntryFailure(byKey.get(entryKey(entry)), batch),
+    failure: toEntryFailure(byKey.get(entryKey(entry))),
   }));
   const publishedEntries = resolved
     .filter(({ failure }) => failure === null)

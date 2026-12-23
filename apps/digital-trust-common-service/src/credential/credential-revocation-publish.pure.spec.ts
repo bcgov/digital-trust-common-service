@@ -271,8 +271,34 @@ describe('credential-revocation-publish pure core', () => {
           other('3', 'unpublished'),
         ]).unpublished.map(({ code, credentialIds }) => [code, credentialIds]),
       ).toEqual([
-        ['ASYNC_PUBLISH_UNSUPPORTED', ['cred-1', 'cred-3']],
+        ['ASYNC_PUBLISH_UNSUPPORTED', ['cred-1']],
         ['REVOCATION_REJECTED', ['cred-2']],
+        ['REVOCATION_NOT_PUBLISHED', ['cred-3']],
+      ]);
+    });
+
+    it('classifies each entry by its own outcome, not the rest of the batch', () => {
+      const codes = (outcomes: EntryOutcome[]) =>
+        resolveTargetPublishOutcome(target, outcomes).unpublished.map(
+          ({ code, credentialIds }) => [code, credentialIds],
+        );
+
+      expect(
+        codes([
+          published('rev-reg-1', '1'),
+          other('2', 'pending'),
+          published('rev-reg-1', '3'),
+        ]),
+      ).toEqual([['ASYNC_PUBLISH_UNSUPPORTED', ['cred-2']]]);
+      expect(
+        codes([
+          other('1', 'pending'),
+          other('2', 'unpublished'),
+          published('rev-reg-1', '3'),
+        ]),
+      ).toEqual([
+        ['ASYNC_PUBLISH_UNSUPPORTED', ['cred-1']],
+        ['REVOCATION_NOT_PUBLISHED', ['cred-2']],
       ]);
     });
   });
