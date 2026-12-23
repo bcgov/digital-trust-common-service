@@ -2543,6 +2543,111 @@ export interface components {
             public?: boolean;
             protocol_hint?: components["schemas"]["ProtocolHint"];
         };
+        /**
+         * @description Identifier as defined by OpenID4VP DCQL: a non-empty string of
+         *     alphanumeric, underscore, or hyphen characters.
+         */
+        VerificationQueryId: string;
+        /**
+         * @description The credentials a verification profile asks for, as an OpenID4VP 1.0
+         *     DCQL query. Only the service-defined `anoncreds` format is supported.
+         *     DCQL `credential_sets`, `claim_sets`, `multiple`, and claim `values`
+         *     are not supported, and unknown properties are rejected.
+         *
+         *     Rules that span the query, together with its predicates:
+         *     - credential query ids are unique, and claim ids are unique within a
+         *       credential query
+         *     - every credential query has at least one claim or predicate
+         *     - within a credential query, two attribute names must not differ only
+         *       by case or spaces, because AnonCreds treats them as the same attribute
+         * @example {
+         *       "credentials": [
+         *         {
+         *           "id": "person",
+         *           "format": "anoncreds",
+         *           "meta": {
+         *             "schema_id_values": [
+         *               "Th7MpTaRZVRYnPiabds81Y:2:Person:1.0"
+         *             ]
+         *           },
+         *           "trusted_authorities": [
+         *             {
+         *               "type": "did",
+         *               "values": [
+         *                 "did:indy:bcovrin:test:Th7MpTaRZVRYnPiabds81Y"
+         *               ]
+         *             }
+         *           ],
+         *           "claims": [
+         *             {
+         *               "id": "given_name",
+         *               "path": [
+         *                 "given_name"
+         *               ]
+         *             }
+         *           ]
+         *         }
+         *       ]
+         *     }
+         */
+        VerificationQuery: {
+            credentials: components["schemas"]["AnonCredsCredentialQuery"][];
+        };
+        AnonCredsCredentialQuery: {
+            id: components["schemas"]["VerificationQueryId"];
+            /** @enum {string} */
+            format: "anoncreds";
+            meta?: {
+                /**
+                 * @description Accepted schema ids. The credential must use one of them and
+                 *     come from one of the trusted authorities.
+                 */
+                schema_id_values?: string[];
+            };
+            /** @description Who the credential may come from. At least one is required. */
+            trusted_authorities: components["schemas"]["AnonCredsTrustedAuthority"][];
+            /** @description Attributes to reveal. */
+            claims?: components["schemas"]["AnonCredsClaimQuery"][];
+        };
+        AnonCredsTrustedAuthority: {
+            /**
+             * @description Service-defined types, not OpenID4VP ones. `did` lists issuer DIDs;
+             *     `anoncreds_cred_def` lists credential definition ids.
+             * @enum {string}
+             */
+            type: "did" | "anoncreds_cred_def";
+            values: string[];
+        };
+        AnonCredsClaimQuery: {
+            id: components["schemas"]["VerificationQueryId"];
+            path: components["schemas"]["AnonCredsAttributePath"];
+        };
+        /** @description A single attribute name. AnonCreds attributes are not nested. */
+        AnonCredsAttributePath: string[];
+        /**
+         * @description A comparison the holder proves without revealing the attribute. DCQL
+         *     has no predicates, so they are listed beside the query. Predicate ids
+         *     are unique.
+         * @example {
+         *       "id": "adult",
+         *       "credential": "person",
+         *       "path": [
+         *         "birthdate_dateint"
+         *       ],
+         *       "op": "<=",
+         *       "value": "{{dateint (years_before @today 19)}}"
+         *     }
+         */
+        VerificationPredicate: {
+            id: components["schemas"]["VerificationQueryId"];
+            /** @description The id of the credential query this predicate applies to. */
+            credential: components["schemas"]["VerificationQueryId"];
+            path: components["schemas"]["AnonCredsAttributePath"];
+            /** @enum {string} */
+            op: ">=" | ">" | "<=" | "<";
+            /** @description A 32-bit integer, or a single `{{…}}` template. */
+            value: number | string;
+        };
         RevokeCredentialsRequest: {
             /**
              * @description Distinct credential record UUIDs. Unknown IDs and IDs belonging to another

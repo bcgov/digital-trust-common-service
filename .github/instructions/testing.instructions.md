@@ -43,9 +43,11 @@ rows and must not assume an empty table.
 
 ## Constraints
 
-- Adding an ESM-only dependency means updating `transformIgnorePatterns` in **all three** configs
-  (`package.json`, `jest-integration.json`, `jest-e2e.json`), which are currently identical.
-- A new `@app/*` alias must be added to the `moduleNameMapper` of all three configs, which currently
+- Adding an ESM-only dependency means updating `transformIgnorePatterns` in **all four** configs
+  (`package.json`, `jest-integration.json`, `jest-e2e.json`, `jest-log-gateway.json`). A package
+  that ships only `.mjs` files, such as `dcql`, also depends on `mjs` being listed in
+  `moduleFileExtensions` and on the `^.+\.m?(t|j)s$` transform pattern, which all four configs have.
+- A new `@app/*` alias must be added to the `moduleNameMapper` of all four configs, which currently
   agree — keep them in sync.
 - Spec files relax `no-explicit-any` and the `no-unsafe-*` rules. Do not carry those habits into
   `src`.

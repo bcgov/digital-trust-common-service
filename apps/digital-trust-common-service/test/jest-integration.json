@@ -1,5 +1,5 @@
 {
-  "moduleFileExtensions": ["js", "json", "ts"],
+  "moduleFileExtensions": ["js", "mjs", "json", "ts"],
   "rootDir": "../../..",
   "roots": ["<rootDir>/apps/", "<rootDir>/libs/"],
   "testEnvironment": "node",
@@ -9,10 +9,10 @@
   ],
   "testRegex": "\\.integration-spec\\.ts$",
   "transform": {
-    "^.+\\.(t|j)s$": "ts-jest"
+    "^.+\\.m?(t|j)s$": "ts-jest"
   },
   "transformIgnorePatterns": [
-    "node_modules/(?!(jose|oidc-provider|openid-client|oauth4webapi|quick-lru|nanoid|eta|jsesc|raw-body|@nestjs/terminus|cockatiel|pg-boss|serialize-error|non-error)/)"
+    "node_modules/(?!(jose|oidc-provider|openid-client|oauth4webapi|quick-lru|nanoid|eta|jsesc|raw-body|@nestjs/terminus|cockatiel|pg-boss|serialize-error|non-error|dcql|@owf/identity-common)/)"
   ],
   "moduleNameMapper": {
     "^@app/common(|/.*)$": "<rootDir>/libs/common/src/$1",

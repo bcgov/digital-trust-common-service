@@ -184,6 +184,6 @@ Keep changesets self-contained:
 
 ## Known gotchas
 
-- Adding an ESM-only dependency requires updating `transformIgnorePatterns` in all three jest configs.
+- Adding an ESM-only dependency requires updating `transformIgnorePatterns` in all four jest configs.
 - Chart edits fail CI unless the chart README is regenerated with helm-docs.
 - `TenantGuard` is still a stub, so tenant checks must stay explicit in services and repositories.
