@@ -259,6 +259,56 @@ describe('parseAnonCredsQuery', () => {
       ]);
     });
 
+    it('reports mixed cross-query issues in their existing order', () => {
+      const input = {
+        query: {
+          credentials: [
+            {
+              ...credential,
+              claims: [claim('name', 'Given Name'), claim('name', 'givenname')],
+            },
+            credential,
+            { ...credential, id: 'empty', claims: undefined },
+          ],
+        },
+        predicates: [
+          { ...predicate, path: ['Given Name'] },
+          { ...predicate, credential: 'missing' },
+        ],
+      };
+
+      expect(parseAnonCredsQuery(input)).toEqual({
+        valid: false,
+        issues: [
+          {
+            path: ['query', 'credentials', 1, 'id'],
+            message: "The id 'person' is used more than once",
+          },
+          {
+            path: ['predicates', 1, 'id'],
+            message: "The id 'adult' is used more than once",
+          },
+          {
+            path: ['predicates', 1, 'credential'],
+            message: "No credential query has the id 'missing'",
+          },
+          {
+            path: ['query', 'credentials', 0, 'claims', 1, 'id'],
+            message: "The id 'name' is used more than once",
+          },
+          {
+            path: ['query', 'credentials', 0, 'claims', 1, 'path'],
+            message:
+              "'givenname' and 'Given Name' are the same attribute to AnonCreds, which ignores case and spaces in names",
+          },
+          {
+            path: ['query', 'credentials', 2],
+            message: 'A credential query needs at least one claim or predicate',
+          },
+        ],
+      });
+    });
+
     it('rejects a predicate for a credential query that does not exist', () => {
       expect(parse(withPredicate({ credential: 'employee' }))).toEqual({
         valid: false,

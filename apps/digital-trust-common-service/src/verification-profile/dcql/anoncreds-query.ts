@@ -94,82 +94,107 @@ export type AnonCredsQueryResult =
 const canonicalName = (name: string): string =>
   name.replaceAll(' ', '').toLowerCase();
 
+function collectDuplicateIdIssues(
+  items: readonly { id: string }[],
+  path: IssuePath,
+): AnonCredsQueryIssue[] {
+  const issues: AnonCredsQueryIssue[] = [];
+  const seen = new Set<string>();
+  items.forEach(({ id }, index) => {
+    if (seen.has(id)) {
+      issues.push({
+        path: [...path, index, 'id'],
+        message: `The id '${id}' is used more than once`,
+      });
+    }
+    seen.add(id);
+  });
+  return issues;
+}
+
+function collectPredicateCredentialIssues(
+  credentials: readonly AnonCredsCredentialQuery[],
+  predicates: readonly AnonCredsPredicate[],
+): AnonCredsQueryIssue[] {
+  const issues: AnonCredsQueryIssue[] = [];
+  const credentialIds = new Set(credentials.map(({ id }) => id));
+  predicates.forEach(({ credential }, index) => {
+    if (!credentialIds.has(credential)) {
+      issues.push({
+        path: ['predicates', index, 'credential'],
+        message: `No credential query has the id '${credential}'`,
+      });
+    }
+  });
+  return issues;
+}
+
+function collectAttributeSpellingIssues(
+  attributes: readonly { name: string; path: IssuePath }[],
+): AnonCredsQueryIssue[] {
+  const issues: AnonCredsQueryIssue[] = [];
+  const spellings = new Map<string, string>();
+  for (const attribute of attributes) {
+    const canonical = canonicalName(attribute.name);
+    const first = spellings.get(canonical);
+    if (first === undefined) {
+      spellings.set(canonical, attribute.name);
+    } else if (first !== attribute.name) {
+      issues.push({
+        path: attribute.path,
+        message: `'${attribute.name}' and '${first}' are the same attribute to AnonCreds, which ignores case and spaces in names`,
+      });
+    }
+  }
+  return issues;
+}
+
+function collectCredentialAttributeIssues(
+  credential: AnonCredsCredentialQuery,
+  index: number,
+  predicates: readonly AnonCredsPredicate[],
+): AnonCredsQueryIssue[] {
+  const path: IssuePath = ['query', 'credentials', index];
+  const claims = credential.claims ?? [];
+  const issues = collectDuplicateIdIssues(claims, [...path, 'claims']);
+  const attributes = [
+    ...claims.map((claim, claimIndex) => ({
+      name: claim.path[0],
+      path: [...path, 'claims', claimIndex, 'path'],
+    })),
+    ...predicates.flatMap((predicate, predicateIndex) =>
+      predicate.credential === credential.id
+        ? [
+            {
+              name: predicate.path[0],
+              path: ['predicates', predicateIndex, 'path'],
+            },
+          ]
+        : [],
+    ),
+  ];
+  if (attributes.length === 0) {
+    issues.push({
+      path,
+      message: 'A credential query needs at least one claim or predicate',
+    });
+  }
+  return [...issues, ...collectAttributeSpellingIssues(attributes)];
+}
+
 // Rules that span more than one part of an already well-formed query.
 function crossFieldIssues({
   query,
   predicates = [],
 }: AnonCredsQuery): AnonCredsQueryIssue[] {
-  const issues: AnonCredsQueryIssue[] = [];
-  const report = (path: IssuePath, message: string): void => {
-    issues.push({ path, message });
-  };
-  const reportDuplicateIds = (
-    items: readonly { id: string }[],
-    path: IssuePath,
-  ): void => {
-    const seen = new Set<string>();
-    items.forEach(({ id }, index) => {
-      if (seen.has(id)) {
-        report([...path, index, 'id'], `The id '${id}' is used more than once`);
-      }
-      seen.add(id);
-    });
-  };
-
-  reportDuplicateIds(query.credentials, ['query', 'credentials']);
-  reportDuplicateIds(predicates, ['predicates']);
-
-  const credentialIds = new Set(query.credentials.map(({ id }) => id));
-  predicates.forEach(({ credential }, index) => {
-    if (!credentialIds.has(credential)) {
-      report(
-        ['predicates', index, 'credential'],
-        `No credential query has the id '${credential}'`,
-      );
-    }
-  });
-
-  query.credentials.forEach((credential, index) => {
-    const path: IssuePath = ['query', 'credentials', index];
-    const claims = credential.claims ?? [];
-    reportDuplicateIds(claims, [...path, 'claims']);
-
-    const attributes = [
-      ...claims.map((claim, claimIndex) => ({
-        name: claim.path[0],
-        path: [...path, 'claims', claimIndex, 'path'],
-      })),
-      ...predicates.flatMap((predicate, predicateIndex) =>
-        predicate.credential === credential.id
-          ? [
-              {
-                name: predicate.path[0],
-                path: ['predicates', predicateIndex, 'path'],
-              },
-            ]
-          : [],
-      ),
-    ];
-    if (attributes.length === 0) {
-      report(path, 'A credential query needs at least one claim or predicate');
-    }
-
-    const spellings = new Map<string, string>();
-    for (const attribute of attributes) {
-      const canonical = canonicalName(attribute.name);
-      const first = spellings.get(canonical);
-      if (first === undefined) {
-        spellings.set(canonical, attribute.name);
-      } else if (first !== attribute.name) {
-        report(
-          attribute.path,
-          `'${attribute.name}' and '${first}' are the same attribute to AnonCreds, which ignores case and spaces in names`,
-        );
-      }
-    }
-  });
-
-  return issues;
+  return [
+    ...collectDuplicateIdIssues(query.credentials, ['query', 'credentials']),
+    ...collectDuplicateIdIssues(predicates, ['predicates']),
+    ...collectPredicateCredentialIssues(query.credentials, predicates),
+    ...query.credentials.flatMap((credential, index) =>
+      collectCredentialAttributeIssues(credential, index, predicates),
+    ),
+  ];
 }
 
 function structuralIssues(error: z.ZodError): AnonCredsQueryIssue[] {
