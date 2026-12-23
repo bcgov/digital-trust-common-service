@@ -87,7 +87,7 @@ describe('CredentialDefinition update concurrency', () => {
           name: { type: 'varchar' },
           format: { type: 'varchar' },
           schemaDefinition: { type: 'jsonb', name: 'schema_definition' },
-          externalId: { type: 'varchar', name: 'external_id' },
+          credDefId: { type: 'varchar', name: 'cred_def_id', nullable: true },
           connectorType: { type: 'varchar', name: 'connector_type' },
           connectorId: {
             type: 'uuid',
@@ -124,7 +124,7 @@ describe('CredentialDefinition update concurrency', () => {
       CREATE TABLE "${schemaName}".credential_definition (
         id UUID PRIMARY KEY, tenant_id UUID NOT NULL, name VARCHAR NOT NULL,
         format VARCHAR NOT NULL, schema_definition JSONB NOT NULL,
-        external_id VARCHAR NOT NULL, connector_type VARCHAR NOT NULL,
+        cred_def_id VARCHAR, connector_type VARCHAR NOT NULL,
         connector_id UUID NOT NULL, version VARCHAR NOT NULL,
         status VARCHAR NOT NULL, is_active BOOLEAN NOT NULL,
         metadata JSONB, created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -153,7 +153,7 @@ describe('CredentialDefinition update concurrency', () => {
       name: 'Original definition',
       format: CredentialDefinitionFormat.ANONCREDS,
       schemaDefinition: originalSchema,
-      externalId: 'external-definition',
+      credDefId: 'external-definition',
       connectorType: CredentialDefinitionConnectorType.TRACTION,
       connectorId: randomUUID(),
       version: '1.0',

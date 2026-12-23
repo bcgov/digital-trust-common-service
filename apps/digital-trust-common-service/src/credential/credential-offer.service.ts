@@ -72,7 +72,7 @@ interface ResolvedCredentialSource {
   /** Local DB UUID — only for internal profile/metadata relationships. */
   readonly credentialDefinitionId: string;
   /**
-   * The connector/ledger `cred_def_id` (CredentialDefinition.externalId) —
+   * The connector/ledger `cred_def_id` (CredentialDefinition.credDefId) —
    * this, not the local UUID, is what the adapter/Traction needs.
    */
   readonly externalCredentialDefinitionId: string;
@@ -381,6 +381,11 @@ export class CredentialOfferService {
     }
 
     this.assertDefinitionReady(credentialDefinition);
+    if (!credentialDefinition.credDefId?.trim()) {
+      throw new BadRequestException(
+        'The credential format does not support issuance through this adapter',
+      );
+    }
     const claimsValidation =
       this.credentialDefinitionService.getClaimsValidationSchema(
         credentialDefinition,
@@ -388,7 +393,7 @@ export class CredentialOfferService {
 
     return {
       credentialDefinitionId: credentialDefinition.id,
-      externalCredentialDefinitionId: credentialDefinition.externalId!,
+      externalCredentialDefinitionId: credentialDefinition.credDefId,
       format: credentialDefinition.format,
       connectorId: credentialDefinition.connectorId ?? undefined,
       schemaDefinition: credentialDefinition.schemaDefinition,

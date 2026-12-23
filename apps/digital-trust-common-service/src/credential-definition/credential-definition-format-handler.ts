@@ -14,6 +14,8 @@ export interface PreparedCredentialDefinition {
   connectorType: CredentialDefinition['connectorType'];
   schemaDefinition: Record<string, unknown>;
   registration: CredentialDefinition['registration'];
+  issuerId?: string | null;
+  schemaId?: string | null;
 }
 
 export interface CredentialDefinitionFormatHandler {

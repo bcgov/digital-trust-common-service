@@ -199,7 +199,9 @@ describe('Credential offer (e2e)', () => {
           schema_version: '1.0',
           attributes: { given_name: 'string' },
         },
-        externalId: 'cred-def-external-e2e',
+        issuerId: 'issuer',
+        schemaId: 'schema',
+        credDefId: 'cred-def-external-e2e',
         connectorType: CredentialDefinitionConnectorType.TRACTION,
         connectorId: connector.id,
         registrationState: 'ready',
@@ -439,7 +441,7 @@ describe('Credential offer (e2e)', () => {
           auto_remove_on_failure: false,
           connection_id: connection.externalConnectionId,
           filter: {
-            anoncreds: { cred_def_id: credentialDefinition.externalId },
+            anoncreds: { cred_def_id: credentialDefinition.credDefId },
           },
           credential_preview: {
             '@type':

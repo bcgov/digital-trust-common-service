@@ -515,7 +515,9 @@ export class DevSeedService {
       if (
         existing &&
         (existing.registration ||
-          (existing.externalId && existing.externalId !== def.legacyExternalId))
+          existing.issuerId ||
+          existing.schemaId ||
+          existing.credDefId)
       ) {
         results.push(existing);
         continue;
@@ -523,7 +525,6 @@ export class DevSeedService {
 
       if (existing) {
         existing.schemaDefinition = def.schemaDefinition;
-        existing.externalId = null;
         existing.issuerId = null;
         existing.schemaId = null;
         existing.credDefId = null;
@@ -542,7 +543,6 @@ export class DevSeedService {
           format: def.format,
           options: def.options,
           schemaDefinition: def.schemaDefinition,
-          externalId: null,
           issuerId: null,
           schemaId: null,
           credDefId: null,

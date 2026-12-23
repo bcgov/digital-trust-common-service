@@ -57,7 +57,6 @@ describe('CredentialDefinitionController', () => {
     name: 'Test Credential',
     format: CredentialDefinitionFormat.ANONCREDS,
     schemaDefinition: { schema: 'test' },
-    externalId: 'external-123',
     connectorType: CredentialDefinitionConnectorType.TRACTION,
     connectorId: '123e4567-e89b-12d3-a456-426614174002',
     version: '1.0',
@@ -188,7 +187,6 @@ describe('CredentialDefinitionController', () => {
         schemaId: 'column-schema',
         credDefId: 'column-cred-def',
         registration: {
-          issuerId: 'legacy-issuer',
           schema: { id: 'legacy-schema', state: 'finished' },
           definition: { id: 'legacy-cred-def', state: 'finished' },
         },
@@ -201,7 +199,6 @@ describe('CredentialDefinitionController', () => {
         issuer: { id: 'did:indy:column-issuer' },
         schema: { id: 'column-schema' },
         cred_def: { id: 'column-cred-def' },
-        external_id: mockCredentialDefinition.externalId,
       });
       expect(response.schema).toEqual({ id: 'column-schema' });
       expect(response).not.toHaveProperty('credDef');
@@ -209,6 +206,7 @@ describe('CredentialDefinitionController', () => {
       expect(response).not.toHaveProperty('schemaId');
       expect(response).not.toHaveProperty('credDefId');
       expect(response).not.toHaveProperty('registration');
+      expect(response).not.toHaveProperty('external_id');
     });
 
     it('always returns identity objects without promoting provisional or legacy IDs', () => {
@@ -218,7 +216,6 @@ describe('CredentialDefinitionController', () => {
         schemaId: null,
         credDefId: null,
         registration: {
-          issuerId: 'legacy-issuer',
           schema: { id: 'provisional-schema', state: 'wait' },
           definition: { id: 'provisional-definition', state: 'action' },
         },
@@ -234,7 +231,6 @@ describe('CredentialDefinitionController', () => {
           issuer: { id: null },
           schema: { id: null },
           cred_def: { id: null },
-          external_id: mockCredentialDefinition.externalId,
         });
       }
     });

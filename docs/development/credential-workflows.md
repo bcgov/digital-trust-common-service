@@ -138,15 +138,16 @@ Poll the existing operation endpoint; the definition's GET response includes
 and its pinned `connector_id`. The `credential-definition.register` queue
 processes AnonCreds definitions only; it has no recurring reconciliation job.
 
-The database also has nullable `issuer_id`, `schema_id`, and `cred_def_id`
-identity columns. Their initial backfill uses confirmed
-AnonCreds registration data only. Registration now writes these columns
-alongside the existing fields; provisional artifact IDs remain in registration
-progress until confirmed. Definition API responses now read these columns
-directly, without falling back to registration JSON or `external_id`. Rows written
-by older versions with missing or stale columns must be reconciled for their
-identifiers to appear correctly. Remaining backend registration and issuance readers
-continue using the existing fields until the later cleanup step.
+The nullable `issuer_id`, `schema_id`, and `cred_def_id` columns hold confirmed
+identities. Provisional artifact IDs remain in registration progress until
+confirmed. Definition responses and issuance use the identity columns.
+
+The identity cutover migration requires a coordinated deployment: stop old API
+and worker instances before running it, then start the new version. It stops
+if identities are missing, inconsistent, or duplicated and need operator
+reconciliation; it does not resolve ambiguous records automatically.
+Deployments with legacy demo placeholders should run the previous version's
+seeder first, so those known placeholders become unverified drafts.
 
 The `issuer`, `schema`, and `cred_def` response objects are always present, each
 with a nullable `id`. Their meanings depend on format:
@@ -160,8 +161,7 @@ with a nullable `id`. Their meanings depend on format:
 
 Unknown identifiers are `null`, including on unverified drafts. Provisional
 artifact IDs remain registration progress only. The root `id` and `connector_id`
-remain internal UUIDs. The legacy `external_id` field is deprecated but retained
-temporarily; use `cred_def.id` for the confirmed AnonCreds identifier.
+remain internal UUIDs. Use `cred_def.id` for the confirmed AnonCreds identifier.
 
 The UI shows these native identifiers separately from the internal definition
 UUID, with unknown values displayed as unavailable. Issuance-profile selection and
@@ -326,12 +326,13 @@ Earlier stored `about:blank` diagnostics are normalized to the documented
 registration type/title on reads, without fabricating an instance.
 
 The `result` retains `credential_definition_id` on failure, along with
-`cred_def: { id }`, legacy `external_id`, `code`, `message`, and `registration`
+`cred_def: { id }`, `code`, `message`, and `registration`
 progress. Newly created and retried operations include `cred_def` immediately,
 with a null ID until confirmed. Worker results use the same confirmed identity
 written to the definition columns, including while revocation setup is pending
 or has failed. Existing stored operations are not rewritten, so historical
-results and idempotent replays of those operations may omit `cred_def`.
+results and idempotent replays of those operations may omit `cred_def` and
+include the former `external_id`.
 Progress exposes
 `stage`, the active `artifact`, and that artifact's `id`, `job_id`,
 `transaction_id`, and `state`. An `id` returned with `wait` or `action` is

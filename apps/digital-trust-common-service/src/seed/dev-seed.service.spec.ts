@@ -495,7 +495,6 @@ describe('DevSeedService', () => {
         expect.objectContaining({
           status: CredentialDefinitionStatus.DRAFT,
           registrationState: 'unverified',
-          externalId: null,
           issuerId: null,
           schemaId: null,
           credDefId: null,
@@ -799,8 +798,7 @@ describe('DevSeedService', () => {
       id: 'cred-existing',
       name: 'Person credential',
       format: 'anoncreds',
-      externalId: 'seed-person-cred-def',
-      registrationState: 'ready',
+      registrationState: 'unverified',
     } as CredentialDefinition;
 
     credentialDefinitionRepo.findByTenantAndNameAndFormat.mockResolvedValue(
@@ -814,7 +812,6 @@ describe('DevSeedService', () => {
       expect.objectContaining({
         status: CredentialDefinitionStatus.DRAFT,
         registrationState: 'unverified',
-        externalId: null,
         issuerId: null,
         schemaId: null,
         credDefId: null,
@@ -830,13 +827,13 @@ describe('DevSeedService', () => {
   it.each([
     {
       registration: {
-        issuerId: 'issuer',
-        schema: { id: 'schema', state: 'finished' as const },
+        schema: { state: 'finished' as const },
         definition: {},
       },
-      externalId: null,
+      issuerId: 'issuer',
+      schemaId: 'schema',
     },
-    { registration: null, externalId: 'registered-definition' },
+    { registration: null, credDefId: 'registered-definition' },
   ])(
     'preserves existing definition registration on re-run',
     async (identity) => {

@@ -46,7 +46,6 @@ import {
   CredentialDefinitionConnectorType,
   CredentialDefinitionFormat,
   CredentialDefinitionStatus,
-  registrationIdentity,
 } from './credential-definition.entity';
 import { CredentialDefinitionRepository } from './credential-definition.repository';
 import { CreateCredentialDefinitionDto } from './dto/create-credential-definition.dto';
@@ -163,6 +162,11 @@ export class CredentialDefinitionService {
         ),
       );
     } catch (error) {
+      if (this.isCredDefIdConflict(error)) {
+        throw new ConflictException(
+          'This credential definition ID is already registered for this tenant.',
+        );
+      }
       if (!this.isUniqueViolation(error)) {
         throw error;
       }
@@ -251,7 +255,6 @@ export class CredentialDefinitionService {
         name: dto.name,
         format: dto.options.format,
         schemaDefinition: schema.definition,
-        externalId: null,
         connectorId: connector.id,
         connectorType,
         options: handler.normalizeOptions(dto.options),
@@ -320,12 +323,9 @@ export class CredentialDefinitionService {
         connectorId: prepared.connectorId,
         connectorType: prepared.connectorType,
         schemaDefinition: prepared.schemaDefinition,
-        externalId: null,
-        ...registrationIdentity({
-          format: dto.options.format,
-          registration: prepared.registration,
-          externalId: null,
-        }),
+        issuerId: prepared.issuerId ?? null,
+        schemaId: prepared.schemaId ?? null,
+        credDefId: null,
         metadata: dto.metadata,
         options,
         registrationState: 'pending',
@@ -398,11 +398,9 @@ export class CredentialDefinitionService {
         prepared.schemaDefinition,
       ) ||
       (dto.schema.id !== undefined &&
-        definition.registration?.schema.id !==
-          prepared.registration?.schema.id) ||
+        definition.schemaId !== prepared.schemaId) ||
       !isDeepStrictEqual(definition.options ?? {}, options) ||
-      (!isLocalDraft &&
-        definition.registration?.issuerId !== prepared.registration?.issuerId)
+      (!isLocalDraft && definition.issuerId !== prepared.issuerId)
     ) {
       throw new ConflictException(
         'Credential definition registration settings differ from the existing definition.',
@@ -419,11 +417,9 @@ export class CredentialDefinitionService {
           status: CredentialDefinitionStatus.PUBLISHED,
           schemaDefinition: prepared.schemaDefinition,
           registration: prepared.registration,
-          ...registrationIdentity({
-            format: definition.format,
-            registration: prepared.registration,
-            externalId: null,
-          }),
+          issuerId: prepared.issuerId ?? null,
+          schemaId: prepared.schemaId ?? null,
+          credDefId: null,
         },
       );
     }
@@ -588,6 +584,18 @@ export class CredentialDefinitionService {
       driver !== null &&
       'code' in driver &&
       driver.code === '23505'
+    );
+  }
+
+  private isCredDefIdConflict(error: unknown): boolean {
+    const driver: unknown =
+      error instanceof QueryFailedError ? error.driverError : null;
+    return (
+      this.isUniqueViolation(error) &&
+      typeof driver === 'object' &&
+      driver !== null &&
+      'constraint' in driver &&
+      driver.constraint === 'uq_credential_definition_tenant_cred_def'
     );
   }
 

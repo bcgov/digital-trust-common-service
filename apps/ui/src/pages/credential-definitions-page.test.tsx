@@ -154,7 +154,6 @@ describe('CredentialDefinitionsPage', () => {
               connector_type: 'traction',
               connector_id: connector.id,
               options: { format } as CredentialDefinition['options'],
-              external_id: 'unsupported-draft',
               issuer: { id: null },
               schema: { id: null },
               cred_def: { id: null },

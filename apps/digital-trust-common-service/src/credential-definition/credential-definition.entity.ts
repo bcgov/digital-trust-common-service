@@ -35,7 +35,6 @@ export interface ArtifactProgress {
 }
 
 export interface DefinitionRegistration {
-  issuerId: string;
   schema: ArtifactProgress;
   definition: ArtifactProgress;
   stage?: string;
@@ -47,10 +46,23 @@ export enum CredentialDefinitionStatus {
   DEPRECATED = 'deprecated',
 }
 
+const CRED_DEF_ID_ONLY_FOR_ANONCREDS = `("format"::text = 'anoncreds' OR "cred_def_id" IS NULL)`;
+
+const READY_REQUIRES_NON_BLANK_NATIVE_IDS = `("registration_state" <> 'ready' OR (
+  COALESCE("issuer_id" ~ '[^[:space:]]', false)
+  AND COALESCE("schema_id" ~ '[^[:space:]]', false)
+  AND ("format"::text <> 'anoncreds'
+    OR COALESCE("cred_def_id" ~ '[^[:space:]]', false))
+))`;
+
 @Entity({ name: 'credential_definition' })
 @Check(
   'chk_credential_definition_options_format',
   `"options" ->> 'format' = "format"::text`,
+)
+@Check(
+  'chk_credential_definition_native_identity',
+  `${CRED_DEF_ID_ONLY_FOR_ANONCREDS} AND ${READY_REQUIRES_NON_BLANK_NATIVE_IDS}`,
 )
 @Index(
   'uq_credential_definition_tenant_name_format',
@@ -62,7 +74,11 @@ export enum CredentialDefinitionStatus {
   'tenantId',
   'connectorType',
 ])
-@Index('idx_credential_definition_external_id', ['externalId'])
+@Index('idx_credential_definition_schema_issuer', ['schemaId', 'issuerId'])
+@Index('uq_credential_definition_tenant_cred_def', ['tenantId', 'credDefId'], {
+  unique: true,
+  where: '"is_active" = true AND "cred_def_id" IS NOT NULL',
+})
 @Index('idx_credential_definition_connector_id', ['connectorId'])
 export class CredentialDefinition {
   @ApiProperty({
@@ -115,13 +131,6 @@ export class CredentialDefinition {
     type: 'jsonb',
   })
   public schemaDefinition!: Record<string, unknown>;
-
-  @ApiProperty({
-    description: 'The external ID from the connector system',
-    example: 'cred-def-123456',
-  })
-  @Column({ name: 'external_id', type: 'text', nullable: true })
-  public externalId!: string | null;
 
   @Column({ name: 'issuer_id', type: 'text', nullable: true })
   public issuerId?: string | null;
@@ -234,43 +243,20 @@ export class CredentialDefinition {
   public updatedAt!: Date;
 }
 
-export function registrationIdentity(
-  definition: Pick<
-    CredentialDefinition,
-    'format' | 'registration' | 'externalId'
-  >,
-): Pick<CredentialDefinition, 'issuerId' | 'schemaId' | 'credDefId'> {
-  const registration =
-    definition.format === CredentialDefinitionFormat.ANONCREDS
-      ? definition.registration
-      : null;
-  const nonblank = (id: string | undefined): string | null =>
-    typeof id === 'string' && id.trim() ? id : null;
-  const issuerId = nonblank(registration?.issuerId);
-  const schemaId =
-    registration?.schema?.state === 'finished'
-      ? nonblank(registration.schema.id)
-      : null;
-  const definitionId =
-    registration?.definition?.state === 'finished'
-      ? nonblank(registration.definition.id)
-      : null;
-  return {
-    issuerId,
-    schemaId,
-    credDefId:
-      definitionId && definitionId === definition.externalId
-        ? definitionId
-        : null,
-  };
-}
-
 export const isCredentialDefinitionReadyForIssuance = (
   definition: Pick<
     CredentialDefinition,
-    'registrationState' | 'externalId' | 'connectorId'
+    | 'registrationState'
+    | 'connectorId'
+    | 'format'
+    | 'issuerId'
+    | 'schemaId'
+    | 'credDefId'
   >,
 ): boolean =>
   definition.registrationState === 'ready' &&
-  Boolean(definition.externalId) &&
+  Boolean(definition.issuerId?.trim()) &&
+  Boolean(definition.schemaId?.trim()) &&
+  (definition.format !== CredentialDefinitionFormat.ANONCREDS ||
+    Boolean(definition.credDefId?.trim())) &&
   Boolean(definition.connectorId);
