@@ -671,11 +671,14 @@ parameters, `@now`, `@today`, number literals, and these helpers are permitted:
   to February 28 when the target year is not a leap year.
 - `dateint(date)` returns numeric `YYYYMMDD`.
 
-Both helpers accept valid calendar dates or RFC 3339 timestamps with an explicit
-timezone. Timestamps are converted to their `America/Vancouver` date. Supported
-calendar years are 0001 through 9999; invalid dates, unsupported timestamps,
-missing/extra arguments, and out-of-range results throw rather than normalize.
-Date parameters must declare `format: date` or `format: date-time`.
+Both helpers accept valid `YYYY-MM-DD` dates or timestamps with `T`, seconds,
+and a timezone of `Z` or a colonized offset. Leap seconds are not supported.
+Timestamps are converted to their `America/Vancouver` date. The input date and
+the converted date must both be in years 0001 through 9999; invalid dates,
+unsupported timestamps, missing/extra arguments, and out-of-range results
+throw rather than normalize. Date parameters must declare `format: date` or
+`format: date-time`; defaults, enum values, and variables follow these same
+format restrictions.
 
 For example:
 

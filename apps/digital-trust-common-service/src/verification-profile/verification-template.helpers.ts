@@ -7,6 +7,8 @@ export interface VerificationTimeContext {
 
 export class VerificationTemplateError extends Error {}
 
+const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}(?![\s\S])/;
+
 const calendar = new Intl.DateTimeFormat('en-CA', {
   timeZone: 'America/Vancouver',
   year: 'numeric',
@@ -39,7 +41,7 @@ function localDate(instant: Date): string {
 }
 
 function assertDate(value: string): void {
-  if (!/^\d{4}-\d{2}-\d{2}(?![\s\S])/.test(value)) {
+  if (!DATE_PATTERN.test(value)) {
     throw new VerificationTemplateError('Expected a YYYY-MM-DD date');
   }
   const year = Number(value.slice(0, 4));
@@ -56,7 +58,7 @@ function calendarDate(value: unknown): string {
   if (typeof value !== 'string') {
     throw new VerificationTemplateError('Expected a date string');
   }
-  if (/^\d{4}-\d{2}-\d{2}(?![\s\S])/.test(value)) {
+  if (DATE_PATTERN.test(value)) {
     assertDate(value);
     return value;
   }
@@ -87,6 +89,20 @@ function calendarDate(value: unknown): string {
     throw new VerificationTemplateError('Invalid timestamp');
   }
   return localDate(instant);
+}
+
+export function isVerificationDate(
+  value: string,
+  format: 'date' | 'date-time',
+): boolean {
+  if (DATE_PATTERN.test(value) !== (format === 'date')) return false;
+  try {
+    calendarDate(value);
+    return true;
+  } catch (error) {
+    if (error instanceof VerificationTemplateError) return false;
+    throw error;
+  }
 }
 
 export function yearsBefore(...args: unknown[]): string {

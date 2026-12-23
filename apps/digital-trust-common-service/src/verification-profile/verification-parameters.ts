@@ -3,6 +3,8 @@ import { BadRequestException } from '@nestjs/common';
 import Ajv, { type ErrorObject, type ValidateFunction } from 'ajv';
 import addFormats from 'ajv-formats';
 
+import { isVerificationDate } from './verification-template.helpers';
+
 interface ScalarParameter<T> {
   enum?: T[];
   default?: T;
@@ -49,6 +51,10 @@ const ajv = new Ajv({
   useDefaults: false,
 });
 addFormats(ajv);
+ajv.addFormat('date', (value: string) => isVerificationDate(value, 'date'));
+ajv.addFormat('date-time', (value: string) =>
+  isVerificationDate(value, 'date-time'),
+);
 
 const variableValidators = new Map<
   string,

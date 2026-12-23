@@ -401,6 +401,39 @@ describe('VerificationTemplateRenderer', () => {
     expect(compile).toHaveBeenCalledTimes(1);
   });
 
+  it('rejects unsupported timestamps at the variable path before rendering', () => {
+    const { renderer } = setup();
+    const definition = profile(['{{dateint timestamp}}'], {
+      timestamp: { type: 'string', format: 'date-time' },
+    });
+
+    expect(
+      responseFor(() =>
+        renderer.render(
+          definition,
+          { timestamp: '2026-12-21T11:00:00+0100' },
+          instant,
+        ),
+      ),
+    ).toEqual({
+      code: 'BAD_REQUEST',
+      message: 'Verification variables failed validation',
+      details: [
+        {
+          path: ['variables', 'timestamp'],
+          message: 'must match format "date-time"',
+        },
+      ],
+    });
+    expect(
+      renderer.render(
+        definition,
+        { timestamp: '2026-12-21T11:00:00+01:00' },
+        instant,
+      ).predicates[0].value,
+    ).toBe(20261221);
+  });
+
   it('propagates unexpected implementation errors rather than disguising them as input errors', () => {
     const { renderer, compile } = setup();
     const error = new Error('Unexpected renderer failure');

@@ -189,6 +189,32 @@ describe('deriveVariablesSchema', () => {
     });
   });
 
+  it('applies helper date restrictions to defaults and enum members', () => {
+    expect(
+      responseFor({
+        date: { type: 'string', format: 'date', default: '0000-01-01' },
+        instant: {
+          type: 'string',
+          format: 'date-time',
+          enum: ['2026-12-21T11:00:00Z', '2026-12-21 11:00:00+0100'],
+        },
+      }),
+    ).toEqual({
+      code: 'BAD_REQUEST',
+      message: 'Verification parameters failed validation',
+      details: [
+        {
+          path: ['parameters', 'date', 'default'],
+          message: 'must match format "date"',
+        },
+        {
+          path: ['parameters', 'instant', 'enum', 1],
+          message: 'must match format "date-time"',
+        },
+      ],
+    });
+  });
+
   it('uses numeric path segments for incorrectly typed enum members', () => {
     expect(responseFor({ age: { type: 'integer', enum: [19, '21'] } })).toEqual(
       {
@@ -557,4 +583,51 @@ describe('validateVerificationVariables', () => {
       }),
     ).toThrow(BadRequestException);
   });
+
+  it.each([
+    ['date', '0001-01-01'],
+    ['date', '2024-02-29'],
+    ['date', '9999-12-31'],
+    ['date-time', '2026-12-21T11:00:00Z'],
+    ['date-time', '2026-12-21T11:00:00.123-08:00'],
+    ['date-time', '0001-01-02T00:00:00Z'],
+    ['date-time', '9999-12-31T23:59:59Z'],
+  ])('accepts supported %s value %s', (format, value) => {
+    const variablesSchema = deriveVariablesSchema({
+      value: { type: 'string', format, default: value, enum: [value] },
+    });
+    expect(validateVerificationVariables(variablesSchema, { value })).toEqual({
+      value,
+    });
+  });
+
+  it.each([
+    ['date', '0000-01-01'],
+    ['date', '2026-12-21T11:00:00Z'],
+    ['date-time', '2026-12-21'],
+    ['date-time', '2026-12-21 11:00:00+01:00'],
+    ['date-time', '2026-12-21T11:00:00+0100'],
+    ['date-time', '2026-12-21T11:00:00+01'],
+    ['date-time', '2016-12-31T23:59:60Z'],
+    ['date-time', '0000-01-01T12:00:00Z'],
+    ['date-time', '0001-01-01T00:00:00Z'],
+    ['date-time', '9999-12-31T23:59:59-23:59'],
+  ])(
+    'rejects unsupported %s value %s at the variable path',
+    (format, value) => {
+      const variablesSchema = deriveVariablesSchema({
+        value: { type: 'string', format },
+      });
+      expect(invalidResponse({ value }, variablesSchema)).toEqual({
+        code: 'BAD_REQUEST',
+        message: 'Verification variables failed validation',
+        details: [
+          {
+            path: ['variables', 'value'],
+            message: `must match format "${format}"`,
+          },
+        ],
+      });
+    },
+  );
 });

@@ -2676,6 +2676,10 @@ export interface components {
          *     parameter checker. A default is present even when it is 0, false, or
          *     an empty string. Template helper argument types and the final int32
          *     predicate requirement further restrict how a parameter can be used.
+         *     Date values must be valid YYYY-MM-DD dates in years 0001 through 9999.
+         *     Date-time values require T, seconds, and a timezone of Z or a colonized
+         *     offset; leap seconds are not supported. The timestamp's input date and
+         *     its America/Vancouver calendar date must both be in years 0001-9999.
          */
         VerificationParameter: {
             /** @enum {string} */
