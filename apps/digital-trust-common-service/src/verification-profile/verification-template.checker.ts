@@ -16,11 +16,18 @@ import {
   type VerificationTimeContext,
 } from './verification-template.helpers';
 
-export interface CheckedVerificationTemplate {
-  predicateIndex: number;
-  source: string;
-  literalValue?: number;
-}
+export type CheckedVerificationTemplate =
+  | {
+      kind: 'literal';
+      predicateIndex: number;
+      source: string;
+      literalValue: number;
+    }
+  | {
+      kind: 'template';
+      predicateIndex: number;
+      source: string;
+    };
 
 export interface CheckedVerificationTemplates {
   variablesSchema: VerificationVariablesSchema;
@@ -28,10 +35,9 @@ export interface CheckedVerificationTemplates {
 }
 
 type Issue = { path: (string | number)[]; message: string };
-type ExpressionType = {
-  kind: 'integer' | 'number' | 'date' | 'string' | 'boolean';
-  minimum?: number;
-};
+type ExpressionType =
+  | { kind: 'integer' | 'number'; minimum?: number }
+  | { kind: 'date' | 'string' | 'boolean' };
 type Call = hbs.AST.MustacheStatement | hbs.AST.SubExpression;
 type HelperCall = Call & {
   path: hbs.AST.PathExpression & {
@@ -266,9 +272,9 @@ function trialRenderSlot(
   );
   const trial = (context: Record<string, unknown>): void => {
     predicateInt32(
-      template.literalValue === undefined
-        ? render(context, { data: time })
-        : template.literalValue,
+      template.kind === 'literal'
+        ? template.literalValue
+        : render(context, { data: time }),
     );
   };
   trial(baseline);
@@ -298,14 +304,14 @@ function checkSlot(
   }
 
   // Handlebars treats a standalone number as a context key, not a literal.
-  const literalValue = isNumber(statement.path)
-    ? predicateInt32(statement.path.value)
-    : undefined;
-  const template = {
-    predicateIndex,
-    source,
-    ...(literalValue === undefined ? {} : { literalValue }),
-  };
+  const template: CheckedVerificationTemplate = isNumber(statement.path)
+    ? {
+        kind: 'literal',
+        predicateIndex,
+        source,
+        literalValue: predicateInt32(statement.path.value),
+      }
+    : { kind: 'template', predicateIndex, source };
   if (time !== undefined) {
     trialRenderSlot(template, parameters, references, used, time);
   } else {

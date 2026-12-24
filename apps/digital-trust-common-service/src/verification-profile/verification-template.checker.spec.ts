@@ -81,7 +81,9 @@ describe('checkVerificationTemplates', () => {
         },
         instant,
       ).templates,
-    ).toEqual([{ predicateIndex: 0, source: '{{dateint @today}}' }]);
+    ).toEqual([
+      { kind: 'template', predicateIndex: 0, source: '{{dateint @today}}' },
+    ]);
   });
 
   it('checks format-specific fields without stripping them', () => {
@@ -170,7 +172,7 @@ describe('checkVerificationTemplates', () => {
         required: ['age'],
         additionalProperties: false,
       },
-      templates: [{ predicateIndex: 0, source }],
+      templates: [{ kind: 'template', predicateIndex: 0, source }],
     });
     expect(input).toEqual(original);
   });
@@ -190,7 +192,12 @@ describe('checkVerificationTemplates', () => {
   it('records standalone numeric literals without treating them as context keys', () => {
     expect(
       checkVerificationTemplates(profile('{{19}}'), instant).templates[0],
-    ).toEqual({ predicateIndex: 0, source: '{{19}}', literalValue: 19 });
+    ).toEqual({
+      kind: 'literal',
+      predicateIndex: 0,
+      source: '{{19}}',
+      literalValue: 19,
+    });
   });
 
   it.each([

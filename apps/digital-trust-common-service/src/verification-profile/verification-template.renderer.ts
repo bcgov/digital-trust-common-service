@@ -135,11 +135,11 @@ export class VerificationTemplateRenderer {
     const templates = new Map<number, CompiledTemplate>();
     for (const template of checked.templates) {
       const render: Handlebars.TemplateDelegate<VerificationVariables> =
-        template.literalValue === undefined
-          ? this.engine.compile<VerificationVariables>(template.source, {
+        template.kind === 'literal'
+          ? () => String(template.literalValue)
+          : this.engine.compile<VerificationVariables>(template.source, {
               ...VERIFICATION_TEMPLATE_OPTIONS,
-            })
-          : () => String(template.literalValue);
+            });
       templates.set(template.predicateIndex, {
         source: template.source,
         render,
