@@ -80,29 +80,48 @@ function reject(message: string): never {
   throw new VerificationTemplateError(message);
 }
 
-function parameterType(parameter: VerificationParameter): ExpressionType {
-  if (parameter.type === 'boolean') return { kind: 'boolean' };
-  if (parameter.type === 'string') {
-    return { kind: parameter.format === undefined ? 'string' : 'date' };
-  }
+function assertNever(_value: never): never {
+  throw new Error('Unsupported verification parameter type or format');
+}
 
-  const integralEnum =
-    parameter.enum !== undefined &&
-    parameter.enum.every((value) => Number.isInteger(value));
-  const fixedInteger =
-    parameter.minimum === parameter.maximum &&
-    Number.isInteger(parameter.minimum);
-  const integral = parameter.type === 'integer' || integralEnum || fixedInteger;
-  const minimum =
-    parameter.enum === undefined
-      ? parameter.type === 'integer' && parameter.minimum !== undefined
-        ? Math.ceil(parameter.minimum)
-        : parameter.minimum
-      : parameter.enum.reduce(
-          (lower, value) => Math.min(lower, value),
-          Infinity,
-        );
-  return { kind: integral ? 'integer' : 'number', minimum };
+function parameterType(parameter: VerificationParameter): ExpressionType {
+  switch (parameter.type) {
+    case 'boolean':
+      return { kind: 'boolean' };
+    case 'string':
+      switch (parameter.format) {
+        case undefined:
+          return { kind: 'string' };
+        case 'date':
+        case 'date-time':
+          return { kind: 'date' };
+        default:
+          return assertNever(parameter.format);
+      }
+    case 'integer':
+    case 'number': {
+      const integralEnum =
+        parameter.enum !== undefined &&
+        parameter.enum.every((value) => Number.isInteger(value));
+      const fixedInteger =
+        parameter.minimum === parameter.maximum &&
+        Number.isInteger(parameter.minimum);
+      const integral =
+        parameter.type === 'integer' || integralEnum || fixedInteger;
+      const minimum =
+        parameter.enum === undefined
+          ? parameter.type === 'integer' && parameter.minimum !== undefined
+            ? Math.ceil(parameter.minimum)
+            : parameter.minimum
+          : parameter.enum.reduce(
+              (lower, value) => Math.min(lower, value),
+              Infinity,
+            );
+      return { kind: integral ? 'integer' : 'number', minimum };
+    }
+    default:
+      return assertNever(parameter);
+  }
 }
 
 function referenceType(
@@ -195,31 +214,42 @@ function candidates(
   if (parameter.enum !== undefined) {
     return [...new Set([...values, ...parameter.enum])];
   }
-  if (parameter.type === 'integer' || parameter.type === 'number') {
-    const lower =
-      parameter.type === 'integer'
-        ? Math.ceil(parameter.minimum ?? -Infinity)
-        : (parameter.minimum ?? -Infinity);
-    const upper =
-      parameter.type === 'integer'
-        ? Math.floor(parameter.maximum ?? Infinity)
-        : (parameter.maximum ?? Infinity);
-    values.push(Math.max(lower, Math.min(0, upper)));
-    if (Number.isFinite(lower)) values.push(lower);
-    if (Number.isFinite(upper)) values.push(upper);
-  } else if (parameter.type === 'string') {
-    switch (parameter.format) {
-      case 'date':
-        values.push(time.today);
-        break;
-      case 'date-time':
-        values.push(time.now);
-        break;
-      default:
-        values.push('');
+  switch (parameter.type) {
+    case 'integer':
+    case 'number': {
+      const lower =
+        parameter.type === 'integer'
+          ? Math.ceil(parameter.minimum ?? -Infinity)
+          : (parameter.minimum ?? -Infinity);
+      const upper =
+        parameter.type === 'integer'
+          ? Math.floor(parameter.maximum ?? Infinity)
+          : (parameter.maximum ?? Infinity);
+      values.push(Math.max(lower, Math.min(0, upper)));
+      if (Number.isFinite(lower)) values.push(lower);
+      if (Number.isFinite(upper)) values.push(upper);
+      break;
     }
-  } else {
-    values.push(false, true);
+    case 'string':
+      switch (parameter.format) {
+        case 'date':
+          values.push(time.today);
+          break;
+        case 'date-time':
+          values.push(time.now);
+          break;
+        case undefined:
+          values.push('');
+          break;
+        default:
+          return assertNever(parameter.format);
+      }
+      break;
+    case 'boolean':
+      values.push(false, true);
+      break;
+    default:
+      return assertNever(parameter);
   }
   return [...new Set(values)];
 }
