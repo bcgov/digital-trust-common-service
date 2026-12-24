@@ -57,8 +57,8 @@ export class VerificationTemplateRenderer {
 
   public render<T extends PredicateValue>(
     profile: VerificationTemplateProfile<T>,
-    input?: unknown,
-    instant: Date = new Date(),
+    input: unknown,
+    instant: Date,
   ): RenderedVerificationTemplates<T> {
     if (profile.status !== 'published') {
       throw new ConflictException('Only published profiles can be rendered');

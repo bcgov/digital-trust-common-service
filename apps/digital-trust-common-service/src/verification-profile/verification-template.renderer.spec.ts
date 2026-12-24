@@ -123,13 +123,14 @@ describe('VerificationTemplateRenderer', () => {
     expect(timeContext).toHaveBeenCalledTimes(2);
   });
 
-  it('captures the clock once across predicates on both cache misses and hits', () => {
-    jest.useFakeTimers().setSystemTime(new Date('2026-07-02T06:59:59Z'));
+  it('uses the supplied instant across predicates on both cache misses and hits', () => {
+    jest.useFakeTimers().setSystemTime(new Date('2030-01-01T00:00:00Z'));
     const { renderer, timeContext } = setup();
     const definition = profile(['{{dateint @now}}', '{{dateint @today}}'], {});
-    const first = renderer.render(definition);
-    jest.setSystemTime(new Date('2026-07-02T07:00:00Z'));
-    const second = renderer.render(definition);
+    const firstInstant = new Date('2026-07-02T06:59:59Z');
+    const secondInstant = new Date('2026-07-02T07:00:00Z');
+    const first = renderer.render(definition, undefined, firstInstant);
+    const second = renderer.render(definition, undefined, secondInstant);
     expect(first.predicates.map(({ value }) => value)).toEqual([
       20260701, 20260701,
     ]);
@@ -137,6 +138,8 @@ describe('VerificationTemplateRenderer', () => {
       20260702, 20260702,
     ]);
     expect(timeContext).toHaveBeenCalledTimes(2);
+    expect(timeContext).toHaveBeenNthCalledWith(1, firstInstant);
+    expect(timeContext).toHaveBeenNthCalledWith(2, secondInstant);
   });
 
   it('handles numeric predicates, zero literals, int32 limits, and reveal-only profiles', () => {

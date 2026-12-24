@@ -719,16 +719,17 @@ remains mandatory.
 
 #### Exchange rendering
 
-`VerificationTemplateRenderer.render(profile, variables, instant?)` accepts an
+`VerificationTemplateRenderer.render(profile, variables, instant)` accepts an
 immutable published profile descriptor: `tenantId`, `id`, `version`, `status`,
 the caller-validated `query`, optional `predicates`, and the server-derived
 `variablesSchema`. Draft and deprecated profiles cannot be rendered. The
 descriptor must come from a tenant-scoped server lookup, never an application
 request body. Query-format validation remains the caller's responsibility.
 
-Every call validates variables, resolves defaults, and captures `@now`/`@today`
-once for all predicates. An explicit instant supports deterministic execution;
-otherwise it captures the current instant. The result contains fresh
+Every call validates variables, resolves defaults, and derives `@now`/`@today`
+once for all predicates from the supplied instant. The caller must capture the
+instant once per exchange and reuse it across related operations. Pass
+`undefined` for variables when none are supplied. The result contains fresh
 `variables`, `time`, and deeply copied `predicates`, with every `value` converted
 to an int32. No query or predicate metadata is normalized or stripped.
 Runtime helper failures and invalid int32 outputs produce an HTTP 400 with
