@@ -2648,6 +2648,98 @@ export interface components {
             /** @description A 32-bit integer, or a single `{{…}}` template. */
             value: number | string;
         };
+        /**
+         * @description Typed parameters applications supply as variables for each exchange.
+         *     Every parameter must be used by a predicate value template, and every
+         *     parameter referenced by a template must be declared here. Omission
+         *     means no parameters. System data @now and @today are separate from
+         *     variables and cannot be overridden by them.
+         * @default {}
+         * @example {
+         *       "minimum_age": {
+         *         "type": "integer",
+         *         "minimum": 19,
+         *         "maximum": 100,
+         *         "default": 19,
+         *         "description": "Required minimum age."
+         *       }
+         *     }
+         */
+        VerificationParameters: {
+            [key: string]: components["schemas"]["VerificationParameter"];
+        };
+        /**
+         * @description A scalar JSON Schema subset. Only the listed keywords are supported.
+         *     Numeric bounds must be consistent. Enum values and defaults must also
+         *     satisfy the declared bounds and format, and a default must belong to
+         *     the enum when present; these cross-field rules are checked by the
+         *     parameter checker. A default is present even when it is 0, false, or
+         *     an empty string. Template helper argument types and the final int32
+         *     predicate requirement further restrict how a parameter can be used.
+         *     Date values must be valid YYYY-MM-DD dates in years 0001 through 9999.
+         *     Date-time values require T, seconds, and a timezone of Z or a colonized
+         *     offset; leap seconds are not supported. The timestamp's input date and
+         *     its America/Vancouver calendar date must both be in years 0001-9999.
+         */
+        VerificationParameter: {
+            /** @enum {string} */
+            type: "integer";
+            minimum?: number;
+            maximum?: number;
+            enum?: number[];
+            default?: number;
+            description?: string;
+        } | {
+            /** @enum {string} */
+            type: "number";
+            minimum?: number;
+            maximum?: number;
+            enum?: number[];
+            default?: number;
+            description?: string;
+        } | {
+            /** @enum {string} */
+            type: "string";
+            enum?: string[];
+            /** @enum {string} */
+            format?: "date" | "date-time";
+            default?: string;
+            description?: string;
+        } | {
+            /** @enum {string} */
+            type: "boolean";
+            enum?: boolean[];
+            default?: boolean;
+            description?: string;
+        };
+        /**
+         * @description Read-only variables_schema derived from validated profile parameters.
+         *     properties contains the parameter definitions; required contains
+         *     exactly the parameter names without a default. Unknown variables are
+         *     rejected. With no parameters, properties is empty and required is [].
+         *     Applications cannot supply or override this schema.
+         * @example {
+         *       "type": "object",
+         *       "properties": {
+         *         "minimum_age": {
+         *           "type": "integer",
+         *           "minimum": 19,
+         *           "maximum": 100,
+         *           "default": 19
+         *         }
+         *       },
+         *       "required": [],
+         *       "additionalProperties": false
+         *     }
+         */
+        VerificationVariablesSchema: {
+            /** @enum {string} */
+            type: "object";
+            properties: components["schemas"]["VerificationParameters"];
+            required: string[];
+            /** @enum {boolean} */
+            additionalProperties: false;
+        };
         RevokeCredentialsRequest: {
             /**
              * @description Distinct credential record UUIDs. Unknown IDs and IDs belonging to another
