@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import type Handlebars from 'handlebars';
 
 import {
@@ -6,7 +10,7 @@ import {
   type VerificationVariables,
   type VerificationVariablesSchema,
 } from './verification-parameters';
-import { checkVerificationTemplates } from './verification-template.checker';
+import { checkPublishedVerificationTemplates } from './verification-template.checker';
 import {
   createVerificationHandlebars,
   createVerificationTimeContext,
@@ -60,12 +64,18 @@ export class VerificationTemplateRenderer {
       throw new ConflictException('Only published profiles can be rendered');
     }
 
-    const variables = validateVerificationVariables(
-      profile.variablesSchema,
-      input,
-    );
+    const key = JSON.stringify([profile.tenantId, profile.id, profile.version]);
+    let variables: VerificationVariables;
+    try {
+      variables = validateVerificationVariables(profile.variablesSchema, input);
+    } catch (error) {
+      if (error instanceof BadRequestException && !this.cache.has(key)) {
+        this.checkPublishedProfile(profile);
+      }
+      throw error;
+    }
     const time = createVerificationTimeContext(instant);
-    const templates = this.compiledTemplates(profile, time);
+    const templates = this.compiledTemplates(profile, key);
     const predicates: RenderedPredicate<T>[] = [];
     const issues: { path: (string | number)[]; message: string }[] = [];
 
@@ -77,8 +87,8 @@ export class VerificationTemplateRenderer {
         } else {
           const template = templates.get(index);
           if (template === undefined || template.source !== predicate.value) {
-            throw new VerificationTemplateError(
-              'Published template does not match its cached version',
+            throw new InternalServerErrorException(
+              'Published verification profile is invalid',
             );
           }
           value = predicateInt32(template.render(variables, { data: time }));
@@ -105,24 +115,23 @@ export class VerificationTemplateRenderer {
 
   private compiledTemplates<T extends PredicateValue>(
     profile: VerificationTemplateProfile<T>,
-    time: VerificationTimeContext,
+    key: string,
   ): Map<number, CompiledTemplate> {
-    const key = JSON.stringify([profile.tenantId, profile.id, profile.version]);
     const cached = this.cache.get(key);
     if (cached !== undefined) {
+      for (const [index, template] of cached) {
+        if (profile.predicates?.[index]?.value !== template.source) {
+          throw new InternalServerErrorException(
+            'Published verification profile is invalid',
+          );
+        }
+      }
       this.cache.delete(key);
       this.cache.set(key, cached);
       return cached;
     }
 
-    const checked = checkVerificationTemplates(
-      {
-        query: profile.query,
-        predicates: profile.predicates,
-        parameters: profile.variablesSchema.properties,
-      },
-      time,
-    );
+    const checked = this.checkPublishedProfile(profile);
     const templates = new Map<number, CompiledTemplate>();
     for (const template of checked.templates) {
       const render: Handlebars.TemplateDelegate<VerificationVariables> =
@@ -143,5 +152,23 @@ export class VerificationTemplateRenderer {
     }
     this.cache.set(key, templates);
     return templates;
+  }
+
+  private checkPublishedProfile<T extends PredicateValue>(
+    profile: VerificationTemplateProfile<T>,
+  ): ReturnType<typeof checkPublishedVerificationTemplates> {
+    try {
+      return checkPublishedVerificationTemplates({
+        query: profile.query,
+        predicates: profile.predicates,
+        parameters: profile.variablesSchema.properties,
+      });
+    } catch (error) {
+      if (!(error instanceof BadRequestException)) throw error;
+      throw new InternalServerErrorException(
+        'Published verification profile is invalid',
+        { cause: error },
+      );
+    }
   }
 }

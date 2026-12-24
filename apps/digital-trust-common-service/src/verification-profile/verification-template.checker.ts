@@ -283,7 +283,7 @@ function checkSlot(
   predicateIndex: number,
   parameters: VerificationParameters,
   used: Set<string>,
-  time: VerificationTimeContext,
+  time: VerificationTimeContext | undefined,
 ): CheckedVerificationTemplate {
   const statement = parseValueExpression(source);
   const references = new Set<string>();
@@ -306,7 +306,11 @@ function checkSlot(
     source,
     ...(literalValue === undefined ? {} : { literalValue }),
   };
-  trialRenderSlot(template, parameters, references, used, time);
+  if (time !== undefined) {
+    trialRenderSlot(template, parameters, references, used, time);
+  } else {
+    for (const name of references) used.add(name);
+  }
   return template;
 }
 
@@ -339,7 +343,7 @@ function checkPredicate(
   index: number,
   parameters: VerificationParameters,
   used: Set<string>,
-  time: VerificationTimeContext,
+  time: VerificationTimeContext | undefined,
   issues: Issue[],
 ): CheckedVerificationTemplate | undefined {
   if (!isRecord(predicate)) {
@@ -373,7 +377,7 @@ function checkPredicates(
   predicates: unknown,
   parameters: VerificationParameters,
   used: Set<string>,
-  time: VerificationTimeContext,
+  time: VerificationTimeContext | undefined,
   issues: Issue[],
 ): CheckedVerificationTemplate[] {
   const templates: CheckedVerificationTemplate[] = [];
@@ -397,9 +401,9 @@ function checkPredicates(
   return templates;
 }
 
-export function checkVerificationTemplates(
+function checkTemplates(
   input: unknown,
-  time: VerificationTimeContext,
+  time: VerificationTimeContext | undefined,
 ): CheckedVerificationTemplates {
   if (!isRecord(input)) {
     throw new BadRequestException({
@@ -445,4 +449,17 @@ export function checkVerificationTemplates(
     });
   }
   return { variablesSchema, templates };
+}
+
+export function checkVerificationTemplates(
+  input: unknown,
+  time: VerificationTimeContext,
+): CheckedVerificationTemplates {
+  return checkTemplates(input, time);
+}
+
+export function checkPublishedVerificationTemplates(
+  input: unknown,
+): CheckedVerificationTemplates {
+  return checkTemplates(input, undefined);
 }

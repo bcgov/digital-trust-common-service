@@ -736,11 +736,13 @@ predicate-value paths; no partial result is returned.
 
 Each renderer instance has an isolated Handlebars environment and a process-local
 LRU cache of at most 128 published profile versions, keyed by tenant ID, profile
-ID, and version. A cache miss checks template sources before compiling them.
+ID, and version. A cache miss checks declarations, structure, and template
+sources before compiling them, but does not repeat publish-time trial renders.
 Only sources and compiled templates are cached, never variables, timestamps,
 or rendered results. Reusing an identity with a changed cached template source
-is rejected; published definitions must be immutable. Endpoint wiring and
-conversion to connector-specific proof requests follow separately.
+or an invalid published profile produces an HTTP 500; published definitions
+must be immutable. Endpoint wiring and conversion to connector-specific proof
+requests follow separately.
 
 ### Traction presentation requests
 

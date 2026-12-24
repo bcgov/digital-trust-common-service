@@ -1,10 +1,15 @@
-import { BadRequestException, ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  InternalServerErrorException,
+} from '@nestjs/common';
 import type Handlebars from 'handlebars';
 
 import {
   deriveVariablesSchema,
   type VerificationParameters,
 } from './verification-parameters';
+import * as checker from './verification-template.checker';
 import * as helpers from './verification-template.helpers';
 import {
   VERIFICATION_TEMPLATE_CACHE_MAX_ENTRIES,
@@ -307,9 +312,20 @@ describe('VerificationTemplateRenderer', () => {
 
   it('rejects unsafe sources before compiling them or populating the cache', () => {
     const { renderer, compile } = setup();
-    expect(() =>
-      renderer.render(profile(['{{lookup this 0}}'], {}), {}, instant),
-    ).toThrow(BadRequestException);
+    try {
+      renderer.render(profile(['{{lookup this 0}}'], {}), {}, instant);
+      throw new Error('Expected an invalid published profile');
+    } catch (error) {
+      expect(error).toBeInstanceOf(InternalServerErrorException);
+      if (!(error instanceof InternalServerErrorException)) throw error;
+      expect(error.cause).toBeInstanceOf(BadRequestException);
+      expect(error.getResponse()).toEqual(
+        expect.objectContaining({
+          statusCode: 500,
+          message: 'Published verification profile is invalid',
+        }),
+      );
+    }
     expect(compile).not.toHaveBeenCalled();
     expect(renderer.render(profile(), {}, instant).predicates[0].value).toBe(
       20071221,
@@ -317,23 +333,92 @@ describe('VerificationTemplateRenderer', () => {
     expect(compile).toHaveBeenCalledTimes(1);
   });
 
-  it('rejects changed source text under an already cached published identity', () => {
+  it('reports an invalid stored default as a profile error, not a variable error', () => {
     const { renderer } = setup();
-    renderer.render(profile(), {}, instant);
-    expect(
-      responseFor(() =>
-        renderer.render(profile(['{{lookup this 0}}'], {}), {}, instant),
-      ),
-    ).toEqual({
-      code: 'BAD_REQUEST',
-      message: 'Verification predicates failed rendering',
-      details: [
-        {
-          path: ['predicates', 0, 'value'],
-          message: 'Published template does not match its cached version',
-        },
-      ],
+    const definition = profile(['{{age}}'], {
+      age: { type: 'integer', minimum: 0, default: 1 },
     });
+    definition.variablesSchema.properties.age = {
+      type: 'integer',
+      minimum: 0,
+      default: -1,
+    };
+
+    expect(() => renderer.render(definition, undefined, instant)).toThrow(
+      InternalServerErrorException,
+    );
+  });
+
+  it.each([
+    ['changed source', ['{{lookup this 0}}']],
+    ['replaced source', [19]],
+    ['removed source', []],
+  ])(
+    'rejects %s under an already cached published identity',
+    (_label, values) => {
+      const { renderer } = setup();
+      renderer.render(profile(['{{dateint @today}}'], {}), {}, instant);
+      expect(() => renderer.render(profile(values, {}), {}, instant)).toThrow(
+        InternalServerErrorException,
+      );
+    },
+  );
+
+  it('rejects an added source under an already cached published identity', () => {
+    const { renderer } = setup();
+    renderer.render(profile([], {}), {}, instant);
+    expect(() =>
+      renderer.render(profile(['{{dateint @today}}'], {}), {}, instant),
+    ).toThrow(InternalServerErrorException);
+  });
+
+  it('does not repeat time-dependent publish trials on a cache miss', () => {
+    const early = new Date('2026-01-02T20:00:00Z');
+    const later = new Date('2027-01-02T20:00:00Z');
+    const definition = profile(['{{dateint (years_before @today age)}}'], {
+      age: { type: 'integer', minimum: 0, maximum: 2026 },
+    });
+    const input = {
+      query: definition.query,
+      predicates: definition.predicates,
+      parameters: definition.variablesSchema.properties,
+    };
+
+    expect(() =>
+      checker.checkVerificationTemplates(
+        input,
+        helpers.createVerificationTimeContext(later),
+      ),
+    ).not.toThrow();
+    expect(() =>
+      checker.checkVerificationTemplates(
+        input,
+        helpers.createVerificationTimeContext(early),
+      ),
+    ).toThrow(BadRequestException);
+
+    const warm = new VerificationTemplateRenderer();
+    warm.render(definition, { age: 0 }, later);
+    const cached = warm.render(definition, { age: 0 }, early);
+    const cold = new VerificationTemplateRenderer().render(
+      definition,
+      { age: 0 },
+      early,
+    );
+    expect(cold.predicates[0].value).toBe(20260102);
+    expect(cached).toEqual(cold);
+  });
+
+  it('propagates unexpected checker failures', () => {
+    const failure = new Error('Unexpected checker failure');
+    jest
+      .spyOn(checker, 'checkPublishedVerificationTemplates')
+      .mockImplementationOnce(() => {
+        throw failure;
+      });
+    expect(() =>
+      new VerificationTemplateRenderer().render(profile(), {}, instant),
+    ).toThrow(failure);
   });
 
   it('rejects runtime int32 overflow that representative trials cannot exhaust', () => {
