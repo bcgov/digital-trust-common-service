@@ -275,6 +275,11 @@ describe('ProtocolStateChange worker (integration)', () => {
               cred_ex_id: externalId,
               role: 'issuer',
               state: 'done',
+              by_format: {
+                cred_issue: {
+                  anoncreds: { rev_reg_id: 'registry' },
+                },
+              },
             },
             anoncreds: {
               cred_ex_id: externalId,
