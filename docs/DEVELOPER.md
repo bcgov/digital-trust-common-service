@@ -5,7 +5,7 @@ and feature-specific setup lives in the linked guides below.
 
 ## Prerequisites
 
-- Node.js 24 (or install the pinned toolchain with mise)
+- Node.js 24.15 or later in the 24.x line (or install the pinned toolchain with mise)
 - Docker Compose v2
 
 ## Quick start

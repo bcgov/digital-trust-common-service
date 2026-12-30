@@ -9,9 +9,6 @@
   "transform": {
     "^.+\\.m?(t|j)s$": "ts-jest"
   },
-  "transformIgnorePatterns": [
-    "node_modules/(?!(jose|oidc-provider|openid-client|oauth4webapi|quick-lru|nanoid|eta|jsesc|raw-body|@nestjs/terminus|cockatiel|dcql|@owf/identity-common)/)"
-  ],
   "moduleNameMapper": {
     "^@app/common(|/.*)$": "<rootDir>/../../../libs/common/src/$1",
     "^@app/database(|/.*)$": "<rootDir>/../../../libs/database/src/$1",

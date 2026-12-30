@@ -5,6 +5,7 @@ import { runSeed } from './run-seed';
 import { SeedModule } from './seed.module';
 
 jest.mock('@nestjs/core', () => ({
+  ...jest.requireActual<typeof import('@nestjs/core')>('@nestjs/core'),
   NestFactory: {
     createApplicationContext: jest.fn(),
   },

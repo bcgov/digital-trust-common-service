@@ -52,6 +52,7 @@ describe('AuthService', () => {
   let grantDestroy: jest.Mock;
   let grantAddOidcScope: jest.Mock;
   let grantAddResourceScope: jest.Mock;
+  let resourceServer: jest.Mock;
   let clientFind: jest.Mock;
 
   const currentUser: TenantUser = {
@@ -98,6 +99,7 @@ describe('AuthService', () => {
   beforeEach(async () => {
     grantAddOidcScope = jest.fn();
     grantAddResourceScope = jest.fn();
+    resourceServer = jest.fn();
     grantSave = jest.fn().mockResolvedValue('new-grant');
     grantDestroy = jest.fn().mockResolvedValue(undefined);
     accessTokenSave = jest.fn().mockResolvedValue('new-access-token');
@@ -170,6 +172,7 @@ describe('AuthService', () => {
             getProvider: () => ({
               Grant: FakeGrant,
               AccessToken: FakeAccessToken,
+              ResourceServer: resourceServer,
               RefreshToken: FakeRefreshToken,
               Client: { find: clientFind },
             }),
@@ -329,6 +332,15 @@ describe('AuthService', () => {
       targetUser.tenantId,
     );
     expect(accessTokenFind).toHaveBeenCalledWith('old-jti');
+    expect(resourceServer).toHaveBeenCalledWith(
+      'https://digital-trust-common-service',
+      {
+        audience: 'https://digital-trust-common-service',
+        accessTokenFormat: 'jwt',
+        jwt: { sign: { alg: 'RS256' } },
+        scope: 'credentials:offer',
+      },
+    );
     expect(grantSave).toHaveBeenCalled();
     expect(grantDestroy).toHaveBeenCalled();
     expect(revokeAccessByGrantId).toHaveBeenCalledWith('old-grant');

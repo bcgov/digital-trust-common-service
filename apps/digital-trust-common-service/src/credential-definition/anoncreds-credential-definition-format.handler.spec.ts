@@ -67,9 +67,7 @@ describe('credential definition format options', () => {
       status: { revocation: { enabled: true } },
     });
     expect(Object.getPrototypeOf(options)).toBe(Object.prototype);
-    expect(Object.getPrototypeOf(options.status as object)).toBe(
-      Object.prototype,
-    );
+    expect(Object.getPrototypeOf(options.status)).toBe(Object.prototype);
   });
 
   it('normalizes explicit AnonCreds options', () => {

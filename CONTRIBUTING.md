@@ -9,7 +9,7 @@ and AI agents, so they are not duplicated here.
 
 ## Getting set up
 
-Requires Node 24 (pinned in `.mise.toml`), npm, and Docker.
+Requires Node 24.15 or later in the 24.x line (pinned in `.mise.toml`), npm, and Docker.
 
 [mise](https://mise.jdx.dev) is the recommended way to get the pinned toolchain — Node plus helm,
 helm-docs, actionlint, and yamllint at the versions CI uses. Activate it in your shell and run

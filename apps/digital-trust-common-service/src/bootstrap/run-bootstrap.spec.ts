@@ -4,6 +4,7 @@ import { EnvironmentBootstrapService } from './bootstrap.service';
 import { runBootstrap } from './run-bootstrap';
 
 jest.mock('@nestjs/core', () => ({
+  ...jest.requireActual<typeof import('@nestjs/core')>('@nestjs/core'),
   NestFactory: {
     createApplicationContext: jest.fn(),
   },
