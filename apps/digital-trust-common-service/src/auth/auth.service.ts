@@ -326,12 +326,12 @@ export class AuthService {
         expiresWithSession: false,
         resource: audience,
         sessionUid: options.sessionUid,
-        resourceServer: {
+        resourceServer: new provider.ResourceServer(audience, {
           audience,
           accessTokenFormat: 'jwt',
           jwt: { sign: { alg: 'RS256' } },
           scope: resourceScope.length > 0 ? resourceScope : oidcScope,
-        },
+        }),
       });
       if (options.platformTenantId) {
         (

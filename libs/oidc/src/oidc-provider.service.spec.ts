@@ -901,14 +901,13 @@ describe('buildOidcConfiguration', () => {
       );
       const parts = { payload: ownerPayload() };
 
-      const result = await configuration.formats?.customizers?.jwt?.(
+      await configuration.formats?.customizers?.jwt?.(
         {} as never,
         userToken as never,
         parts,
       );
 
       expect(parts.payload.scope).toBe('openid offline_access tenants:admin');
-      expect(result).toBe(parts);
     });
 
     it('removes the scope claim through the hook when nothing remains', async () => {

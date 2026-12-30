@@ -4,6 +4,10 @@ Run unit, integration and end-to-end tests and use the shared test helpers.
 
 Back to the [developer guide](../DEVELOPER.md).
 
+Use the npm scripts below rather than invoking Jest directly. They start Node
+with `--experimental-vm-modules` so Jest can load ESM dependencies that use
+`import.meta` without transpiling them to CommonJS.
+
 ## Run Unit Tests
 
 ```bash

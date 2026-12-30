@@ -1,4 +1,4 @@
-import { DcqlCredentialQuery, DcqlParseError, DcqlQuery } from 'dcql';
+import { DcqlCredentialQuery, DcqlQuery, DcqlValidationError } from 'dcql';
 
 // Pins the dcql behaviour the wrapper depends on, so an upgrade that changes
 // it fails here rather than in profile validation.
@@ -28,7 +28,7 @@ describe('dcql library contract', () => {
         DcqlQuery.parse({
           credentials: [{ ...sdJwtQuery, format: 'anoncreds' }],
         } as never),
-      ).toThrow(DcqlParseError);
+      ).toThrow(DcqlValidationError);
     });
 
     it.each(['did', 'anoncreds_cred_def'])(
@@ -40,7 +40,7 @@ describe('dcql library contract', () => {
               { ...sdJwtQuery, trusted_authorities: [{ type, values: ['x'] }] },
             ],
           } as never),
-        ).toThrow(DcqlParseError);
+        ).toThrow(DcqlValidationError);
       },
     );
 

@@ -34,7 +34,7 @@ describe('ScopeGuard', () => {
       switchToHttp: () => ({
         getRequest: () => ({ auth }),
       }),
-      getHandler: () => ({}),
+      getHandler: () => jest.fn(),
       getClass: () => ({}),
     } as ExecutionContext;
   }

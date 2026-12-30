@@ -349,8 +349,6 @@ export function buildOidcConfiguration(
             // provider itself does.
             jwt.payload.scope = scope.length > 0 ? scope : undefined;
           }
-
-          return jwt;
         },
       },
     },

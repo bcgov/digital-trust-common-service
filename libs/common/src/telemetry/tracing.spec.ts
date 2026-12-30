@@ -311,7 +311,8 @@ describe('tracing', () => {
               ));
               await shutdownTelemetry();
             }
-            process.stdout.write(JSON.stringify(exported));
+            // The console exporter can finish after SDK shutdown resolves.
+            process.once('beforeExit', () => process.stdout.write(JSON.stringify(exported)));
           })().catch((error) => {
             process.stderr.write(error.stack);
             process.exitCode = 1;
