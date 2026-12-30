@@ -126,7 +126,7 @@ Remove `POST /credentials/offer/{operationId}/reconcile`; it duplicates exchange
 | `RECIPIENT_ALIAS_CONFLICT` | 409 | `POST /connections` without `replace` for a recipient that already has a current or pending connection. |
 | `RECONNECT_PENDING` | 409 | `POST /connections` with `replace: true` for a recipient whose replacement connection is already pending. |
 
-Operations fail with `EXCHANGE_EXPIRED` or `EXCHANGE_CANCELLED`. Existing connection ownership errors are kept.
+Operations fail with `EXCHANGE_EXPIRED`, `EXCHANGE_CANCELLED` or `CORRELATION_LOST` (§4 Dispatch). Existing connection ownership errors are kept.
 
 ## 3. Recipients and connections
 
@@ -263,11 +263,12 @@ For OpenID `required` profiles the dispatched payload is the basic message, sent
 
 Every send goes through the `exchange.dispatch` worker; requests never call the agent to send an offer or proof request.
 
-1. One transaction creates the `queued` exchange (`send_submission=not-submitted`) and its operation. With a usable connection it also queues `exchange.dispatch`. Otherwise it attaches the exchange to the recipient's pending connection, or creates an invited connection with its invitation row (`single_use` for `optional` profiles).
+1. One transaction creates the `queued` exchange (`send_submission=not-submitted`) and its operation. With a usable connection it also queues `exchange.dispatch` for that connection. Otherwise it attaches the exchange to the recipient's pending connection, or creates an invited connection with its invitation row (`single_use` for `optional` profiles).
 2. For a new connection, create the single-use invitation through the agent and record its external ID, URL and expiry. On failure, fail and abandon the local records and return the error.
-3. `ConnectionRepository`'s row-locked `onEstablished(manager)` callback (shared by webhook and reconcile) marks the invitation `used` and queues one `exchange.dispatch` per waiting exchange via `jobsService.sendInTransaction`. Only the transition that wins dispatches, so duplicate webhooks cannot double-send. If the invitation is already past `expires_at`, it abandons the connection instead (§5). `connection.established` is unchanged.
-4. The worker locks by `tenant_id` and `exchange_id` and proceeds only for a `queued`, `not-submitted` exchange on an active connection. It claims `submitting`, sets `expires_at`, rebuilds the payload from `operation.request.body` and the stored profile version, and calls the pinned connector. Success records `submitted` and moves to `offer-sent` / `request-sent`; rejection fails the exchange; ambiguity records `uncertain`, which is reconciled and never resent.
-5. Jobs are serialized per connection (`connection:<id>` singleton key), oldest first. `exchange.offer-sent` / `exchange.request-sent` are queued with the submission.
+3. `ConnectionRepository`'s row-locked `onEstablished(manager)` callback (shared by webhook and reconcile) marks the invitation `used` and queues `exchange.dispatch` for the connection via `jobsService.sendInTransaction`. Only the transition that wins dispatches, so duplicate webhooks cannot double-send. If the invitation is already past `expires_at`, it abandons the connection instead (§5). `connection.established` is unchanged.
+4. `exchange.dispatch` is a per-connection drain job `{tenantId, connectionId}` with singleton key `connection:<id>` on a `stately` queue, so duplicate enqueues coalesce without losing work. The worker returns if the connection is not active, then repeatedly locks the oldest `queued`, `not-submitted` exchange on that connection (by `tenant_id`) until none remain. It stops without sending while any exchange on the connection is `uncertain` (step 6).
+5. For each exchange it claims `submitting`, sets `expires_at`, rebuilds the payload from `operation.request.body` and the stored profile version, and calls the pinned connector. Success records the agent's `external_id`, `submitted` and `offer-sent` / `request-sent`, and queues `exchange.offer-sent` / `exchange.request-sent`; rejection fails the exchange; ambiguity records `uncertain`, which is never resent.
+6. **Lost correlation:** an ambiguous send may reach the agent without returning its `external_id`. Because a connection has at most one submission in flight, reconcile asks the adapter for agent records on that connection created after the claim (`findExchangesByConnection`). Exactly one match: store its ID and reconcile normally. Otherwise retry on later sweeps; at the exchange deadline fail it with `CORRELATION_LOST`, alert an operator, and resume draining. Never resend.
 
 Batch child operations store their item as `request.body`, so dispatch works the same for batch items. Verification-first works the same with `kind=presentation`; once the connection is active, a later offer with the same `recipient_ref` reuses it when the profile resolves to the same connector.
 
@@ -289,6 +290,7 @@ Holders wait while the service is down rather than receive credentials it cannot
 `exchange.sweep` runs every five minutes across tenants in bounded batches. Each item is processed under its own tenant scope and row lock on its pinned connector:
 
 - **Deadlines:** expires invitations and exchanges past `expires_at` (§5).
+- **Drain:** queues `exchange.dispatch` for active connections that still have queued exchanges.
 - **Reconcile:** reconciles non-final exchanges whose `last_reconciled_at` (or `updated_at` if never reconciled) is older than their tier. 15 minutes for service- or agent-owed states (`submitting`, `uncertain`, `request-received` with auto-issue pending, issued awaiting ack); 24 hours for holder-owed states. Both are service constants.
 - **One-shot close:** closes one-shot connections whose credential was issued without ack after the grace period (§3).
 
@@ -303,7 +305,7 @@ Expiry has two stages, each with its own deadline:
 
 Defaults and maximums are service constants. `exchange.expires_at` is `null` while the exchange is queued; it is set when dispatch claims submission. Callers who need a longer-lived invitation create the connection with `POST /connections` first.
 
-- **Deadlines:** the sweep enforces both stages, so expiry may act up to one sweep interval late. Every handler that advances an exchange or connection (webhooks, reconcile, `onEstablished`, workers) treats a passed `expires_at` as expired under the same lock: it expires the record and ignores the late event.
+- **Deadlines:** the sweep enforces both stages, so expiry may act up to one sweep interval late. Handlers that advance an exchange or connection (webhooks, reconcile, `onEstablished`, workers) check deadlines under the same lock, depending on state: an invitation deadline applies only while the invitation is `pending`, and an exchange deadline only while the exchange is `queued`, `offer-sent` or `request-sent`. A passed deadline in those states expires the record and ignores the event; after the holder responds, events are processed normally (for example, manual issue after the deadline).
 - **Invitation expiry:** marks the invitation `expired`. For a DIDComm invitation it abandons the pending connection, which expires every exchange waiting on it.
 - **Exchange expiry:** acts only on exchanges that are queued or sent but unanswered; a holder response makes the exchange ineligible. The sweep reconciles once before finalizing. In one transaction it finalizes the exchange, fails the operation with `EXCHANGE_EXPIRED`, closes a one-shot connection (§3), queues `exchange.expired`, and queues remote abandonment if submission was `submitted` or `uncertain`.
 - **Cancel:** same locking and cleanup, emits `exchange.cancelled`, fails the operation with `EXCHANGE_CANCELLED`. A pending connection with no other waiting exchange is abandoned. Returns 409 `EXCHANGE_NOT_CANCELLABLE` after the holder responded or in another final state; repeating a completed cancel returns 200.
@@ -354,6 +356,7 @@ type ExchangeDelivery =
 
 - `ExchangeDelivery` replaces the optional `connectionId` on `OfferCredentialRequest` / `PresentationRequest`. Issuer/verifier results gain optional invitation data (type, URL, external ID, expiry), stored as an `invitation` row.
 - `supportsDelivery(protocol, kind, mode)` returns `'native' | 'attached' | 'queued' | false`: `queued` uses the service dispatch path, `attached` is adapter-managed, `false` rejects before writes.
+- Issuer/verifier `findExchangesByConnection(context, connectionId, createdAfter)` lists agent records on a connection for lost-correlation recovery (§4 Dispatch). Traction supports the `connection_id` filter; the creation-time filter is applied by the adapter.
 - Issuer/verifier `abandonExchange(context, id, reason)` sends problem-report cleanup. Only `SubmissionRejectedError` guarantees the agent changed nothing.
 - `ConnectionPort.sendInteraction` sends a basic message (RFC 0095) carrying an OpenID URL. After MVP.
 - MVP Traction: native connection delivery, queued invitations for both kinds, `auto_issue: false` always.
@@ -386,7 +389,7 @@ Progress events use `exchange.*`, include `kind` and use the exchange UUID as `r
 
 ### Batch
 
-Batches are credential-only. Items follow their profile's recipient mode and use `recipient_ref` like single offers. Each item gets its own exchange and child operation; invitation items return their recipient's invitation. Items for the same recipient, in the same batch or across requests, share one connection: no usable connection means one invitation, and all items are dispatched once it is active. Item `options.expires_in` overrides the batch's, which overrides the service default. This is many holders per batch; OpenID4VCI multi-credential issuance to one holder is later.
+Batches are credential-only. Items follow their profile's recipient mode and use `recipient_ref` like single offers. Each item gets its own exchange and child operation; invitation items return their recipient's invitation. `required` items with the same tenant, resolved connector and `recipient_ref`, in the same batch or across requests, share one connection: no usable connection means one invitation, and all items are dispatched once it is active. `optional` items each get their own single-use connection (§3). Item `options.expires_in` overrides the batch's, which overrides the service default. This is many holders per batch; OpenID4VCI multi-credential issuance to one holder is later.
 
 ## 9. Rollout
 
@@ -396,7 +399,7 @@ One GitHub issue per phase. Each phase builds, lints and passes tests on its own
 | ---: | --- | --- | --- | --- |
 | 1 | Exchange schema | Rename `credential_exchange` to `exchange`; add and backfill columns; `invitation` table; `connection.single_use`; update entities and repositories. No behavior change. | §6 | — |
 | 2 | Unified exchange records | Presentations as exchanges, `present_proof` webhook routing, `/exchanges` routes, `POST /credentials/issue`, remove offer-operation reconcile, `exchange.*` event renames. Breaking. | §2 Routes, §6, §8 | 1 |
-| 3 | Recipients and dispatch | Alias indexes (the migration fails on unaliased or duplicate connections), lookup and promotion, `POST /connections` with `recipient_ref`, `expires_in` and `replace`, invitation records, the `exchange.dispatch` worker for every send, one-shot closure, abandoning confirmed unusable connections. Breaking. | §3, §4 Dispatch | 2 |
+| 3 | Recipients and dispatch | Alias indexes (the migration fails on unaliased or duplicate connections), lookup and promotion, `POST /connections` with `recipient_ref`, `expires_in` and `replace`, invitation records, the per-connection `exchange.dispatch` drain for every send, lost-correlation recovery, one-shot closure, abandoning confirmed unusable connections. Breaking. | §3, §4 Dispatch | 2 |
 | 4 | Common request contract | Profile `delivery.{protocol,recipient}` with backfill; `profile_id` (UUID, `name/version` or `name`) replacing `verification_profile_id`; semver validation on create and publish (the migration fails, listing them, if any non-semver version exists); `recipient_ref` as the only selector; common offer, presentation, batch and connection responses; errors; `ExchangeDelivery` and `supportsDelivery` ports; presentation `variables`; batch items. Breaking. | §2, §7, §8 Batch | 3 |
 | 5 | Exchange lifecycle | Service-driven auto-issue, the sweep (deadlines, tiered reconcile, one-shot close), two-stage expiry, cancellation, remote abandonment, operation retention. | §4 Auto-issue, §4 Sweep, §5 | 4 |
 | 6 | Documentation | Architecture, workflow and config docs; remove "missing connection ID means OpenID." | — | 5 |
@@ -410,7 +413,7 @@ Agreed:
 - Profiles own delivery through `recipient: required | optional`; one way per profile; `recipient_ref` is the only selector.
 - `recipient_ref` is the connection alias, unique per tenant and connector among current and pending connections. Exchanges for a recipient with a pending connection wait on it. Replaced connections and their open exchanges are abandoned. Confirmed unusable connections are replaced on the next exchange; suspected ones only through `POST /connections` with `replace: true`. Detection, including trust ping, is defined separately.
 - One-shot interactions use `single_use` connections, leave no usable connection and get no DIDComm revocation notice. An issued credential with no ack closes its connection after a one-hour grace period.
-- Every send goes through `exchange.dispatch`, which rebuilds the payload from the operation request and the stored, immutable profile version; there is no separate pending payload.
+- Every send goes through `exchange.dispatch`, a per-connection drain that sends one exchange at a time, oldest first, and rebuilds the payload from the operation request and the stored, immutable profile version; there is no separate pending payload. A send that loses its agent ID is matched by connection and time, or fails with `CORRELATION_LOST`; it is never resent.
 - Every holder-facing URL is an `invitation` record owned by a connection (DIDComm) or an exchange (OpenID), so `interaction` behaves the same for every protocol.
 - The service, not the agent, issues. Expiry has two stages: invitation (default 15 minutes) and exchange (default 7 days, from dispatch), both capped at 30 days by service constants. No tenant overrides in MVP.
 - The five-minute sweep enforces deadlines and reconciles in two tiers (15 minutes, 24 hours); handlers treat passed deadlines as expired.
