@@ -6,6 +6,7 @@ import type { QueuePolicy } from 'pg-boss';
 export const JOB_QUEUES = {
   DEFINITION_REGISTER: 'credential-definition.register',
   CREDENTIAL_ISSUANCE: 'credential.issuance',
+  CREDENTIAL_EXCHANGE_CLEANUP: 'credential-exchange.cleanup',
   PROTOCOL_STATE_CHANGE: 'protocol.state-change',
   CREDENTIAL_BULK_ITEM: 'credential.bulk-item',
   WEBHOOK_DISPATCH: 'webhook.dispatch',
@@ -23,6 +24,7 @@ export type JobQueueName = (typeof JOB_QUEUES)[keyof typeof JOB_QUEUES];
 export const JOB_DEAD_LETTER_QUEUES = {
   DEFINITION_REGISTER: 'credential-definition.register.dlq',
   CREDENTIAL_ISSUANCE: 'credential.issuance.dlq',
+  CREDENTIAL_EXCHANGE_CLEANUP: 'credential-exchange.cleanup.dlq',
   PROTOCOL_STATE_CHANGE: 'protocol.state-change.dlq',
   CREDENTIAL_BULK_ITEM: 'credential.bulk-item.dlq',
   WEBHOOK_DISPATCH: 'webhook.dispatch.dlq',
@@ -56,6 +58,14 @@ export const QUEUE_DEFINITIONS: QueueDefinition[] = [
   {
     name: JOB_QUEUES.CREDENTIAL_ISSUANCE,
     deadLetter: JOB_DEAD_LETTER_QUEUES.CREDENTIAL_ISSUANCE,
+    retryLimit: 5,
+    retryDelay: 30,
+    retryBackoff: true,
+    policy: 'stately',
+  },
+  {
+    name: JOB_QUEUES.CREDENTIAL_EXCHANGE_CLEANUP,
+    deadLetter: JOB_DEAD_LETTER_QUEUES.CREDENTIAL_EXCHANGE_CLEANUP,
     retryLimit: 5,
     retryDelay: 30,
     retryBackoff: true,

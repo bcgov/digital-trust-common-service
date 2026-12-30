@@ -184,6 +184,15 @@ export class MockAdapter implements AgentAdapter {
     );
   }
 
+  public async deleteExchange(
+    context: ConnectorContext,
+    id: string,
+  ): Promise<void> {
+    return this.execute('deleteExchange', [context, id], () => {
+      this.credentialExchanges.delete(id);
+    });
+  }
+
   public async requestPresentation(
     context: ConnectorContext,
     req: PresentationRequest,

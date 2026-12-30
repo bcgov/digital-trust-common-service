@@ -111,6 +111,15 @@ export class CredentialRepository {
     });
   }
 
+  public async findByExchangeId(
+    tenantId: string,
+    exchangeId: string,
+  ): Promise<Credential | null> {
+    return await this.repository.findOne({
+      where: { tenantId, exchangeId },
+    });
+  }
+
   /**
    * Tenant-scoped lookup. The tenant filter lives in the WHERE clause rather
    * than a post-load comparison so another tenant's credential id is

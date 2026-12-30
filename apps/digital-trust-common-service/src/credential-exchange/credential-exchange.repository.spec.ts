@@ -2,7 +2,12 @@ import { CredentialExchangeState } from '@app/credential-ports';
 import { ConflictException } from '@nestjs/common';
 import { EntityManager } from 'typeorm';
 
-import { CredentialExchange } from './credential-exchange.entity';
+import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
+
+import {
+  CredentialExchange,
+  ExchangeCleanupState,
+} from './credential-exchange.entity';
 import { CredentialExchangeRepository } from './credential-exchange.repository';
 
 describe('CredentialExchangeRepository', () => {
@@ -26,6 +31,7 @@ describe('CredentialExchangeRepository', () => {
       externalId: 'backend',
       state: CredentialExchangeState.RequestReceived,
       issueSubmission: 'not-submitted',
+      cleanupState: null,
     });
     findOne.mockResolvedValue(row);
     save.mockImplementation((value) => Promise.resolve(value));
@@ -51,6 +57,30 @@ describe('CredentialExchangeRepository', () => {
     );
     expect(findOne).toHaveBeenCalledWith(CredentialExchange, {
       where: { tenantId: 'tenant', id: 'local' },
+      lock: { mode: 'pessimistic_write' },
+    });
+  });
+
+  it('finds issuer cleanup candidates without connector-type or format assumptions', async () => {
+    row.format = CredentialDefinitionFormat.SD_JWT;
+    row.protocol = 'oid4vci';
+
+    await repository.findForCleanup(
+      'tenant',
+      'wallet',
+      'backend',
+      manager,
+      'local',
+    );
+
+    expect(findOne).toHaveBeenCalledWith(CredentialExchange, {
+      where: {
+        tenantId: 'tenant',
+        connectorId: 'wallet',
+        externalId: 'backend',
+        id: 'local',
+        role: 'issuer',
+      },
       lock: { mode: 'pessimistic_write' },
     });
   });
@@ -170,6 +200,63 @@ describe('CredentialExchangeRepository', () => {
       { tenantId: 'tenant', id: 'local', issueSubmission: 'submitting' },
       { issueSubmission: 'uncertain' },
     );
+  });
+
+  it.each([
+    ExchangeCleanupState.PENDING,
+    ExchangeCleanupState.ATTENTION_REQUIRED,
+    ExchangeCleanupState.COMPLETED,
+  ])('records cleanup state %s for the correlated issuer', async (state) => {
+    await repository.setCleanupState(
+      'tenant',
+      'wallet',
+      'local',
+      'backend',
+      state,
+      manager,
+    );
+
+    expect(findOne).toHaveBeenCalledWith(CredentialExchange, {
+      where: {
+        tenantId: 'tenant',
+        connectorId: 'wallet',
+        id: 'local',
+        externalId: 'backend',
+        role: 'issuer',
+      },
+      lock: { mode: 'pessimistic_write' },
+    });
+    expect(row.cleanupState).toBe(state);
+    expect(save).toHaveBeenCalledWith(row);
+  });
+
+  it('never regresses completed cleanup', async () => {
+    row.cleanupState = ExchangeCleanupState.COMPLETED;
+    await repository.setCleanupState(
+      'tenant',
+      'wallet',
+      'local',
+      'backend',
+      ExchangeCleanupState.PENDING,
+      manager,
+    );
+    expect(row.cleanupState).toBe(ExchangeCleanupState.COMPLETED);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('rejects cleanup when issuer, tenant, connector, or exchange correlation is absent', async () => {
+    findOne.mockResolvedValue(null);
+    await expect(
+      repository.setCleanupState(
+        'tenant',
+        'wallet',
+        'local',
+        'backend',
+        ExchangeCleanupState.PENDING,
+        manager,
+      ),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(save).not.toHaveBeenCalled();
   });
 
   it('scopes public lookup to the tenant', async () => {

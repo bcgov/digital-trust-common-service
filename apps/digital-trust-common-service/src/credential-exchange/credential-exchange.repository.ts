@@ -7,7 +7,10 @@ import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, Repository } from 'typeorm';
 
-import { CredentialExchange } from './credential-exchange.entity';
+import {
+  CredentialExchange,
+  ExchangeCleanupState,
+} from './credential-exchange.entity';
 import type {
   ExchangeState,
   IssueSubmission,
@@ -98,6 +101,45 @@ export class CredentialExchangeRepository {
       { tenantId, id, issueSubmission: 'submitting' },
       { issueSubmission: state },
     );
+  }
+
+  public async setCleanupState(
+    tenantId: string,
+    connectorId: string,
+    id: string,
+    externalId: string,
+    state: ExchangeCleanupState,
+    manager: EntityManager,
+  ): Promise<void> {
+    const exchange = await manager.findOne(CredentialExchange, {
+      where: { tenantId, connectorId, id, externalId, role: 'issuer' },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!exchange) {
+      throw new ConflictException('Exchange cleanup correlation changed');
+    }
+    if (exchange.cleanupState === ExchangeCleanupState.COMPLETED) return;
+    exchange.cleanupState = state;
+    await manager.save(exchange);
+  }
+
+  public async findForCleanup(
+    tenantId: string,
+    connectorId: string,
+    externalId: string,
+    manager: EntityManager,
+    id?: string,
+  ): Promise<CredentialExchange | null> {
+    return manager.findOne(CredentialExchange, {
+      where: {
+        tenantId,
+        connectorId,
+        externalId,
+        ...(id ? { id } : {}),
+        role: 'issuer',
+      },
+      lock: { mode: 'pessimistic_write' },
+    });
   }
 
   public async markFailed(

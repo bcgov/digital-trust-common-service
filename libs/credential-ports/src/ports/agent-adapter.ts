@@ -1,6 +1,7 @@
 import { ConnectorType } from '../enums/connector-type.enum';
 import { CredentialFormat } from '../enums/credential-format.enum';
 
+import { AnonCredsIssuancePort } from './anoncreds-issuance.port';
 import { AnonCredsRegistrationPort } from './anoncreds-registration.port';
 import { ConnectionPort } from './connection.port';
 import { HolderPort } from './holder.port';
@@ -26,6 +27,8 @@ export type SupportedFormats = readonly [
 export interface AdapterCapabilities {
   /** Absent unless this adapter supports AnonCreds artifact registration. */
   readonly anonCredsRegistration?: AnonCredsRegistrationPort;
+  /** Absent unless this adapter can provide AnonCreds issuance evidence. */
+  readonly anonCredsIssuance?: AnonCredsIssuancePort;
   /** Connector this adapter implements; the registry key. */
   readonly connectorType: ConnectorType;
 

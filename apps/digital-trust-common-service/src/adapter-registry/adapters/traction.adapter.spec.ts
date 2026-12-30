@@ -1,6 +1,7 @@
 import {
   BackendNotFoundError,
   CredentialFormat,
+  CredentialExchangeState,
   ConnectionState,
   ConnectorUnavailableError,
   EntryOutcome,
@@ -139,6 +140,179 @@ describe('TractionAdapter', () => {
       expect.objectContaining({
         state: 'credential-issued',
         id: 'exchange',
+      }),
+    );
+  });
+
+  it('maps AnonCreds issuance evidence at the adapter boundary', async () => {
+    const context = {
+      tenantId: 'tenant',
+      connectorId: 'connector',
+      endpointUrl: 'https://traction.example.com',
+      credentials: {},
+    };
+    mockRequest.mockResolvedValue({
+      data: {
+        cred_ex_record: {
+          cred_ex_id: 'exchange',
+          role: 'issuer',
+          state: 'credential_issued',
+          by_format: {
+            cred_issue: { anoncreds: { rev_reg_id: 'registry' } },
+          },
+        },
+        anoncreds: {
+          cred_ex_id: 'exchange',
+          rev_reg_id: 'registry',
+          cred_rev_id: '12',
+        },
+      },
+    });
+
+    await expect(
+      adapter.anonCredsIssuance.getIssuanceExchange(context, 'exchange'),
+    ).resolves.toEqual({
+      exchangeId: 'exchange',
+      role: 'issuer',
+      state: CredentialExchangeState.CredentialIssued,
+      evidence: {
+        kind: 'revocable',
+        revRegId: 'registry',
+        credRevId: '12',
+      },
+    });
+    expect(mockRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'GET',
+        url: 'https://traction.example.com/issue-credential-2.0/records/exchange',
+        maxRedirects: 0,
+      }),
+    );
+  });
+
+  it.each([
+    {
+      name: 'absence of cred_issue as not-issued',
+      body: {
+        cred_ex_record: {
+          cred_ex_id: 'exchange',
+          role: 'issuer',
+          state: 'abandoned',
+          by_format: {},
+        },
+      },
+      evidence: { kind: 'not-issued' },
+    },
+    {
+      name: 'missing by_format as ambiguous',
+      body: {
+        cred_ex_record: {
+          cred_ex_id: 'exchange',
+          role: 'issuer',
+          state: 'abandoned',
+        },
+        anoncreds: null,
+      },
+      evidence: { kind: 'ambiguous' },
+    },
+    {
+      name: 'mismatched detail correlation as ambiguous',
+      body: {
+        cred_ex_record: {
+          cred_ex_id: 'exchange',
+          role: 'issuer',
+          state: 'abandoned',
+          by_format: {
+            cred_issue: { anoncreds: { rev_reg_id: 'registry' } },
+          },
+        },
+        anoncreds: {
+          cred_ex_id: 'different-exchange',
+          rev_reg_id: 'registry',
+          cred_rev_id: '12',
+        },
+      },
+      evidence: { kind: 'ambiguous' },
+    },
+    {
+      name: 'explicitly non-revocable issuance',
+      body: {
+        cred_ex_record: {
+          cred_ex_id: 'exchange',
+          role: 'issuer',
+          state: 'abandoned',
+          by_format: {
+            cred_issue: { anoncreds: { rev_reg_id: null } },
+          },
+        },
+        anoncreds: {
+          cred_ex_id: 'exchange',
+          rev_reg_id: null,
+          cred_rev_id: null,
+        },
+      },
+      evidence: { kind: 'non-revocable' },
+    },
+    {
+      name: 'missing revocation identifiers as incomplete',
+      body: {
+        cred_ex_record: {
+          cred_ex_id: 'exchange',
+          role: 'issuer',
+          state: 'abandoned',
+          by_format: {
+            cred_issue: { anoncreds: { rev_reg_id: 'registry' } },
+          },
+        },
+        anoncreds: {
+          cred_ex_id: 'exchange',
+          rev_reg_id: 'registry',
+        },
+      },
+      evidence: { kind: 'incomplete' },
+    },
+  ])('maps $name at the adapter boundary', async ({ body, evidence }) => {
+    mockRequest.mockResolvedValue({ data: body });
+
+    await expect(
+      adapter.anonCredsIssuance.getIssuanceExchange(
+        {
+          tenantId: 'tenant',
+          connectorId: 'connector',
+          endpointUrl: 'https://traction.example.com',
+          credentials: {},
+        },
+        'exchange',
+      ),
+    ).resolves.toEqual({
+      exchangeId: 'exchange',
+      role: 'issuer',
+      state: CredentialExchangeState.Abandoned,
+      evidence,
+    });
+  });
+
+  it('deletes a credential exchange idempotently through the issuer port', async () => {
+    const context = {
+      tenantId: 'tenant',
+      connectorId: 'connector',
+      endpointUrl: 'https://traction.example.com',
+      credentials: {},
+    };
+    mockRequest.mockRejectedValue({
+      isAxiosError: true,
+      message: 'Missing record',
+      response: { status: 404 },
+    });
+
+    await expect(
+      adapter.deleteExchange(context, 'exchange/id'),
+    ).resolves.toBeUndefined();
+    expect(mockRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'DELETE',
+        url: 'https://traction.example.com/issue-credential-2.0/records/exchange%2Fid',
+        maxRedirects: 0,
       }),
     );
   });
