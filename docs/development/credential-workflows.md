@@ -460,7 +460,12 @@ connector I/O is performed through the issuer adapter. For `abandoned`
 AnonCreds exchanges, the format handler verifies the correlated issuer record.
 It deletes without a credential only when the remote record has no
 `cred_issue` attachment and local issuance was never submitted. If issuance did
-occur, its revocation identifiers are committed before adapter deletion.
+occur, its revocation identifiers are committed before adapter deletion. If an
+abandonment was observed first, confirmed issuance also corrects the credential
+to `issued` in that transaction, without changing a `revoked` credential. When
+no issuance timestamp was recorded, `issued_at` is the time issuance was
+confirmed during cleanup, not necessarily when the credential was issued. The
+earlier operation outcome and its notifications are not revised.
 Missing or ambiguous evidence, or missing required identifiers, leaves the
 record for attention rather than guessing. If the live remote exchange is still
 active, cleanup is deferred without marking it for attention; a later terminal

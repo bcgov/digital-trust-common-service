@@ -97,10 +97,10 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
       );
     } catch (error) {
       if (error instanceof BackendNotFoundError && saved) {
-        await this.persist(
+        await this.recordConfirmedIssuance(
           credential,
           { ...saved, exchange_deleted: true },
-          true,
+          { observeDone: true },
         );
         return;
       }
@@ -154,7 +154,9 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
         );
       }
     }
-    await this.persist(credential, saved, done);
+    await this.recordConfirmedIssuance(credential, saved, {
+      observeDone: done,
+    });
 
     // The issuer still needs its exchange to process the holder's acknowledgement.
     if (!done) {
@@ -166,7 +168,10 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
       resolved.context,
       credential.externalId,
     );
-    await this.persist(credential, { ...saved, exchange_deleted: true });
+    await this.recordConfirmedIssuance(credential, {
+      ...saved,
+      exchange_deleted: true,
+    });
   }
 
   public async cleanupAbandoned(
@@ -186,7 +191,9 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
     }
 
     if (saved?.exchange_deleted && credential) {
-      await this.persist(credential, saved, false, true);
+      await this.recordConfirmedIssuance(credential, saved, {
+        cleanupPending: true,
+      });
       return 'completed';
     }
 
@@ -211,11 +218,10 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
     } catch (error) {
       if (!(error instanceof BackendNotFoundError)) throw error;
       if (saved && credential) {
-        await this.persist(
+        await this.recordConfirmedIssuance(
           credential,
           { ...saved, exchange_deleted: true },
-          false,
-          true,
+          { cleanupPending: true },
         );
         return 'completed';
       }
@@ -241,7 +247,9 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
     if (!remoteState) return 'attention-required';
 
     if (saved && credential) {
-      await this.persist(credential, saved, false, true);
+      await this.recordConfirmedIssuance(credential, saved, {
+        cleanupPending: true,
+      });
     } else {
       if (remote.evidence.kind === 'not-issued') {
         if (!this.provesNoIssuance(localExchange, credential)) {
@@ -278,7 +286,9 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
       } else {
         return 'attention-required';
       }
-      await this.persist(credential, saved, false, true);
+      await this.recordConfirmedIssuance(credential, saved, {
+        cleanupPending: true,
+      });
     }
 
     await resolved.adapter.deleteExchange(
@@ -294,7 +304,10 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
         ExchangeCleanupState.COMPLETED,
       );
     } else {
-      await this.persist(credential, { ...saved, exchange_deleted: true });
+      await this.recordConfirmedIssuance(credential, {
+        ...saved,
+        exchange_deleted: true,
+      });
     }
     return 'completed';
   }
@@ -328,14 +341,14 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
     };
   }
 
-  private async persist(
+  // Call only with validated remote issuance evidence or stored issuance metadata.
+  private async recordConfirmedIssuance(
     credential: Credential,
     metadata: IssuanceMetadata,
-    done = false,
-    cleanupPending = false,
+    options: { observeDone?: boolean; cleanupPending?: boolean } = {},
   ): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
-      if (done) {
+      if (options.observeDone) {
         await this.exchanges.observe(
           credential.tenantId,
           credential.connectorId,
@@ -347,7 +360,9 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
       }
       if (
         credential.exchangeId &&
-        (done || cleanupPending || metadata.exchange_deleted)
+        (options.observeDone ||
+          options.cleanupPending ||
+          metadata.exchange_deleted)
       ) {
         await this.exchanges.setCleanupState(
           credential.tenantId,
@@ -380,6 +395,20 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
           existing.cred_rev_id !== metadata.cred_rev_id)
       ) {
         throw new SafeJobFailure('Credential revocation identifiers changed');
+      }
+      // Confirmed issuance supersedes an unissued offer, failure, or expiry,
+      // but must not undo a revocation. Commit this before remote deletion.
+      switch (current.state) {
+        case CredentialState.OFFERED:
+        case CredentialState.FAILED:
+        case CredentialState.EXPIRED:
+          current.state = CredentialState.ISSUED;
+          // A missing timestamp records when confirmation was recovered.
+          current.issuedAt ??= new Date();
+          break;
+        case CredentialState.ISSUED:
+        case CredentialState.REVOKED:
+          break;
       }
       current.metadata = {
         ...current.metadata,

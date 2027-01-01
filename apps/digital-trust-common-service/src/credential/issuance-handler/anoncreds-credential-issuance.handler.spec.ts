@@ -321,6 +321,104 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
     );
   });
 
+  it.each(['remote evidence', 'saved identifiers'])(
+    'reconciles an abandoned-first credential before deletion using %s',
+    async (source) => {
+      credential.state = CredentialState.FAILED;
+      credential.issuedAt = null;
+      if (source === 'saved identifiers') {
+        credential.metadata._issuance = identifiers;
+      }
+      remote = { ...remote, state: CredentialExchangeState.Abandoned };
+      deleteExchange.mockImplementation(() => {
+        expect(save).toHaveBeenCalledWith(
+          expect.objectContaining({
+            state: CredentialState.ISSUED,
+            issuedAt: expect.any(Date),
+            metadata: expect.objectContaining({
+              _issuance: expect.objectContaining(identifiers),
+            }),
+          }),
+          manager,
+        );
+        return Promise.resolve();
+      });
+
+      await expect(
+        handler.cleanupAbandoned(localExchange(), credential),
+      ).resolves.toBe('completed');
+
+      expect(deleteExchange).toHaveBeenCalledTimes(1);
+      expect(credential.state).toBe(CredentialState.ISSUED);
+      expect(credential.issuedAt).toBeInstanceOf(Date);
+    },
+  );
+
+  it.each([CredentialState.OFFERED, CredentialState.EXPIRED])(
+    'reconciles an %s credential when issuance is confirmed',
+    async (state) => {
+      credential.state = state;
+      credential.issuedAt = null;
+      remote = { ...remote, state: CredentialExchangeState.Abandoned };
+
+      await expect(
+        handler.cleanupAbandoned(localExchange(), credential),
+      ).resolves.toBe('completed');
+
+      expect(credential.state).toBe(CredentialState.ISSUED);
+      expect(credential.issuedAt).toBeInstanceOf(Date);
+      expect(deleteExchange).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('preserves an existing issuance timestamp during reconciliation', async () => {
+    const issuedAt = new Date('2026-01-01T00:00:00Z');
+    credential.state = CredentialState.FAILED;
+    credential.issuedAt = issuedAt;
+    remote = { ...remote, state: CredentialExchangeState.Abandoned };
+
+    await handler.cleanupAbandoned(localExchange(), credential);
+
+    expect(credential.state).toBe(CredentialState.ISSUED);
+    expect(credential.issuedAt).toEqual(issuedAt);
+  });
+
+  it('retains the abandoned exchange when reconciliation cannot commit', async () => {
+    credential.state = CredentialState.FAILED;
+    remote = { ...remote, state: CredentialExchangeState.Abandoned };
+    transaction.mockImplementationOnce(
+      async (callback: (value: object) => Promise<void>) => {
+        await callback(manager);
+        throw new Error('database unavailable');
+      },
+    );
+
+    await expect(
+      handler.cleanupAbandoned(localExchange(), credential),
+    ).rejects.toThrow('database unavailable');
+    expect(deleteExchange).not.toHaveBeenCalled();
+  });
+
+  it('does not regress a concurrently revoked credential during reconciliation', async () => {
+    credential.state = CredentialState.FAILED;
+    const issuedAt = new Date('2026-01-01T00:00:00Z');
+    const current = Object.assign(new Credential(), credential, {
+      state: CredentialState.REVOKED,
+      issuedAt,
+      revokedAt: new Date('2026-01-02T00:00:00Z'),
+    });
+    findByIdForTenant.mockResolvedValue(current);
+    remote = { ...remote, state: CredentialExchangeState.Abandoned };
+
+    await expect(
+      handler.cleanupAbandoned(localExchange(), credential),
+    ).resolves.toBe('completed');
+
+    expect(current.state).toBe(CredentialState.REVOKED);
+    expect(current.issuedAt).toEqual(issuedAt);
+    expect(deleteExchange).toHaveBeenCalledTimes(1);
+  });
+
   it('retains abandoned exchanges when no-issuance evidence is ambiguous', async () => {
     remote = {
       ...remote,
