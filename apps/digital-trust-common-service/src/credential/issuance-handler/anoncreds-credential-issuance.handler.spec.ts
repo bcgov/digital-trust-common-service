@@ -21,6 +21,7 @@ import { Credential, CredentialState } from '../credential.entity';
 import { CredentialRepository } from '../credential.repository';
 
 import { AnonCredsCredentialIssuanceHandler } from './anoncreds-credential-issuance.handler';
+import { AbandonedCleanupResult } from './credential-issuance-handler';
 
 describe('AnonCredsCredentialIssuanceHandler', () => {
   const context = {
@@ -225,7 +226,7 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
     };
 
     await expect(handler.cleanupAbandoned(localExchange(), null)).resolves.toBe(
-      'completed',
+      AbandonedCleanupResult.COMPLETED,
     );
 
     expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
@@ -251,7 +252,7 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
 
     await expect(
       handler.cleanupAbandoned(localExchange(), credential),
-    ).resolves.toBe('completed');
+    ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
 
     expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
     expect(deleteExchange).toHaveBeenCalledTimes(1);
@@ -270,7 +271,7 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
     getIssuanceExchange.mockRejectedValue(new BackendNotFoundError('missing'));
 
     await expect(handler.cleanupAbandoned(localExchange(), null)).resolves.toBe(
-      'attention-required',
+      AbandonedCleanupResult.ATTENTION_REQUIRED,
     );
 
     expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
@@ -282,7 +283,7 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
 
     await expect(
       handler.cleanupAbandoned(localExchange(), credential),
-    ).resolves.toBe('deferred');
+    ).resolves.toBe(AbandonedCleanupResult.DEFERRED);
 
     expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
     expect(setCleanupState).not.toHaveBeenCalled();
@@ -305,7 +306,7 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
 
     await expect(
       handler.cleanupAbandoned(localExchange(), credential),
-    ).resolves.toBe('completed');
+    ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
 
     expect(persisted?._issuance).toEqual({
       ...identifiers,
@@ -346,7 +347,7 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
 
       await expect(
         handler.cleanupAbandoned(localExchange(), credential),
-      ).resolves.toBe('completed');
+      ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
 
       expect(deleteExchange).toHaveBeenCalledTimes(1);
       expect(credential.state).toBe(CredentialState.ISSUED);
@@ -363,7 +364,7 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
 
       await expect(
         handler.cleanupAbandoned(localExchange(), credential),
-      ).resolves.toBe('completed');
+      ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
 
       expect(credential.state).toBe(CredentialState.ISSUED);
       expect(credential.issuedAt).toBeInstanceOf(Date);
@@ -412,7 +413,7 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
 
     await expect(
       handler.cleanupAbandoned(localExchange(), credential),
-    ).resolves.toBe('completed');
+    ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
 
     expect(current.state).toBe(CredentialState.REVOKED);
     expect(current.issuedAt).toEqual(issuedAt);
@@ -431,7 +432,7 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
         localExchange({ issueSubmission: 'uncertain' }),
         null,
       ),
-    ).resolves.toBe('attention-required');
+    ).resolves.toBe(AbandonedCleanupResult.ATTENTION_REQUIRED);
 
     expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
     expect(setCleanupState).not.toHaveBeenCalled();
@@ -446,7 +447,7 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
 
     await expect(
       handler.cleanupAbandoned(localExchange(), credential),
-    ).resolves.toBe('attention-required');
+    ).resolves.toBe(AbandonedCleanupResult.ATTENTION_REQUIRED);
 
     expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
     expect(save).not.toHaveBeenCalled();

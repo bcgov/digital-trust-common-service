@@ -178,14 +178,18 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
     localExchange: CredentialExchange,
     credential: Credential | null,
   ): Promise<AbandonedCleanupResult> {
-    if (!localExchange.externalId) return 'attention-required';
+    if (!localExchange.externalId) {
+      return AbandonedCleanupResult.ATTENTION_REQUIRED;
+    }
 
     let saved: IssuanceMetadata | undefined;
     if (credential) {
       try {
         saved = this.savedMetadata(credential);
       } catch (error) {
-        if (error instanceof SafeJobFailure) return 'attention-required';
+        if (error instanceof SafeJobFailure) {
+          return AbandonedCleanupResult.ATTENTION_REQUIRED;
+        }
         throw error;
       }
     }
@@ -194,7 +198,7 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
       await this.recordConfirmedIssuance(credential, saved, {
         cleanupPending: true,
       });
-      return 'completed';
+      return AbandonedCleanupResult.COMPLETED;
     }
 
     const resolved = await this.adapters.resolve(
@@ -223,28 +227,28 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
           { ...saved, exchange_deleted: true },
           { cleanupPending: true },
         );
-        return 'completed';
+        return AbandonedCleanupResult.COMPLETED;
       }
-      return 'attention-required';
+      return AbandonedCleanupResult.ATTENTION_REQUIRED;
     }
 
     if (
       remote.exchangeId !== localExchange.externalId ||
       remote.role !== 'issuer'
     ) {
-      return 'attention-required';
+      return AbandonedCleanupResult.ATTENTION_REQUIRED;
     }
 
     const remoteState = remote.state;
     if (remoteState === CredentialExchangeState.Done) {
-      if (!credential) return 'attention-required';
+      if (!credential) return AbandonedCleanupResult.ATTENTION_REQUIRED;
       await this.handle(credential);
-      return 'completed';
+      return AbandonedCleanupResult.COMPLETED;
     }
     if (remoteState && remoteState !== CredentialExchangeState.Abandoned) {
-      return 'deferred';
+      return AbandonedCleanupResult.DEFERRED;
     }
-    if (!remoteState) return 'attention-required';
+    if (!remoteState) return AbandonedCleanupResult.ATTENTION_REQUIRED;
 
     if (saved && credential) {
       await this.recordConfirmedIssuance(credential, saved, {
@@ -253,7 +257,7 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
     } else {
       if (remote.evidence.kind === 'not-issued') {
         if (!this.provesNoIssuance(localExchange, credential)) {
-          return 'attention-required';
+          return AbandonedCleanupResult.ATTENTION_REQUIRED;
         }
         await resolved.adapter.deleteExchange(
           resolved.context,
@@ -266,9 +270,9 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
           localExchange.externalId,
           ExchangeCleanupState.COMPLETED,
         );
-        return 'completed';
+        return AbandonedCleanupResult.COMPLETED;
       }
-      if (!credential) return 'attention-required';
+      if (!credential) return AbandonedCleanupResult.ATTENTION_REQUIRED;
       if (remote.evidence.kind === 'revocable') {
         saved = {
           connector_id: localExchange.connectorId,
@@ -284,7 +288,7 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
           cred_rev_id: null,
         };
       } else {
-        return 'attention-required';
+        return AbandonedCleanupResult.ATTENTION_REQUIRED;
       }
       await this.recordConfirmedIssuance(credential, saved, {
         cleanupPending: true,
@@ -309,7 +313,7 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
         exchange_deleted: true,
       });
     }
-    return 'completed';
+    return AbandonedCleanupResult.COMPLETED;
   }
 
   private savedMetadata(credential: Credential): IssuanceMetadata | undefined {

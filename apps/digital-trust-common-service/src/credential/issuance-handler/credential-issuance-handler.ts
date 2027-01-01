@@ -2,8 +2,11 @@ import { CredentialDefinitionFormat } from '../../credential-definition/credenti
 import { CredentialExchange } from '../../credential-exchange/credential-exchange.entity';
 import { Credential } from '../credential.entity';
 
-export type AbandonedCleanupResult =
-  'completed' | 'deferred' | 'attention-required';
+export enum AbandonedCleanupResult {
+  COMPLETED = 'completed',
+  DEFERRED = 'deferred',
+  ATTENTION_REQUIRED = 'attention-required',
+}
 
 export const CREDENTIAL_ISSUANCE_METADATA_KEY = '_issuance';
 

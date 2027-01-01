@@ -3,7 +3,10 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 
 import { CredentialRepository } from '../credential/credential.repository';
-import { CredentialIssuanceHandler } from '../credential/issuance-handler/credential-issuance-handler';
+import {
+  AbandonedCleanupResult,
+  CredentialIssuanceHandler,
+} from '../credential/issuance-handler/credential-issuance-handler';
 import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
 import { JobsService, SafeJobFailure } from '../jobs/jobs.service';
 
@@ -57,7 +60,7 @@ describe('CredentialExchangeCleanupWorker', () => {
     findForTenant.mockResolvedValue(exchange);
     findByExchangeId.mockResolvedValue(credential);
     handle.mockResolvedValue(undefined);
-    cleanupAbandoned.mockResolvedValue('completed');
+    cleanupAbandoned.mockResolvedValue(AbandonedCleanupResult.COMPLETED);
     transaction.mockImplementation(
       async (callback: (manager: object) => Promise<void>) =>
         callback({ manager: true }),
@@ -129,7 +132,9 @@ describe('CredentialExchangeCleanupWorker', () => {
   });
 
   it('marks ambiguous abandoned cleanup for attention', async () => {
-    cleanupAbandoned.mockResolvedValue('attention-required');
+    cleanupAbandoned.mockResolvedValue(
+      AbandonedCleanupResult.ATTENTION_REQUIRED,
+    );
 
     await worker.process({ ...job, state: CredentialExchangeState.Abandoned });
 
@@ -145,7 +150,7 @@ describe('CredentialExchangeCleanupWorker', () => {
   });
 
   it('leaves a deferred abandoned exchange pending for a later observation', async () => {
-    cleanupAbandoned.mockResolvedValue('deferred');
+    cleanupAbandoned.mockResolvedValue(AbandonedCleanupResult.DEFERRED);
 
     await worker.process({ ...job, state: CredentialExchangeState.Abandoned });
 

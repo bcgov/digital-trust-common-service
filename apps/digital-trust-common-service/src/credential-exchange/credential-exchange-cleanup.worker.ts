@@ -10,7 +10,10 @@ import { DataSource } from 'typeorm';
 
 import { CredentialState } from '../credential/credential.entity';
 import { CredentialRepository } from '../credential/credential.repository';
-import { CredentialIssuanceHandler } from '../credential/issuance-handler/credential-issuance-handler';
+import {
+  AbandonedCleanupResult,
+  CredentialIssuanceHandler,
+} from '../credential/issuance-handler/credential-issuance-handler';
 import { CREDENTIAL_ISSUANCE_HANDLERS } from '../credential/issuance-handler/credential-issuance.worker';
 import { JobsService, SafeJobFailure } from '../jobs/jobs.service';
 
@@ -112,7 +115,7 @@ export class CredentialExchangeCleanupWorker implements OnModuleInit {
         exchange,
         credential,
       );
-      if (cleanupResult === 'attention-required') {
+      if (cleanupResult === AbandonedCleanupResult.ATTENTION_REQUIRED) {
         await this.markAttentionRequired(data);
       }
       return;
