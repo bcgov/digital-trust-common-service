@@ -26,6 +26,8 @@ import {
 } from '../credential-definition/credential-definition.entity';
 import { CredentialDefinitionRepository } from '../credential-definition/credential-definition.repository';
 import { CredentialDefinitionService } from '../credential-definition/credential-definition.service';
+import { CredentialExchangeCleanupScheduler } from '../credential-exchange/credential-exchange-cleanup.scheduler';
+import { ExchangeCleanupState } from '../credential-exchange/credential-exchange.entity';
 import { CredentialExchangeRepository } from '../credential-exchange/credential-exchange.repository';
 import { CredentialExchangeService } from '../credential-exchange/credential-exchange.service';
 import {
@@ -47,6 +49,7 @@ import { CredentialOfferService } from './credential-offer.service';
 import { Credential, CredentialState } from './credential.entity';
 import { CredentialRepository } from './credential.repository';
 import { OfferCredentialRequestDto } from './dto/offer-credential-request.dto';
+import { CREDENTIAL_ISSUANCE_HANDLERS } from './issuance-handler/credential-issuance.worker';
 
 describe('CredentialOfferService', () => {
   let service: CredentialOfferService;
@@ -73,6 +76,8 @@ describe('CredentialOfferService', () => {
   let mockCredentialFindByExternalId: jest.Mock;
   let mockExchangeObserve: jest.Mock;
   let mockExchangeCreate: jest.Mock;
+  let mockFindForCleanup: jest.Mock;
+  let mockExchangeSave: jest.Mock;
   const mockMarkFailed = jest.fn();
   const mockLockedProfile = jest.fn();
   const mockManager = {
@@ -225,6 +230,8 @@ describe('CredentialOfferService', () => {
     mockCredentialFindByExternalId = jest.fn();
     mockExchangeObserve = jest.fn().mockResolvedValue(undefined);
     mockExchangeCreate = jest.fn().mockResolvedValue({ id: 'local-exchange' });
+    mockFindForCleanup = jest.fn().mockResolvedValue(null);
+    mockExchangeSave = jest.fn().mockResolvedValue(undefined);
     mockUpdateStateIfForward = jest.fn().mockResolvedValue(true);
     mockSetExternalId = jest.fn().mockResolvedValue(undefined);
     mockCredentialDefinitionFindById = jest.fn();
@@ -280,7 +287,14 @@ describe('CredentialOfferService', () => {
             create: mockExchangeCreate,
             observe: mockExchangeObserve,
             markFailed: mockMarkFailed,
+            findForCleanup: mockFindForCleanup,
+            save: mockExchangeSave,
           },
+        },
+        CredentialExchangeCleanupScheduler,
+        {
+          provide: CREDENTIAL_ISSUANCE_HANDLERS,
+          useValue: [{ format: 'anoncreds', protocol: 'didcomm' }],
         },
         {
           provide: ConnectionService,
@@ -1110,6 +1124,60 @@ describe('CredentialOfferService', () => {
       expect(mockEventEmit).not.toHaveBeenCalled();
       expect(result).toBe(alreadySettled);
     });
+
+    it.each([CredentialExchangeState.Abandoned, CredentialExchangeState.Done])(
+      'schedules cleanup for a terminal offer response without a webhook (%s)',
+      async (state) => {
+        mockCreateOperation.mockResolvedValue(
+          buildOperation({ exchangeId: 'local-exchange' }),
+        );
+        mockOfferCredential.mockResolvedValue({
+          id: externalId,
+          externalId,
+          state,
+          format: PortCredentialFormat.AnonCreds,
+          attributes: [],
+          createdAt: createdAt.toISOString(),
+          updatedAt: createdAt.toISOString(),
+        });
+        mockTransitionStateIfForward.mockResolvedValue(buildOperation());
+        const exchange = {
+          id: 'local-exchange',
+          format: 'anoncreds',
+          protocol: 'didcomm',
+          cleanupState: null,
+        };
+        mockFindForCleanup.mockResolvedValue(exchange);
+
+        await service.offer(tenantId, buildDto());
+
+        expect(mockFindForCleanup).toHaveBeenCalledWith(
+          tenantId,
+          connectorId,
+          externalId,
+          mockManager,
+          'local-exchange',
+        );
+        expect(mockExchangeSave).toHaveBeenCalledWith(
+          expect.objectContaining({
+            cleanupState: ExchangeCleanupState.PENDING,
+          }),
+          mockManager,
+        );
+        expect(mockSendInTransaction).toHaveBeenCalledWith(
+          mockManager,
+          JOB_QUEUES.CREDENTIAL_EXCHANGE_CLEANUP,
+          {
+            tenantId,
+            connectorId,
+            exchangeId: 'local-exchange',
+            externalId,
+            state,
+          },
+          { singletonKey: 'local-exchange' },
+        );
+      },
+    );
 
     it('records the sent offer on its linked durable exchange', async () => {
       mockCreateOperation.mockResolvedValue(
