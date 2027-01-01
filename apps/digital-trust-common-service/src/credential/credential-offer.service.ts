@@ -35,6 +35,7 @@ import {
   CredentialDefinitionService,
   toPortCredentialFormat,
 } from '../credential-definition/credential-definition.service';
+import { CredentialExchangeCleanupScheduler } from '../credential-exchange/credential-exchange-cleanup.scheduler';
 import { CredentialExchangeRepository } from '../credential-exchange/credential-exchange.repository';
 import { CredentialExchangeService } from '../credential-exchange/credential-exchange.service';
 import {
@@ -121,6 +122,7 @@ export class CredentialOfferService {
     private readonly connectionService: ConnectionService,
     private readonly exchangeService: CredentialExchangeService,
     private readonly exchanges: CredentialExchangeRepository,
+    private readonly cleanupScheduler: CredentialExchangeCleanupScheduler,
   ) {}
 
   public async reconcile(
@@ -533,6 +535,17 @@ export class CredentialOfferService {
                 operation.exchangeId,
               )
             : null;
+          if (operation.exchangeId) {
+            // A terminal offer response may never be followed by a webhook.
+            await this.cleanupScheduler.schedule(
+              tenantId,
+              resolvedAdapter.connector.id,
+              externalId,
+              exchange.state,
+              manager,
+              operation.exchangeId,
+            );
+          }
           if (
             exchangeTransition?.to === CredentialExchangeState.RequestReceived
           ) {

@@ -74,6 +74,20 @@ describe('MockAdapter', () => {
     ]);
   });
 
+  it('should delete a credential exchange through the issuer port', async () => {
+    const exchange = await adapter.offerCredential(context, {
+      ...offerRequest(CredentialFormat.AnonCreds),
+    });
+
+    await expect(
+      adapter.deleteExchange(context, exchange.id),
+    ).resolves.toBeUndefined();
+    expect(adapter.getCalls('deleteExchange')).toHaveLength(1);
+    await expect(
+      adapter.getExchange(context, exchange.id),
+    ).rejects.toBeInstanceOf(ValidationError);
+  });
+
   it('should resolve issuer, holder, and revocation operations with in-memory state by default', async () => {
     const exchange = await adapter.offerCredential(context, {
       ...offerRequest(CredentialFormat.AnonCreds),

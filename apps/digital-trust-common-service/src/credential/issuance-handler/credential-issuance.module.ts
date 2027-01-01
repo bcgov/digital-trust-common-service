@@ -1,7 +1,8 @@
 import { Module } from '@nestjs/common';
 
 import { AdapterRegistryModule } from '../../adapter-registry/adapter-registry.module';
-import { TractionConnectorModule } from '../../connector/connectors/traction/traction-connector.module';
+import { CredentialExchangeCleanupScheduler } from '../../credential-exchange/credential-exchange-cleanup.scheduler';
+import { CredentialExchangeCleanupWorker } from '../../credential-exchange/credential-exchange-cleanup.worker';
 import { CredentialModule } from '../credential.module';
 
 import { AnonCredsCredentialIssuanceHandler } from './anoncreds-credential-issuance.handler';
@@ -11,7 +12,7 @@ import {
 } from './credential-issuance.worker';
 
 @Module({
-  imports: [AdapterRegistryModule, CredentialModule, TractionConnectorModule],
+  imports: [AdapterRegistryModule, CredentialModule],
   providers: [
     AnonCredsCredentialIssuanceHandler,
     {
@@ -22,6 +23,9 @@ import {
       inject: [AnonCredsCredentialIssuanceHandler],
     },
     CredentialIssuanceWorker,
+    CredentialExchangeCleanupScheduler,
+    CredentialExchangeCleanupWorker,
   ],
+  exports: [CredentialExchangeCleanupScheduler],
 })
 export class CredentialIssuanceModule {}

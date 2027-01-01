@@ -26,6 +26,7 @@ import { decodeCursor, encodeCursor } from '../common/cursor-pagination';
 import { BusinessMetricsService } from '../common/telemetry/business-metrics.service';
 import { ConnectionService } from '../connection/connection.service';
 import { CredentialRepository } from '../credential/credential.repository';
+import { CredentialExchangeCleanupScheduler } from '../credential-exchange/credential-exchange-cleanup.scheduler';
 import { CredentialExchange } from '../credential-exchange/credential-exchange.entity';
 import { CredentialExchangeRepository } from '../credential-exchange/credential-exchange.repository';
 import { JobsService } from '../jobs/jobs.service';
@@ -122,6 +123,10 @@ describe('operation tenant isolation integration', () => {
           useValue: new CredentialExchangeRepository(
             dataSource.getRepository(CredentialExchange),
           ),
+        },
+        {
+          provide: CredentialExchangeCleanupScheduler,
+          useValue: { schedule: jest.fn().mockResolvedValue(undefined) },
         },
         { provide: ConnectionService, useValue: {} },
         {

@@ -31,7 +31,12 @@ const logger = new Logger('AdapterCall');
  * from whatever a caller asks for.
  */
 const PORT_METHODS_BY_PORT = {
-  issuer: ['offerCredential', 'issueCredential', 'getExchange'],
+  issuer: [
+    'offerCredential',
+    'issueCredential',
+    'getExchange',
+    'deleteExchange',
+  ],
   verifier: ['requestPresentation', 'getPresentation'],
   holder: ['acceptOffer', 'rejectOffer'],
   connection: [

@@ -15,6 +15,12 @@ export type IssueSubmission =
   'not-submitted' | 'submitting' | 'submitted' | 'uncertain';
 export type ExchangeState = CredentialExchangeState | 'pending' | 'failed';
 
+export enum ExchangeCleanupState {
+  PENDING = 'pending',
+  COMPLETED = 'completed',
+  ATTENTION_REQUIRED = 'attention-required',
+}
+
 @Entity({ name: 'credential_exchange' })
 @Index('idx_credential_exchange_issue_operation', ['issueOperationId'])
 @Index(
@@ -58,6 +64,15 @@ export class CredentialExchange {
   @ApiHideProperty()
   @Column({ name: 'external_id', type: 'varchar', length: 255, nullable: true })
   public externalId!: string | null;
+
+  @ApiHideProperty()
+  @Column({
+    name: 'cleanup_state',
+    type: 'varchar',
+    length: 32,
+    nullable: true,
+  })
+  public cleanupState!: ExchangeCleanupState | null;
 
   @ApiProperty({
     enum: ['not-submitted', 'submitting', 'submitted', 'uncertain'],

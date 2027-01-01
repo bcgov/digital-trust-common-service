@@ -434,19 +434,66 @@ the remote record. Explicitly non-revocable credentials store null identifiers.
 Missing or inconsistent identifiers retain the exchange and fail the job rather
 than guessing a revocation ID from a credential signature.
 
-The worker retries retrieval, persistence, and cleanup failures with backoff,
-then sends exhausted jobs to `credential.issuance.dlq` for investigation/replay.
-Both issuance producers use the credential ID as `singletonKey`. The queue's
-`stately` policy permits only one active job per credential, while allowing
-different credentials to run concurrently and coalescing duplicate enqueues
-in the `created` state. An enqueue returning null because a matching `created`
-job exists is expected.
+For credentials linked to a local exchange, the handler records cleanup as
+`pending` in the same transaction that saves issuance metadata and observes
+`done`. Terminal `done` and `abandoned` observations also enqueue cleanup in
+their state-transition transaction. After deletion, cleanup is recorded as
+`completed`; a failed deletion leaves it pending. The internal cleanup state
+also supports `attention-required` when issuance or its revocation identifiers
+cannot be established safely. A null state means cleanup is not tracked,
+including for existing records; it does not establish that a remote record is
+absent. Legacy credentials without a linked exchange continue to use their
+issuance metadata alone.
+Rolling back the cleanup-state migration is refused while any cleanup state is
+recorded.
+
+For Traction issuer exchanges, `done` and `abandoned` are terminal protocol
+states; terminal status alone does not establish that deletion is safe.
+`credential-issued` (also reported as `credential_issued`) is not terminal:
+the holder's acknowledgement may still be pending, even though the local
+credential is issued and its operation has completed. Active, unknown, and
+local-only failure states must not be treated as terminal remote states.
+
+Cleanup scheduling and worker dispatch are shared across registered
+format/protocol handlers. Only exchanges with a matching handler are queued;
+connector I/O is performed through the issuer adapter. For `abandoned`
+AnonCreds exchanges, the format handler verifies the correlated issuer record.
+It deletes without a credential only when the remote record has no
+`cred_issue` attachment and local issuance was never submitted. If issuance did
+occur, its revocation identifiers are committed before adapter deletion. If an
+abandonment was observed first, confirmed issuance also corrects the credential
+to `issued` in that transaction, without changing a `revoked` credential. When
+no issuance timestamp was recorded, `issued_at` is the time issuance was
+confirmed during cleanup, not necessarily when the credential was issued. The
+earlier operation outcome and its notifications are not revised.
+Missing or ambiguous evidence, or missing required identifiers, leaves the
+record for attention rather than guessing. If the live remote exchange is still
+active, cleanup is deferred without marking it for attention; a later terminal
+observation can enqueue another attempt. Operation expiry is a retention
+deadline, not proof that the exchange is terminal.
+
+The `credential-exchange.cleanup` worker retries retrieval, persistence, and
+cleanup failures with backoff, then sends exhausted jobs to its dead-letter
+queue for investigation/replay. It dispatches cleanup to the registered
+handler matching the exchange's format and protocol. Observing `done` or
+`abandoned` enqueues cleanup transactionally, including duplicate terminal
+observations when cleanup remains pending. Jobs are keyed by the local
+exchange ID.
+`credential.issuance` independently retries the same handler through
+`credential.issuance.dlq`. Both issuance producers use the credential ID as
+`singletonKey`. The queue's `stately` policy permits only one active job per
+credential, while allowing different credentials to run concurrently and
+coalescing duplicate enqueues in the `created` state. An enqueue returning null
+because a matching `created` job exists is expected.
 Observing a later transition of the local exchange to `done` enqueues another
 cleanup attempt for an already-issued credential, without repeating issuance.
-Retries preserve existing metadata and saved identifiers; a remote 404 is only
-accepted after issuance metadata has been saved. Successful cleanup is marked
-internally so duplicate jobs do not repeat connector calls. Credo issuance
-handling is not implemented and never deletes remote records.
+Retries preserve existing metadata and saved identifiers. A remote 404 is
+accepted after issuance metadata has been saved. Abandoned cleanup also accepts
+it without metadata when issuance was never submitted and any credential is
+neither `issued` nor `revoked`, so a retry can finish after a successful delete.
+Successful cleanup is marked internally so duplicate jobs do not repeat
+connector calls. Credo issuance handling is not implemented and never deletes
+remote records.
 
 For an existing `credential.issuance` queue created with the `standard` policy,
 coordinate the rollout: pause issuance producers, drain outstanding issuance
@@ -876,6 +923,34 @@ and inconsistent exchange correlation return 409; transient backend failures
 remain failures, not missing-record conflicts. Do not retry offer submission
 after an uncertain response. `issued` means the issuer sent the credential;
 verify backend `done`/holder receipt separately before claiming wallet delivery.
+
+An offer's local exchange, operation, and credential are created before the
+Traction request; the backend exchange ID is saved only after a response is
+received. A webhook processed before that ID is saved can match nothing. The
+worker logs the unmatched state change and completes the job without retrying
+it. If the ID is subsequently saved, explicit reconciliation can read the
+current backend state, but it does not replay the lost event and still obeys
+the normal local state-transition guards.
+
+If Traction creates an exchange but the response is lost, invalid, or cannot be
+persisted, the local exchange may have no backend ID. The reconciliation
+endpoint then returns 409 and cannot discover it. The adapter may also mark an
+offer failed after an uncertain backend response; reconciliation does not
+reverse terminal local states. An authenticated webhook supplies a backend ID,
+but the queued state change does not retain the originating connector ID or a
+local offer identifier. An unmatched webhook therefore does not by itself
+establish which local offer owns the remote record.
+
+ACA-Py 1.7.0 can
+[list issuer exchange records](https://github.com/openwallet-foundation/acapy/blob/1.7.0/acapy_agent/protocols/issue_credential/v2_0/routes.py)
+by connection, thread, role, and state. The current offer path does not save a
+thread ID before submission, and multiple offers can share a connection, so
+listing alone does not establish a safe association. There is currently no
+supported API to attach an uncorrelated backend ID to a local offer. Do not
+guess a match, resend the offer, or delete an uncertain record; retain it for
+operator investigation, including recovery of any required revocation
+identifiers.
+
 The offer response includes a local `exchange_id`; use it with
 `GET /api/v1/tenants/:tenantId/credential-exchanges/:exchangeId` to read its
 durable normalized state, or `POST .../:exchangeId/reconcile` to refresh it

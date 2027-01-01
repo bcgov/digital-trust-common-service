@@ -1,6 +1,9 @@
 import {
   AdapterError,
   AgentAdapter,
+  AnonCredsIssuanceEvidence,
+  AnonCredsIssuanceExchange,
+  AnonCredsIssuancePort,
   BackendNotFoundError,
   Connection,
   ConnectionFilters,
@@ -147,6 +150,16 @@ function anonCredsAttributes(
   });
 }
 
+function record(value: unknown): Record<string, unknown> | undefined {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : undefined;
+}
+
+function nonemptyString(value: unknown): value is string {
+  return typeof value === 'string' && value.trim().length > 0;
+}
+
 /**
  * AgentAdapter implementation for the Traction (ACA-Py multitenant) backend.
  * Registers itself with the AdapterRegistry at module init so tenants whose
@@ -164,6 +177,11 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
   public readonly supportedFormats: SupportedFormats = [
     CredentialFormat.AnonCreds,
   ];
+
+  public readonly anonCredsIssuance: AnonCredsIssuancePort = {
+    getIssuanceExchange: (context, id) =>
+      this.getAnonCredsIssuanceExchange(context, id),
+  };
 
   public constructor(
     private readonly adapterRegistry: AdapterRegistry,
@@ -289,6 +307,26 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
     }
   }
 
+  public async deleteExchange(
+    context: ConnectorContext,
+    id: string,
+  ): Promise<void> {
+    const token = await this.tokenManager.getToken(context);
+
+    try {
+      await this.httpClient.request({
+        method: 'DELETE',
+        url: `${context.endpointUrl}/issue-credential-2.0/records/${encodeURIComponent(id)}`,
+        headers: { Authorization: `Bearer ${token}` },
+        maxRedirects: 0,
+      });
+    } catch (error) {
+      const mapped = this.mapHttpError(error, context);
+      if (mapped instanceof BackendNotFoundError) return;
+      throw mapped;
+    }
+  }
+
   private mapCredentialExchange(
     record: TractionCredentialExchange,
   ): CredentialExchange {
@@ -311,6 +349,76 @@ export class TractionAdapter implements AgentAdapter, OnModuleInit {
     return state === CredentialExchangeState.Abandoned
       ? { ...fields, state, error: record.error_msg }
       : { ...fields, state };
+  }
+
+  private async getAnonCredsIssuanceExchange(
+    context: ConnectorContext,
+    id: string,
+  ): Promise<AnonCredsIssuanceExchange> {
+    const token = await this.tokenManager.getToken(context);
+
+    try {
+      const response = await this.httpClient.request<unknown>({
+        method: 'GET',
+        url: `${context.endpointUrl}/issue-credential-2.0/records/${encodeURIComponent(id)}`,
+        headers: { Authorization: `Bearer ${token}` },
+        maxRedirects: 0,
+      });
+      const body = record(response.data);
+      const exchange = record(body?.cred_ex_record);
+      const state =
+        typeof exchange?.state === 'string'
+          ? parseAgentState(CredentialExchangeState, exchange.state)
+          : undefined;
+
+      return {
+        exchangeId:
+          typeof exchange?.cred_ex_id === 'string'
+            ? exchange.cred_ex_id
+            : undefined,
+        role: typeof exchange?.role === 'string' ? exchange.role : undefined,
+        state,
+        evidence: this.mapAnonCredsIssuanceEvidence(body, exchange),
+      };
+    } catch (error) {
+      throw this.mapHttpError(error, context);
+    }
+  }
+
+  private mapAnonCredsIssuanceEvidence(
+    body: Record<string, unknown> | undefined,
+    exchange: Record<string, unknown> | undefined,
+  ): AnonCredsIssuanceEvidence {
+    const byFormat = record(exchange?.by_format);
+    if (!byFormat) return { kind: 'ambiguous' };
+    if (!Object.hasOwn(byFormat, 'cred_issue')) {
+      return { kind: 'not-issued' };
+    }
+
+    const issued = record(record(byFormat.cred_issue)?.anoncreds);
+    const details = record(body?.anoncreds);
+    if (
+      !issued ||
+      !details ||
+      !exchange ||
+      details.cred_ex_id !== exchange.cred_ex_id
+    ) {
+      return { kind: 'ambiguous' };
+    }
+
+    const revRegId = details.rev_reg_id;
+    const credRevId = details.cred_rev_id;
+    if (issued.rev_reg_id === null && revRegId == null && credRevId == null) {
+      return { kind: 'non-revocable' };
+    }
+    if (nonemptyString(revRegId) && nonemptyString(credRevId)) {
+      return {
+        kind: 'revocable',
+        revRegId,
+        credRevId,
+      };
+    }
+    return { kind: 'incomplete' };
   }
 
   public async requestPresentation(

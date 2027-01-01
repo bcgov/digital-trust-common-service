@@ -94,6 +94,11 @@ export type {
   RegisteredSchema,
   RegistrationSubmission,
 } from './ports/anoncreds-registration.port';
+export type {
+  AnonCredsIssuanceEvidence,
+  AnonCredsIssuanceExchange,
+  AnonCredsIssuancePort,
+} from './ports/anoncreds-issuance.port';
 
 // Testing helpers
 export {

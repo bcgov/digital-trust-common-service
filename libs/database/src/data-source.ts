@@ -56,6 +56,7 @@ import { AddCredentialRevocationRequest1796840527471 } from './migrations/000052
 import { AddCredentialDefinitionIdentityColumns1797287408482 } from './migrations/000053_add-credential-definition-identity-columns';
 import { CreateShortLink1797374794725 } from './migrations/000054_create-short-link';
 import { CutOverCredentialDefinitionIdentities1797456127811 } from './migrations/000055_cut-over-credential-definition-identities';
+import { AddCredentialExchangeCleanupState1798062588657 } from './migrations/000056_add-credential-exchange-cleanup-state';
 import { buildSslConfig } from './ssl.util';
 
 export const AppDataSource = new DataSource({
@@ -126,6 +127,7 @@ export const AppDataSource = new DataSource({
     AddCredentialDefinitionIdentityColumns1797287408482,
     CreateShortLink1797374794725,
     CutOverCredentialDefinitionIdentities1797456127811,
+    AddCredentialExchangeCleanupState1798062588657,
   ],
   ssl: buildSslConfig(
     process.env.DB_SSL,

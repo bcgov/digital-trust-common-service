@@ -65,6 +65,15 @@ export class StubAdapter implements AgentAdapter {
     );
   }
 
+  public deleteExchange(
+    _context: ConnectorContext,
+    _id: string,
+  ): Promise<void> {
+    return Promise.reject(
+      new NotImplementedException('StubAdapter.deleteExchange not implemented'),
+    );
+  }
+
   public requestPresentation(
     _context: ConnectorContext,
     _req: PresentationRequest,

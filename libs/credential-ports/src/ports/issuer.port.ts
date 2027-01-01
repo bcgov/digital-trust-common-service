@@ -37,4 +37,13 @@ export abstract class IssuerPort {
     context: ConnectorContext,
     id: string,
   ): Promise<CredentialExchange>;
+
+  /**
+   * Deletes a credential exchange. Resolves when the exchange is absent,
+   * including when it was already deleted.
+   */
+  public abstract deleteExchange(
+    context: ConnectorContext,
+    id: string,
+  ): Promise<void>;
 }

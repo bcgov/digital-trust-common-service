@@ -1,19 +1,27 @@
-import { CredentialFormat } from '@app/credential-ports';
+import {
+  BackendNotFoundError,
+  CredentialExchangeState,
+  CredentialFormat,
+  ConnectorUnavailableError,
+} from '@app/credential-ports';
+import type { AnonCredsIssuanceExchange } from '@app/credential-ports';
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { DataSource } from 'typeorm';
 
 import { AdapterRegistry } from '../../adapter-registry/adapter-registry.service';
-import { ConnectorType } from '../../connection/connection.entity';
-import { TractionHttpClient } from '../../connector/connectors/traction/traction-http-client.service';
-import { TractionTokenManager } from '../../connector/connectors/traction/traction-token-manager.service';
 import { CredentialDefinitionFormat } from '../../credential-definition/credential-definition.entity';
+import {
+  CredentialExchange,
+  ExchangeCleanupState,
+} from '../../credential-exchange/credential-exchange.entity';
 import { CredentialExchangeRepository } from '../../credential-exchange/credential-exchange.repository';
 import { SafeJobFailure } from '../../jobs/jobs.service';
 import { Credential, CredentialState } from '../credential.entity';
 import { CredentialRepository } from '../credential.repository';
 
 import { AnonCredsCredentialIssuanceHandler } from './anoncreds-credential-issuance.handler';
+import { AbandonedCleanupResult } from './credential-issuance-handler';
 
 describe('AnonCredsCredentialIssuanceHandler', () => {
   const context = {
@@ -24,11 +32,12 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
   };
   const manager = {};
   const resolve = jest.fn();
-  const request = jest.fn();
-  const getToken = jest.fn();
+  const getIssuanceExchange = jest.fn();
+  const deleteExchange = jest.fn();
   const findByIdForTenant = jest.fn();
   const save = jest.fn();
   const observe = jest.fn();
+  const setCleanupState = jest.fn();
   const transaction = jest.fn();
   const identifiers = {
     connector_id: 'connector',
@@ -36,9 +45,25 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
     rev_reg_id: 'registry',
     cred_rev_id: '12',
   };
+  const localExchange = (
+    overrides: Partial<CredentialExchange> = {},
+  ): CredentialExchange =>
+    Object.assign(new CredentialExchange(), {
+      id: 'local-exchange',
+      tenantId: 'tenant',
+      connectorId: 'connector',
+      externalId: 'external/id',
+      role: 'issuer',
+      protocol: 'didcomm-v1',
+      format: CredentialDefinitionFormat.ANONCREDS,
+      state: 'abandoned',
+      issueSubmission: 'not-submitted',
+      cleanupState: ExchangeCleanupState.PENDING,
+      ...overrides,
+    });
   let handler: AnonCredsCredentialIssuanceHandler;
   let credential: Credential;
-  let remote: Record<string, unknown>;
+  let remote: AnonCredsIssuanceExchange;
   let persisted: Record<string, unknown> | undefined;
 
   beforeEach(async () => {
@@ -54,26 +79,25 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
       metadata: { retained: true, revocation_request: { status: 'pending' } },
     });
     remote = {
-      cred_ex_record: {
-        cred_ex_id: credential.externalId,
-        role: 'issuer',
-        state: 'done',
-      },
-      anoncreds: {
-        cred_ex_id: credential.externalId,
-        rev_reg_id: 'registry',
-        cred_rev_id: '12',
+      exchangeId: credential.externalId,
+      role: 'issuer',
+      state: CredentialExchangeState.Done,
+      evidence: {
+        kind: 'revocable',
+        revRegId: 'registry',
+        credRevId: '12',
       },
     };
     persisted = undefined;
     resolve.mockResolvedValue({
-      connector: { connectorType: ConnectorType.TRACTION },
+      adapter: {
+        anonCredsIssuance: { getIssuanceExchange },
+        deleteExchange,
+      },
       context,
     });
-    getToken.mockResolvedValue('ephemeral-test-value');
-    request.mockImplementation((config: { method: string }) =>
-      Promise.resolve({ data: config.method === 'GET' ? remote : {} }),
-    );
+    getIssuanceExchange.mockImplementation(() => Promise.resolve(remote));
+    deleteExchange.mockResolvedValue(undefined);
     findByIdForTenant.mockResolvedValue(credential);
     save.mockImplementation((current: Credential) => {
       persisted = structuredClone(current.metadata);
@@ -86,13 +110,14 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
       providers: [
         AnonCredsCredentialIssuanceHandler,
         { provide: AdapterRegistry, useValue: { resolve } },
-        { provide: TractionHttpClient, useValue: { request } },
-        { provide: TractionTokenManager, useValue: { getToken } },
         {
           provide: CredentialRepository,
           useValue: { findByIdForTenant, save },
         },
-        { provide: CredentialExchangeRepository, useValue: { observe } },
+        {
+          provide: CredentialExchangeRepository,
+          useValue: { observe, setCleanupState },
+        },
         { provide: DataSource, useValue: { transaction } },
       ],
     }).compile();
@@ -100,23 +125,29 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
   });
 
   it('durably saves identifiers before remote deletion and preserves local records and metadata', async () => {
-    request.mockImplementation((config: { method: string }) => {
-      if (config.method === 'DELETE') {
-        expect(persisted).toEqual({
-          retained: true,
-          revocation_request: { status: 'pending' },
-          _issuance: identifiers,
-        });
-        expect(observe).toHaveBeenCalledWith(
-          'tenant',
-          'connector',
-          'external/id',
-          'done',
-          manager,
-          'local-exchange',
-        );
-      }
-      return Promise.resolve({ data: config.method === 'GET' ? remote : {} });
+    deleteExchange.mockImplementation(() => {
+      expect(persisted).toEqual({
+        retained: true,
+        revocation_request: { status: 'pending' },
+        _issuance: identifiers,
+      });
+      expect(observe).toHaveBeenCalledWith(
+        'tenant',
+        'connector',
+        'external/id',
+        'done',
+        manager,
+        'local-exchange',
+      );
+      expect(setCleanupState).toHaveBeenCalledWith(
+        'tenant',
+        'connector',
+        'local-exchange',
+        'external/id',
+        ExchangeCleanupState.PENDING,
+        manager,
+      );
+      return Promise.resolve();
     });
 
     await handler.handle(credential);
@@ -124,21 +155,28 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
     expect(resolve).toHaveBeenCalledWith('tenant', CredentialFormat.AnonCreds, {
       connectorId: 'connector',
     });
+    expect(getIssuanceExchange).toHaveBeenCalledWith(
+      context,
+      credential.externalId,
+    );
     expect(findByIdForTenant).toHaveBeenCalledWith(
       credential.id,
       credential.tenantId,
       manager,
     );
-    expect(request).toHaveBeenLastCalledWith({
-      method: 'DELETE',
-      url: 'https://traction.example.test/issue-credential-2.0/records/external%2Fid',
-      headers: { Authorization: 'Bearer ephemeral-test-value' },
-      maxRedirects: 0,
-    });
+    expect(deleteExchange).toHaveBeenCalledWith(context, credential.externalId);
     expect(persisted?._issuance).toEqual({
       ...identifiers,
       exchange_deleted: true,
     });
+    expect(setCleanupState).toHaveBeenLastCalledWith(
+      'tenant',
+      'connector',
+      'local-exchange',
+      'external/id',
+      ExchangeCleanupState.COMPLETED,
+      manager,
+    );
   });
 
   it('never deletes when the identifier save cannot commit', async () => {
@@ -151,47 +189,332 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
     await expect(handler.handle(credential)).rejects.toThrow(
       'database unavailable',
     );
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+    expect(deleteExchange).not.toHaveBeenCalled();
   });
 
   it('saves identifiers but retains the exchange until the holder acknowledges', async () => {
-    remote.cred_ex_record = {
-      cred_ex_id: credential.externalId,
-      role: 'issuer',
-      state: 'credential-issued',
+    remote = {
+      ...remote,
+      state: CredentialExchangeState.CredentialIssued,
     };
     await expect(handler.handle(credential)).rejects.toThrow(
       'awaiting exchange completion',
     );
     expect(persisted?._issuance).toEqual(identifiers);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+    expect(deleteExchange).not.toHaveBeenCalled();
     expect(observe).not.toHaveBeenCalled();
+    expect(setCleanupState).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { cred_ex_id: 'different', rev_reg_id: 'registry', cred_rev_id: '12' },
-    { cred_ex_id: 'external/id', rev_reg_id: 'registry' },
-    { cred_ex_id: 'external/id', cred_rev_id: '12' },
-    { cred_ex_id: 'external/id', rev_reg_id: '', cred_rev_id: '12' },
-  ])(
-    'retains the exchange for missing or uncorrelated details: %j',
-    async (details) => {
-      remote.anoncreds = details;
-      await expect(handler.handle(credential)).rejects.toBeInstanceOf(
-        SafeJobFailure,
+  it('retains an issuer exchange in a non-issued state', async () => {
+    remote = { ...remote, state: CredentialExchangeState.Abandoned };
+
+    await expect(handler.handle(credential)).rejects.toThrow(
+      'Issuer exchange is not issued',
+    );
+    expect(save).not.toHaveBeenCalled();
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+  });
+
+  it('deletes an abandoned exchange when the receiver rejected it before issuance', async () => {
+    remote = {
+      ...remote,
+      state: CredentialExchangeState.Abandoned,
+      evidence: { kind: 'not-issued' },
+    };
+
+    await expect(handler.cleanupAbandoned(localExchange(), null)).resolves.toBe(
+      AbandonedCleanupResult.COMPLETED,
+    );
+
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+    expect(deleteExchange).toHaveBeenCalledWith(context, 'external/id');
+    expect(setCleanupState).toHaveBeenCalledWith(
+      'tenant',
+      'connector',
+      'local-exchange',
+      'external/id',
+      ExchangeCleanupState.COMPLETED,
+      manager,
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('cleans an abandoned failed local credential when no issue was submitted', async () => {
+    credential.state = CredentialState.FAILED;
+    remote = {
+      ...remote,
+      state: CredentialExchangeState.Abandoned,
+      evidence: { kind: 'not-issued' },
+    };
+
+    await expect(
+      handler.cleanupAbandoned(localExchange(), credential),
+    ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
+
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+    expect(deleteExchange).toHaveBeenCalledTimes(1);
+    expect(setCleanupState).toHaveBeenLastCalledWith(
+      'tenant',
+      'connector',
+      'local-exchange',
+      'external/id',
+      ExchangeCleanupState.COMPLETED,
+      manager,
+    );
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it.each(['no credential', 'a failed credential'])(
+    'completes on retry when recording a no-issuance delete failed with %s',
+    async (scenario) => {
+      credential.state = CredentialState.FAILED;
+      const local = scenario === 'no credential' ? null : credential;
+      remote = {
+        ...remote,
+        state: CredentialExchangeState.Abandoned,
+        evidence: { kind: 'not-issued' },
+      };
+      setCleanupState.mockRejectedValueOnce(new Error('database unavailable'));
+
+      await expect(
+        handler.cleanupAbandoned(localExchange(), local),
+      ).rejects.toThrow('database unavailable');
+      getIssuanceExchange.mockRejectedValue(
+        new BackendNotFoundError('missing'),
+      );
+
+      await expect(
+        handler.cleanupAbandoned(localExchange(), local),
+      ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
+
+      expect(deleteExchange).toHaveBeenCalledTimes(1);
+      expect(setCleanupState).toHaveBeenLastCalledWith(
+        'tenant',
+        'connector',
+        'local-exchange',
+        'external/id',
+        ExchangeCleanupState.COMPLETED,
+        manager,
       );
       expect(save).not.toHaveBeenCalled();
-      expect(request).toHaveBeenCalledTimes(1);
     },
   );
 
+  it.each([
+    ['issuance may have been submitted', 'uncertain', CredentialState.FAILED],
+    ['the credential was issued', 'not-submitted', CredentialState.ISSUED],
+  ] as const)(
+    'requires attention for a missing abandoned exchange when %s',
+    async (_reason, issueSubmission, state) => {
+      credential.state = state;
+      getIssuanceExchange.mockRejectedValue(
+        new BackendNotFoundError('missing'),
+      );
+
+      await expect(
+        handler.cleanupAbandoned(
+          localExchange({ issueSubmission }),
+          credential,
+        ),
+      ).resolves.toBe(AbandonedCleanupResult.ATTENTION_REQUIRED);
+
+      expect(setCleanupState).not.toHaveBeenCalled();
+    },
+  );
+
+  it('defers abandoned cleanup while the remote exchange is still active', async () => {
+    remote = { ...remote, state: CredentialExchangeState.RequestReceived };
+
+    await expect(
+      handler.cleanupAbandoned(localExchange(), credential),
+    ).resolves.toBe(AbandonedCleanupResult.DEFERRED);
+
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+    expect(setCleanupState).not.toHaveBeenCalled();
+  });
+
+  it('persists revocation identifiers before deleting an abandoned issued credential', async () => {
+    remote = { ...remote, state: CredentialExchangeState.Abandoned };
+    deleteExchange.mockImplementation(() => {
+      expect(persisted?._issuance).toEqual(identifiers);
+      expect(setCleanupState).toHaveBeenCalledWith(
+        'tenant',
+        'connector',
+        'local-exchange',
+        'external/id',
+        ExchangeCleanupState.PENDING,
+        manager,
+      );
+      return Promise.resolve();
+    });
+
+    await expect(
+      handler.cleanupAbandoned(localExchange(), credential),
+    ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
+
+    expect(persisted?._issuance).toEqual({
+      ...identifiers,
+      exchange_deleted: true,
+    });
+    expect(setCleanupState).toHaveBeenLastCalledWith(
+      'tenant',
+      'connector',
+      'local-exchange',
+      'external/id',
+      ExchangeCleanupState.COMPLETED,
+      manager,
+    );
+  });
+
+  it.each(['remote evidence', 'saved identifiers'])(
+    'reconciles an abandoned-first credential before deletion using %s',
+    async (source) => {
+      credential.state = CredentialState.FAILED;
+      credential.issuedAt = null;
+      if (source === 'saved identifiers') {
+        credential.metadata._issuance = identifiers;
+      }
+      remote = { ...remote, state: CredentialExchangeState.Abandoned };
+      deleteExchange.mockImplementation(() => {
+        expect(save).toHaveBeenCalledWith(
+          expect.objectContaining({
+            state: CredentialState.ISSUED,
+            issuedAt: expect.any(Date),
+            metadata: expect.objectContaining({
+              _issuance: expect.objectContaining(identifiers),
+            }),
+          }),
+          manager,
+        );
+        return Promise.resolve();
+      });
+
+      await expect(
+        handler.cleanupAbandoned(localExchange(), credential),
+      ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
+
+      expect(deleteExchange).toHaveBeenCalledTimes(1);
+      expect(credential.state).toBe(CredentialState.ISSUED);
+      expect(credential.issuedAt).toBeInstanceOf(Date);
+    },
+  );
+
+  it.each([CredentialState.OFFERED, CredentialState.EXPIRED])(
+    'reconciles an %s credential when issuance is confirmed',
+    async (state) => {
+      credential.state = state;
+      credential.issuedAt = null;
+      remote = { ...remote, state: CredentialExchangeState.Abandoned };
+
+      await expect(
+        handler.cleanupAbandoned(localExchange(), credential),
+      ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
+
+      expect(credential.state).toBe(CredentialState.ISSUED);
+      expect(credential.issuedAt).toBeInstanceOf(Date);
+      expect(deleteExchange).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('preserves an existing issuance timestamp during reconciliation', async () => {
+    const issuedAt = new Date('2026-01-01T00:00:00Z');
+    credential.state = CredentialState.FAILED;
+    credential.issuedAt = issuedAt;
+    remote = { ...remote, state: CredentialExchangeState.Abandoned };
+
+    await handler.cleanupAbandoned(localExchange(), credential);
+
+    expect(credential.state).toBe(CredentialState.ISSUED);
+    expect(credential.issuedAt).toEqual(issuedAt);
+  });
+
+  it('retains the abandoned exchange when reconciliation cannot commit', async () => {
+    credential.state = CredentialState.FAILED;
+    remote = { ...remote, state: CredentialExchangeState.Abandoned };
+    transaction.mockImplementationOnce(
+      async (callback: (value: object) => Promise<void>) => {
+        await callback(manager);
+        throw new Error('database unavailable');
+      },
+    );
+
+    await expect(
+      handler.cleanupAbandoned(localExchange(), credential),
+    ).rejects.toThrow('database unavailable');
+    expect(deleteExchange).not.toHaveBeenCalled();
+  });
+
+  it('does not regress a concurrently revoked credential during reconciliation', async () => {
+    credential.state = CredentialState.FAILED;
+    const issuedAt = new Date('2026-01-01T00:00:00Z');
+    const current = Object.assign(new Credential(), credential, {
+      state: CredentialState.REVOKED,
+      issuedAt,
+      revokedAt: new Date('2026-01-02T00:00:00Z'),
+    });
+    findByIdForTenant.mockResolvedValue(current);
+    remote = { ...remote, state: CredentialExchangeState.Abandoned };
+
+    await expect(
+      handler.cleanupAbandoned(localExchange(), credential),
+    ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
+
+    expect(current.state).toBe(CredentialState.REVOKED);
+    expect(current.issuedAt).toEqual(issuedAt);
+    expect(deleteExchange).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains abandoned exchanges when no-issuance evidence is ambiguous', async () => {
+    remote = {
+      ...remote,
+      state: CredentialExchangeState.Abandoned,
+      evidence: { kind: 'not-issued' },
+    };
+
+    await expect(
+      handler.cleanupAbandoned(
+        localExchange({ issueSubmission: 'uncertain' }),
+        null,
+      ),
+    ).resolves.toBe(AbandonedCleanupResult.ATTENTION_REQUIRED);
+
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+    expect(setCleanupState).not.toHaveBeenCalled();
+  });
+
+  it('retains an abandoned issued exchange when revocation identifiers are incomplete', async () => {
+    remote = {
+      ...remote,
+      state: CredentialExchangeState.Abandoned,
+      evidence: { kind: 'incomplete' },
+    };
+
+    await expect(
+      handler.cleanupAbandoned(localExchange(), credential),
+    ).resolves.toBe(AbandonedCleanupResult.ATTENTION_REQUIRED);
+
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+    expect(save).not.toHaveBeenCalled();
+    expect(setCleanupState).not.toHaveBeenCalled();
+  });
+
+  it('retains the exchange when issuance evidence is ambiguous', async () => {
+    remote = { ...remote, evidence: { kind: 'ambiguous' } };
+
+    await expect(handler.handle(credential)).rejects.toBeInstanceOf(
+      SafeJobFailure,
+    );
+    expect(save).not.toHaveBeenCalled();
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+  });
+
   it('cleans up an explicitly non-revocable issued credential without inventing identifiers', async () => {
-    remote.anoncreds = { cred_ex_id: credential.externalId };
-    remote.cred_ex_record = {
-      cred_ex_id: credential.externalId,
-      role: 'issuer',
-      state: 'done',
-      by_format: { cred_issue: { anoncreds: { rev_reg_id: null } } },
+    remote = {
+      ...remote,
+      evidence: { kind: 'non-revocable' },
     };
 
     await handler.handle(credential);
@@ -202,21 +525,27 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
       cred_rev_id: null,
       exchange_deleted: true,
     });
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+    expect(deleteExchange).toHaveBeenCalledTimes(1);
   });
 
   it('does not delete a holder exchange', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
-    remote.cred_ex_record = {
-      cred_ex_id: credential.externalId,
-      role: 'holder',
-      state: 'done',
-    };
+    remote = { ...remote, role: 'holder' };
     try {
       await handler.handle(credential);
       expect(warn).toHaveBeenCalled();
       expect(save).not.toHaveBeenCalled();
-      expect(request).toHaveBeenCalledTimes(1);
+      expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+      expect(deleteExchange).not.toHaveBeenCalled();
+      expect(setCleanupState).toHaveBeenCalledWith(
+        'tenant',
+        'connector',
+        'local-exchange',
+        'external/id',
+        ExchangeCleanupState.ATTENTION_REQUIRED,
+        manager,
+      );
     } finally {
       warn.mockRestore();
     }
@@ -224,67 +553,83 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
 
   it('retries deletion using saved identifiers even when the response no longer includes details', async () => {
     credential.metadata._issuance = identifiers;
-    delete remote.anoncreds;
 
     await handler.handle(credential);
 
-    expect(request).toHaveBeenCalledTimes(2);
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+    expect(deleteExchange).toHaveBeenCalledTimes(1);
     expect(persisted?._issuance).toEqual({
       ...identifiers,
       exchange_deleted: true,
     });
   });
 
-  it.each(['GET', 'DELETE'])(
-    'accepts remote absence during %s only after identifiers are saved',
-    async (method) => {
-      credential.metadata._issuance = identifiers;
-      request.mockImplementation((config: { method: string }) =>
-        config.method === method
-          ? Promise.reject(
-              Object.assign(new Error('not found'), {
-                isAxiosError: true,
-                response: { status: 404 },
-              }),
-            )
-          : Promise.resolve({ data: remote }),
-      );
+  it('accepts remote absence during retrieval only after identifiers are saved', async () => {
+    credential.metadata._issuance = identifiers;
+    getIssuanceExchange.mockRejectedValue(new BackendNotFoundError('missing'));
 
-      await handler.handle(credential);
+    await handler.handle(credential);
 
-      expect(persisted?._issuance).toEqual({
-        ...identifiers,
-        exchange_deleted: true,
-      });
-    },
-  );
+    expect(persisted?._issuance).toEqual({
+      ...identifiers,
+      exchange_deleted: true,
+    });
+  });
 
   it('fails explicitly when the exchange disappeared before identifiers were saved', async () => {
-    request.mockRejectedValue({
-      isAxiosError: true,
-      response: { status: 404 },
-    });
-    await expect(handler.handle(credential)).rejects.toThrow(
-      'Traction exchange was not found',
+    getIssuanceExchange.mockRejectedValue(new BackendNotFoundError('missing'));
+    await expect(handler.handle(credential)).rejects.toBeInstanceOf(
+      BackendNotFoundError,
     );
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('retries safely after DELETE fails and never exposes connector error bodies', async () => {
-    request.mockImplementation((config: { method: string }) =>
-      config.method === 'DELETE'
-        ? Promise.reject(
-            Object.assign(new Error('request failed'), {
-              isAxiosError: true,
-              response: { status: 503, data: 'private backend response' },
-            }),
-          )
-        : Promise.resolve({ data: remote }),
+  it('retains saved metadata when adapter deletion fails', async () => {
+    deleteExchange.mockRejectedValue(
+      new ConnectorUnavailableError('Connector is unavailable'),
     );
-    await expect(handler.handle(credential)).rejects.toThrow(
-      new SafeJobFailure('Traction exchange DELETE failed'),
+    await expect(handler.handle(credential)).rejects.toBeInstanceOf(
+      ConnectorUnavailableError,
     );
     expect(persisted?._issuance).toEqual(identifiers);
+    expect(setCleanupState).toHaveBeenCalledTimes(1);
+    expect(setCleanupState).toHaveBeenCalledWith(
+      'tenant',
+      'connector',
+      'local-exchange',
+      'external/id',
+      ExchangeCleanupState.PENDING,
+      manager,
+    );
+  });
+
+  it('preserves cleanup of legacy credentials without a linked exchange', async () => {
+    credential.exchangeId = null;
+
+    await handler.handle(credential);
+
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+    expect(deleteExchange).toHaveBeenCalledTimes(1);
+    expect(setCleanupState).not.toHaveBeenCalled();
+    expect(persisted?._issuance).toEqual({
+      ...identifiers,
+      exchange_deleted: true,
+    });
+  });
+
+  it('does not delete if the credential exchange correlation changed', async () => {
+    findByIdForTenant.mockResolvedValue(
+      Object.assign(new Credential(), credential, {
+        exchangeId: 'other-exchange',
+      }),
+    );
+
+    await expect(handler.handle(credential)).rejects.toThrow(
+      'Credential issuance correlation changed',
+    );
+    expect(save).not.toHaveBeenCalled();
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
+    expect(deleteExchange).not.toHaveBeenCalled();
   });
 
   it('does not repeat connector calls after successful cleanup', async () => {
@@ -294,7 +639,15 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
     };
     await handler.handle(credential);
     expect(resolve).not.toHaveBeenCalled();
-    expect(request).not.toHaveBeenCalled();
+    expect(getIssuanceExchange).not.toHaveBeenCalled();
+    expect(setCleanupState).toHaveBeenCalledWith(
+      'tenant',
+      'connector',
+      'local-exchange',
+      'external/id',
+      ExchangeCleanupState.COMPLETED,
+      manager,
+    );
   });
 
   it('does not save or delete if the tenant-scoped credential disappeared', async () => {
@@ -303,17 +656,17 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
       'Credential issuance correlation changed',
     );
     expect(save).not.toHaveBeenCalled();
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
   });
 
-  it('retains records on unsupported connectors', async () => {
+  it('fails explicitly when the resolved adapter lacks AnonCreds issuance evidence', async () => {
     resolve.mockResolvedValue({
-      connector: { connectorType: ConnectorType.CREDO },
+      adapter: { deleteExchange },
       context,
     });
     await expect(handler.handle(credential)).rejects.toThrow(
-      'not implemented for this connector',
+      'does not provide AnonCreds issuance evidence',
     );
-    expect(request).not.toHaveBeenCalled();
+    expect(getIssuanceExchange).not.toHaveBeenCalled();
   });
 });

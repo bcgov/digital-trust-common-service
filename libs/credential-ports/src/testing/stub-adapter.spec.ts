@@ -52,6 +52,12 @@ describe('StubAdapter', () => {
     ).rejects.toBeInstanceOf(NotImplementedException);
   });
 
+  it('should reject deleteExchange', async () => {
+    await expect(
+      stub.deleteExchange(context, 'exchange-id'),
+    ).rejects.toBeInstanceOf(NotImplementedException);
+  });
+
   it('should reject requestPresentation', async () => {
     await expect(
       stub.requestPresentation(context, {

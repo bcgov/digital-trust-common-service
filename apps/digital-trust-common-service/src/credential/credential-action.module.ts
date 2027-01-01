@@ -28,6 +28,7 @@ import { CredentialRevocationPublishService } from './credential-revocation-publ
 import { CredentialRevokeController } from './credential-revoke.controller';
 import { CredentialRevokeService } from './credential-revoke.service';
 import { CredentialModule } from './credential.module';
+import { CredentialIssuanceModule } from './issuance-handler/credential-issuance.module';
 
 /**
  * Hosts the holder accept/reject endpoints, the issuer offer endpoint, and
@@ -48,6 +49,7 @@ import { CredentialModule } from './credential.module';
     ConnectionModule,
     AuthModule,
     CredentialDefinitionModule,
+    CredentialIssuanceModule,
     CredentialModule,
     CredentialPortsModule,
     IssuanceProfileModule,

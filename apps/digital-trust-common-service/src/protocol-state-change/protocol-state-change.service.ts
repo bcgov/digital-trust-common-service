@@ -1,5 +1,6 @@
 import {
   CredentialExchangeState,
+  parseAgentState,
   parseAgentVerified,
 } from '@app/credential-ports';
 import { JOB_QUEUES } from '@app/pg-boss';
@@ -14,6 +15,7 @@ import { ConnectionState } from '../connection/connection.entity';
 import { ConnectionService } from '../connection/connection.service';
 import { CredentialState } from '../credential/credential.entity';
 import { CredentialRepository } from '../credential/credential.repository';
+import { CredentialExchangeCleanupScheduler } from '../credential-exchange/credential-exchange-cleanup.scheduler';
 import {
   CredentialExchangeRepository,
   ExchangeTransition,
@@ -83,6 +85,7 @@ export class ProtocolStateChangeService {
     private readonly eventEmitter: EventEmitter2,
     private readonly dataSource: DataSource,
     private readonly exchanges: CredentialExchangeRepository,
+    private readonly cleanupScheduler: CredentialExchangeCleanupScheduler,
   ) {}
 
   public async process(
@@ -136,6 +139,10 @@ export class ProtocolStateChangeService {
         const connectorId =
           exchangeCorrelation?.connectorId ?? credential?.connectorId;
         if (connectorId) {
+          const exchangeState = parseAgentState(
+            CredentialExchangeState,
+            data.protocolState,
+          );
           exchangeTransition = await this.exchanges.observe(
             data.tenantId,
             connectorId,
@@ -144,6 +151,19 @@ export class ProtocolStateChangeService {
             manager,
             exchangeCorrelation?.exchangeId,
           );
+          if (
+            exchangeState === CredentialExchangeState.Done ||
+            exchangeState === CredentialExchangeState.Abandoned
+          ) {
+            await this.cleanupScheduler.schedule(
+              data.tenantId,
+              connectorId,
+              data.externalId,
+              data.protocolState,
+              manager,
+              exchangeCorrelation?.exchangeId,
+            );
+          }
         }
       }
       if (exchangeTransition?.to === CredentialExchangeState.RequestReceived) {

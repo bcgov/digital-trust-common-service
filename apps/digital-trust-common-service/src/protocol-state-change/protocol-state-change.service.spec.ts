@@ -11,6 +11,7 @@ import { Connection, ConnectionState } from '../connection/connection.entity';
 import { ConnectionService } from '../connection/connection.service';
 import { Credential, CredentialState } from '../credential/credential.entity';
 import { CredentialRepository } from '../credential/credential.repository';
+import { CredentialExchangeCleanupScheduler } from '../credential-exchange/credential-exchange-cleanup.scheduler';
 import { CredentialExchangeRepository } from '../credential-exchange/credential-exchange.repository';
 import { JobsService } from '../jobs/jobs.service';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
@@ -99,6 +100,9 @@ describe('ProtocolStateChangeService', () => {
   let exchangeRepository: jest.Mocked<
     Pick<CredentialExchangeRepository, 'observe'>
   >;
+  let cleanupScheduler: jest.Mocked<
+    Pick<CredentialExchangeCleanupScheduler, 'schedule'>
+  >;
   let connectionService: jest.Mocked<
     Pick<
       ConnectionService,
@@ -135,6 +139,7 @@ describe('ProtocolStateChangeService', () => {
       updateStateIfForward: jest.fn().mockResolvedValue(true),
     };
     exchangeRepository = { observe: jest.fn().mockResolvedValue(null) };
+    cleanupScheduler = { schedule: jest.fn().mockResolvedValue(undefined) };
     connectionService = {
       findByExternalConnectionIdForTenant: jest.fn().mockResolvedValue(null),
       findByInvitationMsgIdForTenant: jest.fn().mockResolvedValue(null),
@@ -164,6 +169,10 @@ describe('ProtocolStateChangeService', () => {
         {
           provide: CredentialExchangeRepository,
           useValue: exchangeRepository,
+        },
+        {
+          provide: CredentialExchangeCleanupScheduler,
+          useValue: cleanupScheduler,
         },
         { provide: ConnectionService, useValue: connectionService },
         { provide: JobsService, useValue: jobsService },
@@ -423,8 +432,33 @@ describe('ProtocolStateChangeService', () => {
       { tenantId: TENANT_ID, credentialId: cred.id },
       { singletonKey: cred.id },
     );
+    expect(cleanupScheduler.schedule).toHaveBeenCalledWith(
+      TENANT_ID,
+      'connector-1',
+      'ext-1',
+      'done',
+      mockManager,
+      undefined,
+    );
     expect(eventEmitter.emit).not.toHaveBeenCalled();
     expect(domainAudit.emit).not.toHaveBeenCalled();
+  });
+
+  it('re-enqueues pending cleanup for duplicate terminal observations', async () => {
+    credentialRepository.findByExternalId.mockResolvedValue(
+      credential({ connectorId: 'connector-1', state: CredentialState.ISSUED }),
+    );
+
+    await service.process(baseData({ protocolState: 'done' }));
+
+    expect(cleanupScheduler.schedule).toHaveBeenCalledWith(
+      TENANT_ID,
+      'connector-1',
+      'ext-1',
+      'done',
+      mockManager,
+      undefined,
+    );
   });
 
   it('is a best-effort no-op for the operation when none is linked, but still updates the credential', async () => {
@@ -448,6 +482,14 @@ describe('ProtocolStateChangeService', () => {
       connectorId: 'wallet',
     });
 
+    expect(cleanupScheduler.schedule).toHaveBeenCalledWith(
+      TENANT_ID,
+      'wallet',
+      'ext-1',
+      'abandoned',
+      mockManager,
+      'local-exchange',
+    );
     expect(operationService.transitionStateIfForward).toHaveBeenCalledWith(
       'op-1',
       OperationState.FAILED,

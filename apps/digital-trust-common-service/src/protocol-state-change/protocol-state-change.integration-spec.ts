@@ -17,10 +17,18 @@ import { ConnectorType } from '../connection/connection.entity';
 import { Connector } from '../connector/connector.entity';
 import { TractionHttpClient } from '../connector/connectors/traction/traction-http-client.service';
 import { TractionTokenManager } from '../connector/connectors/traction/traction-token-manager.service';
+import {
+  classifyRevocation,
+  RevocationClassificationKind,
+} from '../credential/credential-revoke.pure';
 import { Credential, CredentialState } from '../credential/credential.entity';
 import { CredentialIssuanceWorker } from '../credential/issuance-handler/credential-issuance.worker';
 import { CredentialDefinitionFormat } from '../credential-definition/credential-definition.entity';
-import { CredentialExchange } from '../credential-exchange/credential-exchange.entity';
+import { CredentialExchangeCleanupWorker } from '../credential-exchange/credential-exchange-cleanup.worker';
+import {
+  CredentialExchange,
+  ExchangeCleanupState,
+} from '../credential-exchange/credential-exchange.entity';
 import { OPERATION_TYPE } from '../operation/operation-type.constants';
 import { Operation, OperationState } from '../operation/operation.entity';
 import { OperationRepository } from '../operation/operation.repository';
@@ -275,6 +283,11 @@ describe('ProtocolStateChange worker (integration)', () => {
               cred_ex_id: externalId,
               role: 'issuer',
               state: 'done',
+              by_format: {
+                cred_issue: {
+                  anoncreds: { rev_reg_id: 'registry' },
+                },
+              },
             },
             anoncreds: {
               cred_ex_id: externalId,
@@ -313,6 +326,141 @@ describe('ProtocolStateChange worker (integration)', () => {
           credentialId: credential.id,
         }),
       ).rejects.toThrow('not found for tenant');
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+      request.mockRestore();
+      token.mockRestore();
+      resolved.mockRestore();
+      await cleanupTenant(tenant.id);
+    }
+  });
+
+  it('reconciles an abandoned-first credential before deleting its issued exchange', async () => {
+    const tenant = await seedTenant('abandoned-first');
+    const connector = await seedConnector(tenant.id);
+    const externalId = `ext-${Math.random().toString(36).slice(2)}`;
+    const { credential } = await seedOfferOperationAndCredential(
+      tenant.id,
+      connector.id,
+      externalId,
+    );
+    const exchanges = app.get<Repository<CredentialExchange>>(
+      getRepositoryToken(CredentialExchange),
+    );
+    const exchange = await exchanges.save(
+      exchanges.create({
+        tenantId: tenant.id,
+        connectorId: connector.id,
+        externalId,
+        role: 'issuer',
+        protocol: 'didcomm-v1',
+        format: CredentialDefinitionFormat.ANONCREDS,
+        state: CredentialExchangeState.RequestReceived,
+      }),
+    );
+    await credentialRepo.update(
+      { id: credential.id, tenantId: tenant.id },
+      { exchangeId: exchange.id },
+    );
+    const resolved = jest
+      .spyOn(app.get(AdapterRegistry), 'resolve')
+      .mockResolvedValue({
+        adapter: app.get(TractionAdapter),
+        connector,
+        format: CredentialFormat.AnonCreds,
+        context: {
+          tenantId: tenant.id,
+          connectorId: connector.id,
+          endpointUrl: connector.endpointUrl,
+          credentials: {},
+        },
+      });
+    const token = jest
+      .spyOn(app.get(TractionTokenManager), 'getToken')
+      .mockResolvedValue('ephemeral-test-value');
+    const request = jest
+      .spyOn(app.get(TractionHttpClient), 'request')
+      .mockImplementation(async (config) => {
+        if (config.method === 'DELETE') {
+          const stored = await credentialRepo.findOneByOrFail({
+            id: credential.id,
+            tenantId: tenant.id,
+          });
+          expect(stored.state).toBe(CredentialState.ISSUED);
+          expect(stored.issuedAt).toBeInstanceOf(Date);
+          expect(stored.metadata._issuance).toEqual(
+            expect.objectContaining({
+              rev_reg_id: 'registry',
+              cred_rev_id: '12',
+            }),
+          );
+        }
+        return {
+          data: {
+            cred_ex_record: {
+              cred_ex_id: externalId,
+              role: 'issuer',
+              state: 'abandoned',
+              by_format: {
+                cred_issue: { anoncreds: { rev_reg_id: 'registry' } },
+              },
+            },
+            anoncreds: {
+              cred_ex_id: externalId,
+              rev_reg_id: 'registry',
+              cred_rev_id: '12',
+            },
+          },
+          status: 200,
+          statusText: 'OK',
+          headers: {},
+          config: { headers: new AxiosHeaders() },
+        };
+      });
+
+    try {
+      await worker.handle(
+        jobFor({
+          tenantId: tenant.id,
+          topic: 'issue_credential',
+          externalId,
+          protocolState: 'abandoned',
+          payload: { credential_exchange_id: externalId },
+        }),
+      );
+      expect(
+        await credentialRepo.findOneByOrFail({
+          id: credential.id,
+          tenantId: tenant.id,
+        }),
+      ).toMatchObject({ state: CredentialState.FAILED, issuedAt: null });
+      expect(
+        await exchanges.findOneByOrFail({
+          id: exchange.id,
+          tenantId: tenant.id,
+        }),
+      ).toMatchObject({ cleanupState: ExchangeCleanupState.PENDING });
+
+      await app.get(CredentialExchangeCleanupWorker).process({
+        tenantId: tenant.id,
+        connectorId: connector.id,
+        exchangeId: exchange.id,
+        externalId,
+        state: CredentialExchangeState.Abandoned,
+      });
+
+      const stored = await credentialRepo.findOneByOrFail({
+        id: credential.id,
+        tenantId: tenant.id,
+      });
+      expect(stored.state).toBe(CredentialState.ISSUED);
+      expect(stored.issuedAt).toBeInstanceOf(Date);
+      expect(stored.metadata._issuance).toEqual(
+        expect.objectContaining({ exchange_deleted: true }),
+      );
+      expect(classifyRevocation(stored)).toMatchObject({
+        kind: RevocationClassificationKind.MARKABLE,
+      });
       expect(request).toHaveBeenCalledTimes(2);
     } finally {
       request.mockRestore();
