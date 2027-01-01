@@ -487,10 +487,13 @@ coalescing duplicate enqueues in the `created` state. An enqueue returning null
 because a matching `created` job exists is expected.
 Observing a later transition of the local exchange to `done` enqueues another
 cleanup attempt for an already-issued credential, without repeating issuance.
-Retries preserve existing metadata and saved identifiers; a remote 404 is only
-accepted after issuance metadata has been saved. Successful cleanup is marked
-internally so duplicate jobs do not repeat connector calls. Credo issuance
-handling is not implemented and never deletes remote records.
+Retries preserve existing metadata and saved identifiers. A remote 404 is
+accepted after issuance metadata has been saved. Abandoned cleanup also accepts
+it without metadata when issuance was never submitted and any credential is
+neither `issued` nor `revoked`, so a retry can finish after a successful delete.
+Successful cleanup is marked internally so duplicate jobs do not repeat
+connector calls. Credo issuance handling is not implemented and never deletes
+remote records.
 
 For an existing `credential.issuance` queue created with the `standard` policy,
 coordinate the rollout: pause issuance producers, drain outstanding issuance

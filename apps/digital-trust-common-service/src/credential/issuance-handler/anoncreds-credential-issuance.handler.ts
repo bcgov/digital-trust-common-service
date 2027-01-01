@@ -229,6 +229,18 @@ export class AnonCredsCredentialIssuanceHandler extends CredentialIssuanceHandle
         );
         return AbandonedCleanupResult.COMPLETED;
       }
+      // A no-issuance delete saves no metadata, so a retry after it succeeded
+      // relies on local proof that nothing was ever submitted for issuance.
+      if (this.provesNoIssuance(localExchange, credential)) {
+        await this.setCleanupState(
+          localExchange.tenantId,
+          localExchange.connectorId,
+          localExchange.id,
+          localExchange.externalId,
+          ExchangeCleanupState.COMPLETED,
+        );
+        return AbandonedCleanupResult.COMPLETED;
+      }
       return AbandonedCleanupResult.ATTENTION_REQUIRED;
     }
 

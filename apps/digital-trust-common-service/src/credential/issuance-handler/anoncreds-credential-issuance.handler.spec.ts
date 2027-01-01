@@ -267,16 +267,63 @@ describe('AnonCredsCredentialIssuanceHandler', () => {
     expect(save).not.toHaveBeenCalled();
   });
 
-  it('requires attention when an abandoned exchange is missing before issuance is verified', async () => {
-    getIssuanceExchange.mockRejectedValue(new BackendNotFoundError('missing'));
+  it.each(['no credential', 'a failed credential'])(
+    'completes on retry when recording a no-issuance delete failed with %s',
+    async (scenario) => {
+      credential.state = CredentialState.FAILED;
+      const local = scenario === 'no credential' ? null : credential;
+      remote = {
+        ...remote,
+        state: CredentialExchangeState.Abandoned,
+        evidence: { kind: 'not-issued' },
+      };
+      setCleanupState.mockRejectedValueOnce(new Error('database unavailable'));
 
-    await expect(handler.cleanupAbandoned(localExchange(), null)).resolves.toBe(
-      AbandonedCleanupResult.ATTENTION_REQUIRED,
-    );
+      await expect(
+        handler.cleanupAbandoned(localExchange(), local),
+      ).rejects.toThrow('database unavailable');
+      getIssuanceExchange.mockRejectedValue(
+        new BackendNotFoundError('missing'),
+      );
 
-    expect(getIssuanceExchange).toHaveBeenCalledTimes(1);
-    expect(setCleanupState).not.toHaveBeenCalled();
-  });
+      await expect(
+        handler.cleanupAbandoned(localExchange(), local),
+      ).resolves.toBe(AbandonedCleanupResult.COMPLETED);
+
+      expect(deleteExchange).toHaveBeenCalledTimes(1);
+      expect(setCleanupState).toHaveBeenLastCalledWith(
+        'tenant',
+        'connector',
+        'local-exchange',
+        'external/id',
+        ExchangeCleanupState.COMPLETED,
+        manager,
+      );
+      expect(save).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    ['issuance may have been submitted', 'uncertain', CredentialState.FAILED],
+    ['the credential was issued', 'not-submitted', CredentialState.ISSUED],
+  ] as const)(
+    'requires attention for a missing abandoned exchange when %s',
+    async (_reason, issueSubmission, state) => {
+      credential.state = state;
+      getIssuanceExchange.mockRejectedValue(
+        new BackendNotFoundError('missing'),
+      );
+
+      await expect(
+        handler.cleanupAbandoned(
+          localExchange({ issueSubmission }),
+          credential,
+        ),
+      ).resolves.toBe(AbandonedCleanupResult.ATTENTION_REQUIRED);
+
+      expect(setCleanupState).not.toHaveBeenCalled();
+    },
+  );
 
   it('defers abandoned cleanup while the remote exchange is still active', async () => {
     remote = { ...remote, state: CredentialExchangeState.RequestReceived };
